@@ -83,6 +83,9 @@ class Costs:
     def unit(self, name, store):
         current, merged, keys, normalized = self.lookups[STORES[store]]
         match = plain(name)
+        # 金融城店的选购指南为菜单说明，按零成本计入订单。
+        if store == "金融城店" and match in {"牛排饭选购指南", "牛排饭选购指南⬇"}:
+            return Decimal(0)
         for cleaned, key, cost in keys:
             if cleaned not in match:
                 continue
