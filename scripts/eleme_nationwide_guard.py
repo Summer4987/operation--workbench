@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from eleme_browser_lock import browser_lock, port_of  # noqa: E402
 from ensure_eleme_headquarters_context import (  # noqa: E402
     GROUP_ID,
     NEUTRAL_CONTEXT_URL,
@@ -148,7 +149,9 @@ def main() -> int:
             result["browsers"][url] = {"ok": None, "skipped": "Chrome 未运行"}
             continue
         try:
-            result["browsers"][url] = guard_port(url, args.force_refresh)
+            # 与淘宝闪购调价等任务共用浏览器锁，避免两个任务同时操作同一个 Chrome。
+            with browser_lock(port_of(url), f"切换全国（{args.caller or '前置检查'}）", wait_seconds=240):
+                result["browsers"][url] = guard_port(url, args.force_refresh)
         except Exception as exc:
             result["browsers"][url] = {"ok": False, "auth": False, "error": str(exc).splitlines()[0][:300]}
     checked = [r for r in result["browsers"].values() if r.get("ok") is not None]
