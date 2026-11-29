@@ -27,18 +27,27 @@ SOURCE = Path(__file__).resolve().parents[1]
 RUNTIME = Path.home() / "Library/Application Support/xiong-operation/production"
 COST_INPUT = RUNTIME.parent / "order-margin-inputs/20261127.json"
 TZ = ZoneInfo("Asia/Shanghai")
+NEW_STORES_START = "2026-11-30"
+NEW_STORES = {"光谷店": "franchise", "万松园店": "franchise", "五一广场店": "franchise"}
 STORES = {
     "银泰城店": "direct", "万象城店": "direct", "金融城店": "direct", "保利中心店": "direct",
     "中关村店": "company", "安贞店": "company", "清河店": "company",
     "金融街店": "franchise", "双井店": "franchise", "望京店": "franchise", "滨江店": "franchise",
+    **NEW_STORES,
 }
 PORTS = {
-    9222: ("mt", ["保利中心店", "中关村店", "安贞店", "清河店", "金融街店", "双井店", "望京店", "滨江店"]),
+    9222: ("mt", [
+        "保利中心店", "中关村店", "安贞店", "清河店", "金融街店", "双井店", "望京店", "滨江店",
+        *NEW_STORES,
+    ]),
     19224: ("mt", ["银泰城店"]), 19225: ("mt", ["万象城店"]), 19226: ("mt", ["金融城店"]),
     9223: ("ele", list(STORES)),
 }
 PLATFORMS = {"mt": "美团", "ele": "淘宝闪购"}
-EXPECTED = {(store, platform) for store in STORES for platform in PLATFORMS}
+
+
+def stores_for_date(date):
+    return {store: group for store, group in STORES.items() if date >= NEW_STORES_START or store not in NEW_STORES}
 
 
 def now():
@@ -114,13 +123,13 @@ def record_path(raw, store, platform):
     return raw / f"{platform}-{store}.json"
 
 
-def archive(raw, paths, date):
+def archive(raw, paths, date, stores):
     for path in sorted(paths.glob("*.jsonl")):
         for line in path.read_text(encoding="utf-8").splitlines():
             record = json.loads(line)
             store = record["store"]
             platform = "mt" if record["platform"] == "美团" else "ele" if record["platform"] == "饿了么" else None
-            if record["date"] != date or (store, platform) not in EXPECTED:
+            if record["date"] != date or store not in stores or platform is None:
                 continue
             target = record_path(raw, store, platform)
             if not target.exists():
@@ -158,7 +167,7 @@ def wait_roi(root, date):
 
 
 def collect_port(port, platform, stores, raw, date, access):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
     pending = [store for store in stores if not record_path(raw, store, platform).exists()]
     if not pending:
@@ -170,9 +179,22 @@ def collect_port(port, platform, stores, raw, date, access):
             pages = browser.contexts[0].pages
             marker = "e.waimai.meituan.com" if platform == "mt" else "melody.shop.ele.me/"
             matches = [page for page in pages if marker in page.url]
-            if not matches:
+            page = None
+            if platform == "mt":
+                storefronts = {store[0] for store in capture.STORES.values()}
+                matches.sort(key=lambda tab: not any("/orderbusiness" in frame.url for frame in tab.frames))
+                for tab in matches:
+                    try:
+                        header = tab.locator("body").first.inner_text(timeout=3000).partition("\n")[0]
+                    except PlaywrightTimeoutError:
+                        continue
+                    if header in storefronts:
+                        page = tab
+                        break
+            elif matches:
+                page = next((tab for tab in matches if "/order__querying" in tab.url), matches[0])
+            if page is None:
                 raise RuntimeError("没有已登录的订单后台页面")
-            page = next((p for p in matches if "/orderbusiness" in p.url or "/order__querying" in p.url), matches[0])
             page.set_default_timeout(20000 if platform == "ele" else 12000)
             for attempt in range(2):
                 failed = []
@@ -198,9 +220,9 @@ def collect_port(port, platform, stores, raw, date, access):
         print(f"{PLATFORMS[platform]} {'、'.join(pending)}：{type(exc).__name__} {str(exc).splitlines()[0]}", flush=True)
 
 
-def build_day(raw, date, costs):
+def build_day(raw, date, costs, stores):
     rows, seen = [], {p: set() for p in PLATFORMS}
-    for store, group in STORES.items():
+    for store, group in stores.items():
         for platform, label in PLATFORMS.items():
             path = record_path(raw, store, platform)
             row = dict(store=store, group=group, date=date, platform=label, status="unavailable")
@@ -222,7 +244,7 @@ def build_day(raw, date, costs):
     finish = now().isoformat(timespec="seconds")
     ok = sum(row["status"] == "ok" for row in rows)
     return dict(date=date, generated_at=finish, cost_template=costs.label, cost_version=costs.version,
-                status="complete" if ok == len(EXPECTED) else "partial", rows=rows)
+                status="complete" if ok == len(rows) else "partial", rows=rows)
 
 
 def publish_files(files, subdirectory=""):
@@ -262,7 +284,8 @@ def notify_complete(root, output, day):
     marker = output / "days" / f"{day['date']}.notified"
     if marker.exists():
         return
-    text = (f"结论：{day['date']} 毛利分析任务完成，11 家门店的双平台结果已同步到看板。\n"
+    store_count = len({row["store"] for row in day["rows"]})
+    text = (f"结论：{day['date']} 毛利分析任务完成，{store_count} 家门店的双平台结果已同步到看板。\n"
             "原因：订单已抓取，并按确认的成本表完成核算。\n"
             "下一步：到直营店运营数据中心和门店运营数据中心查看明细。\n"
             f"时间：{now():%Y-%m-%d %H:%M}（北京时间）")
@@ -295,17 +318,21 @@ def main():
     output = root / "outputs/order_margin"
     raw = output / "snapshots" / date
     result = output / "days" / f"{date}.json"
+    stores = stores_for_date(date)
+    expected = {(store, label) for store in stores for label in PLATFORMS.values()}
     output.mkdir(parents=True, exist_ok=True)
     with job_lock(output / "job.lock", 5):
         costs = Costs(args.cost_file)
         previous = read_json(result) if result.exists() else {}
-        if previous.get("status") == "complete" and previous.get("cost_version") == costs.version:
+        previous_pairs = {(row["store"], row["platform"]) for row in previous.get("rows", [])}
+        if (previous.get("status") == "complete" and previous.get("cost_version") == costs.version
+                and previous_pairs == expected):
             day = previous
         else:
             raw.mkdir(parents=True, exist_ok=True)
             if args.import_snapshots:
                 for path in args.import_snapshots:
-                    archive(raw, path, date)
+                    archive(raw, path, date, stores)
             else:
                 wait_roi(root, date)
                 sys.path.insert(0, str(root / "scripts"))
@@ -315,16 +342,18 @@ def main():
                     if date != now().date().isoformat():
                         raise RuntimeError("已跨日，停止采集前一日订单")
                     with ThreadPoolExecutor(max_workers=len(PORTS)) as workers:
-                        pending = [workers.submit(collect_port, port, platform, stores, raw, date, access)
-                                   for port, (platform, stores) in PORTS.items()]
+                        pending = []
+                        for port, (platform, route) in PORTS.items():
+                            active_route = [store for store in route if store in stores]
+                            pending.append(workers.submit(collect_port, port, platform, active_route, raw, date, access))
                         for job in as_completed(pending):
                             job.result()
-            day = build_day(raw, date, costs)
+            day = build_day(raw, date, costs, stores)
             result.parent.mkdir(parents=True, exist_ok=True)
             atomic_json(result, day)
         publish_history(output)
         complete = day["status"] == "complete"
-        print(f"{date} 毛利快照：{sum(row['status'] == 'ok' for row in day['rows'])}/{len(EXPECTED)}", flush=True)
+        print(f"{date} 毛利快照：{sum(row['status'] == 'ok' for row in day['rows'])}/{len(expected)}", flush=True)
         if complete and (not args.import_snapshots or args.notify):
             notify_complete(root, output, day)
         return 0 if complete else 2
