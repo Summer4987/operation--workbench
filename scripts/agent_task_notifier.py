@@ -429,7 +429,7 @@ def build_message(task_id: str, task: dict[str, Any], row: dict[str, Any], *, ru
             lines.append(f"推广预算：{'、'.join(budget_success)}，不受本次异常影响。")
     if status == "failed":
         if auto_watch_covers(task_id, task):
-            lines.append("下一步：自动值守会先排查处理，结果另行通知；需要你处理时会单独说明。")
+            lines.append("下一步：自动值守会先排查处理并补跑，结果另行通知；需要你处理时会单独说明。")
         elif rerun.get("suggested") and rerun.get("auto_allowed"):
             lines.append("下一步：系统会自动补跑，补跑结果另行通知。")
         elif rerun.get("suggested"):

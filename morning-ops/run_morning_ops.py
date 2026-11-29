@@ -281,6 +281,23 @@ def run_step(name: str, args: list[str], *, required: bool = True, timeout_secon
     return StepResult(name, returncode, output, log_path)
 
 
+def ensure_eleme_nationwide(python: str, caller: str) -> bool:
+    """淘宝闪购采集前把门店切换器切到“全国”（全国首屏白屏属正常）。失败只记日志，不中断上午运营。"""
+    log_path = LOG_DIR / f"{datetime.now().strftime('%Y-%m-%d')}.log"
+    try:
+        result = subprocess.run(
+            [python, str(WORKSPACE / "scripts" / "eleme_nationwide_guard.py"), "--caller", caller],
+            cwd=WORKSPACE, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180,
+        )
+        output, ok = result.stdout or "", result.returncode == 0
+    except Exception as exc:
+        output, ok = str(exc), False
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write(f"\n[{datetime.now().strftime('%F %T')}] 淘宝闪购切换全国门店\n{output}\n")
+    print("淘宝闪购：已切到全国门店范围。" if ok else "淘宝闪购：未能确认全国范围，后续步骤会各自再校验。", flush=True)
+    return ok
+
+
 def run_step_with_pause(name: str, args: list[str], *, required: bool = True, timeout_seconds: int | None = None) -> StepResult:
     result = run_step(name, args, required=required, timeout_seconds=timeout_seconds)
     if result.returncode != 0 and looks_like_auth_block(result.output):
@@ -506,6 +523,9 @@ def main() -> int:
                         flush=True,
                     )
                 ensure_backend_chrome(report_python)
+                # 淘宝闪购各项采集前先把门店切换器切到“全国”；全国首屏白屏属正常，不算失败。
+                # 只做前置，不计入失败项、不进续跑检查点（每次续跑都重新切一次）；后续各步骤仍各自校验范围。
+                ensure_eleme_nationwide(report_python, "上午运营")
                 result = run_step("上午美团余额预读", [sys.executable, str(MORNING_BALANCE_PREPARE_RUNNER)], required=False, timeout_seconds=630)
                 if result.returncode != 0:
                     add_failure(failures, "上午美团余额预读", result)

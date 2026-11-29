@@ -25,17 +25,24 @@
   - 补跑后刷新状态和看板数据：`scripts/build_morning_collection_status.py`、`scripts/build_task_health.py`、`scripts/build_workbench_data.py`，
     再 `OPERATION_CLOUD_DEPLOY_MODE=data-only /bin/zsh scripts/deploy_workbench_to_cloud.zsh`（只同步数据）。
 - 上午 08:00–10:50 窗口内，上午运营由包装脚本自动续跑：你只排除现场问题，不要自己重跑上午运营。
+- **修好之后直接补跑，不用等老板再说一遍。** 推广预算失败、且你已经排除了原因（例如淘宝闪购切回全国、页面恢复、浏览器重启）时，
+  直接运行唯一的预算补跑入口：`/bin/zsh scripts/rerun_failed_budget.zsh --period <午餐|晚餐>`（可加 `--platform eleme|meituan`）。
+  它只补本时段结果里失败的门店，按原定金额设置并逐店读回；时间窗口、每天每平台 1 次等限制都在脚本里，脚本拒绝就照实汇报，不要绕过。
+  先用 `--dry-run` 看它会补哪些门店。补跑后在汇报里写清楚补了哪些店、结果如何。
+- 淘宝闪购相关任务出问题时，先运行 `business-report-dashboard/.venv/bin/python scripts/eleme_nationwide_guard.py --caller 值守`
+  把门店切换器切回“全国”。全国首屏是空白属于正常，不要因为白屏判断失败。
 
 ## 只通知、不处理（写进汇报即可，汇报会发给老板）
 
 - 淘宝闪购/阿里页面或接口返回里出现 `_____tmd_____/punish`、`x5secdata`，就是滑块风控（页面通常只剩外框、读不到数据）：属于需要人工的验证，不要反复刷新或补跑。
 - 验证码、滑块、安全验证、需要重新登录、账号掉线、门店身份不一致：写明哪个平台/门店、老板需要在 Mac mini 上做什么。
-- 预算、出价、订货、财务相关的失败：只说明原因和影响，由老板决定是否处理。
+- 出价、订货、财务相关的失败：只说明原因和影响，由老板决定是否处理（推广预算按上面的补跑入口处理）。
 - 需要改代码才能修好的问题：说明原因和建议，由开发机修复后走 GitHub 部署。
 
 ## 绝对不要做
 
-- 不运行 `morning-ops/run_morning_ops.py`、晚间预算、任何预算/出价/订货/付款/财务提交，不改预算金额和出价。
+- 不运行 `morning-ops/run_morning_ops.py`、`run_current_budget.zsh`、`run_eleme_automation.zsh`、`meituan_budget_cdp.py` 等正式提交入口；
+  预算只能通过 `scripts/rerun_failed_budget.zsh` 补跑。不做出价/订货/付款/财务提交，不改预算金额和出价。
 - 不修改门店配置、任务时间、launchd、云端配置；不修改、提交、拉取或推送任何代码。
 - 不删除文件（临时截图除外），不登录账号、不输入验证码，不解除 `platform_auth_guard` 的人工暂停。
 - 不结束或重启龙虾店长、企微助手等常驻程序；不安装软件。

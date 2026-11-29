@@ -78,7 +78,7 @@ class AutoWatchTest(unittest.TestCase):
 
     def test_budget_failure_is_diagnose_only(self):
         self.run_once(runs("growth.promo_budget", step="晚餐预算汇总", message="饿了么 0/16"))
-        self.assertIn("不重新提交", self.calls[0][1])
+        self.assertIn("直接用预算补跑入口补跑", self.calls[0][1])
         self.calls.clear()
         self.m.STATE_PATH.unlink()
         self.run_once(runs("growth.promo_budget", step="午餐预算汇总"))

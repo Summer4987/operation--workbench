@@ -32,7 +32,7 @@ FAMILIES: dict[str, dict[str, Any]] = {
     "realtime": {"name": "实时单量和营业额采集", "task_ids": {"ops.realtime_order_income"},
                  "labels": {"com.summer.operation.realtime-order-income"}, "collect": True},
     "evening": {"name": "晚间推广预算", "task_ids": {"growth.promo_budget"},
-                "labels": {"com.summer.operation.evening"}, "collect": False},
+                "labels": {"com.summer.operation.evening"}, "collect": False, "budget": True},
     "inventory": {"name": "每日库存预警", "task_ids": {"ops.inventory_warning_daily"},
                   "labels": {"com.summer.operation.inventory-warning-daily"}, "collect": False},
     "roi": {"name": "美团推广 ROI 采集", "task_ids": set(),
@@ -173,7 +173,10 @@ def build_request(family: str, items: list[dict[str, Any]]) -> str:
     row = FAMILIES[family]
     lines = [f"系统自动发现“{row['name']}”失败，请排查并在权限内恢复。"]
     lines += [f"- {item['detail']}" for item in items]
-    if row["collect"]:
+    if row.get("budget"):
+        lines.append("这是推广预算：排除原因后直接用预算补跑入口补跑失败门店（脚本自带时间窗口和次数限制），"
+                     "不用等老板确认；汇报补了哪些店、结果如何。")
+    elif row["collect"]:
         lines.append("这是采集类任务：排除现场问题后，可按值守说明里的入口补跑 1 次并确认结果。")
     else:
         lines.append("这不是可自动补跑的任务：只排查原因、排除浏览器等现场问题，不重新提交；"

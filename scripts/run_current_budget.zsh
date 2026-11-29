@@ -334,6 +334,8 @@ else
 fi
 
 if [[ "$MODE" == "commit" ]]; then
+  # 淘宝闪购开跑前先切到“全国”门店范围（全国首屏白屏属正常）；提交前 run_eleme_automation 还会严格校准并核对 16 家。
+  run_with_timeout 180 "$REPORT_PYTHON" "$ROOT/scripts/eleme_nationwide_guard.py" --caller "${PERIOD}预算" || echo "淘宝闪购全国范围前置检查未通过，交给预算校准步骤再确认。"
   if ! run_required_step "饿了么开跑前登录态预检" "${BUDGET_LOGIN_PREFLIGHT_TIMEOUT_SECONDS:-300}" "$REPORT_PYTHON" "$LOGIN_PREFLIGHT_RUNNER" --scope budget --platform eleme --notify; then
     ELEME_LOGIN_OK=0
     FAILED_STEPS+=("饿了么登录态预检")
