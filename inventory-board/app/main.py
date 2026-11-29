@@ -718,7 +718,8 @@ def public_order_logout(request: Request):
 
 def seed_catalog() -> None:
     catalog_path = BASE_DIR / "app" / "catalog.json"
-    if catalog_path.exists():
+    has_project_catalog = catalog_path.exists()
+    if has_project_catalog:
         products = json.loads(catalog_path.read_text(encoding="utf-8"))
     else:
         template = TEMPLATE_PATH if TEMPLATE_PATH.exists() else TEMPLATE_DIR / "熊小小牛排饭订单模板.xlsx"
@@ -726,7 +727,7 @@ def seed_catalog() -> None:
     product_fields = {"sku", "name", "spec", "unit", "warehouse", "unit_cost"}
     with connect() as conn:
         for product in products:
-            upsert_product(conn, **{key: value for key, value in product.items() if key in product_fields})
+            upsert_product(conn, update_name=has_project_catalog, **{key: value for key, value in product.items() if key in product_fields})
             _seed_initial_inventory_balance(conn, product)
 
 

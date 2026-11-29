@@ -49,8 +49,8 @@ const skuAliases = {
   LDXXX0003: ['鸡胸', '鸡胸肉', '腌制鸡胸'],
   LDXXX0004: ['鸡腿', '鸡腿肉', '手枪腿', '腌制鸡腿'],
   LDXXX0007: ['虾仁', '青虾仁', '冷冻虾仁'],
-  LDXXX0008: ['拌鱼汁', '拌鱼酱', '冻拌鱼汁', '箱装拌鱼汁'],
-  LDXXX009: ['拌鱼汁', '拌鱼汁桶装', '桶装拌鱼汁'],
+  LDXXX0008: ['拌鱼汁', '拌鱼酱', '冻拌鱼汁', '箱装拌鱼汁', '拌鱼汁10kg'],
+  LDXXX009: ['拌鱼汁', '拌鱼汁桶装', '桶装拌鱼汁', '拌鱼汁(桶装)', '拌鱼汁20kg'],
   LDXXX00010: ['板腱', '板腱牛排'],
   CWXXX0002: ['双椒酱', '双椒酱箱装', '箱装双椒酱'],
   CWXXX0009: ['双椒酱', '双椒酱桶装', '桶装双椒酱'],
@@ -123,7 +123,10 @@ function chineseNumber(word){
 
 function inboundItems(raw, catalog, strict) {
   const removeInstructions=s=>s.replace(/(?:生成|制作|做|发|给我|一份|一个|请|帮我|表格|表|预约|预计|入库|成都易代仓|易代仓|excel|文件|附件|到货|日期|时间|品名|数量|商品|[:。!?])/g,'').trim().replace(/^(?:以及|和|及)/,'').trim();
-  const body=raw.replace(inboundDatePattern,'').normalize('NFKC').toLowerCase();
+  const body=raw.replace(inboundDatePattern,'').normalize('NFKC').toLowerCase()
+    // The warehouse includes these two package weights in the product names.
+    .replace(/拌鱼汁\s*(10|20)\s*kg\s*(?=\(冻\)|\d|[零〇一二两三四五六七八九十百千万])/g,
+      (_, weight) => weight === '10' ? '箱装拌鱼汁 ' : '桶装拌鱼汁 ');
   const items=[];
   for(const segment of body.split(/[\n，,；;、]/)){
     if(!removeInstructions(segment))continue;

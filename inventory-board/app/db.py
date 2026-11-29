@@ -118,6 +118,7 @@ def upsert_product(
     unit: str = "",
     warehouse: str = "",
     unit_cost: float | int | str = 0,
+    update_name: bool = False,
 ) -> None:
     if _is_disabled_inventory_product(sku=sku, name=name):
         prune_disabled_inventory_products(conn)
@@ -130,7 +131,7 @@ def upsert_product(
         conn.execute(
             """
             UPDATE products
-            SET name = CASE WHEN name = '' OR name = sku THEN COALESCE(NULLIF(?, ''), name) ELSE name END,
+            SET name = CASE WHEN ? OR name = '' OR name = sku THEN COALESCE(NULLIF(?, ''), name) ELSE name END,
                 spec = CASE WHEN sku IN ('LDXXX0003', 'LDXXX00013') OR spec = '' THEN COALESCE(NULLIF(?, ''), spec) ELSE spec END,
                 unit = CASE WHEN unit = '' THEN COALESCE(NULLIF(?, ''), unit) ELSE unit END,
                 warehouse = CASE WHEN warehouse = '' THEN COALESCE(NULLIF(?, ''), warehouse) ELSE warehouse END,
@@ -138,7 +139,7 @@ def upsert_product(
                 updated_at = ?
             WHERE sku = ?
             """,
-            (name, spec, unit, warehouse, parsed_cost, parsed_cost, now_iso(), sku),
+            (update_name, name, spec, unit, warehouse, parsed_cost, parsed_cost, now_iso(), sku),
         )
         return
 

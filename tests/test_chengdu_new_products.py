@@ -9,11 +9,11 @@ from test_store_order_auth_gate import load_inventory_module, load_daily_order_m
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTS = {
-    "LDXXX00015": ("冷冻牛肝菌", "8kg/箱"),
-    "LDXXX00016": ("安格斯牛肉丁", "16kg/箱"),
+    "LDXXX00015": ("熊小小牛排饭-牛肝菌(冻)", "8kg/箱"),
+    "LDXXX00016": ("熊小小牛排饭-安格斯牛肉丁(冻)", "16kg/箱"),
     "LDXXX00017": ("冷冻牛油果", "10kg/箱"),
-    "CWXXX00010": ("混合豉油拌饭汁", "10kg/箱"),
-    "CWXXX00011": ("腌辣椒汁", "10kg/箱"),
+    "CWXXX00010": ("熊小小牛排饭-混合豉油拌饭汁", "10kg/箱"),
+    "CWXXX00011": ("熊小小牛排饭-腌辣椒汁", "10kg/箱"),
 }
 
 
@@ -23,8 +23,12 @@ def test_new_supply_products_seed_stock_and_export_wecom_attachment(tmp_path, mo
     generator = importlib.import_module(module.__package__ + ".order_generator")
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "inventory.sqlite3")
     db.init_db()
+    with db.connect() as conn:
+        db.upsert_product(conn, sku="LDXXX00015", name="冷冻牛肝菌", spec="8kg/箱", unit="件")
     module.seed_catalog()
     module.seed_catalog()
+    with db.connect() as conn:
+        db.upsert_product(conn, sku="LDXXX00015", name="冷冻牛肝菌")
     balances = {row["sku"]: row for row in db.inventory_summary()}
     for sku, (name, spec) in PRODUCTS.items():
         assert balances[sku]["balance"] == {"LDXXX00017": 10}.get(sku, 0)
@@ -40,7 +44,7 @@ def test_new_supply_products_seed_stock_and_export_wecom_attachment(tmp_path, mo
     catalog = generator.public_order_catalog(template)
     public = {row["sku"]: row for row in catalog["products"]}
     for sku, (name, spec) in PRODUCTS.items():
-        assert public[sku] == {"sku": sku, "name": name, "spec": spec, "unit": "件"}
+        assert public[sku] == {"sku": sku, "name": name.removeprefix("熊小小牛排饭-"), "spec": spec, "unit": "件"}
     result = generator.generate_structured_outbound_order("银泰城店", [{"sku": sku, "quantity": 2} for sku in PRODUCTS], template, tmp_path / "out")
     exported = load_workbook(result["file"])
     lines = list(exported["客户订单填写"].values)[1:len(PRODUCTS) + 1]
@@ -58,7 +62,8 @@ def test_new_supply_products_seed_stock_and_export_wecom_attachment(tmp_path, mo
     monkeypatch.setattr(module, "_write_order_notify_log", lambda *args: None)
     module._notify_order_submit(result, Path(result["file"]).name)
     assert len(calls) == 3
-    assert all(name in json.loads(calls[0].data)["text"]["content"] for name, _ in PRODUCTS.values())
+    notice = json.loads(calls[0].data)["text"]["content"]
+    assert all(name.removeprefix("熊小小牛排饭-") in notice for name, _ in PRODUCTS.values())
     uploaded = calls[1].data.split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n--", 1)[0]
     assert uploaded == Path(result["file"]).read_bytes()
     assert json.loads(calls[2].data)["msgtype"] == "file"

@@ -59,8 +59,16 @@ test('Chengdu inventory replaces the stale Sheet2 and all 24 products generate e
  assert.deepEqual([2,3,4,5].map(n=>output.getWorksheet('Sheet1').getRow(n).values.slice(5,11)),[
   ['LDXXX00017','冷冻牛油果','10kg/箱','冷冻',3,'件'],
   ['LDXXX0003','熊小小牛排饭-调理鸡胸肉（冻）','15kg/箱','冷冻',4,'件'],
-  ['LDXXX009','熊小小牛排饭-拌鱼汁（桶装）','20kg/桶','冷冻',2,'桶'],
+  ['LDXXX009','熊小小牛排饭-拌鱼汁 20kg（冻）','20kg/桶','冷冻',2,'桶'],
   ['CWXXX0006','熊小小牛排饭-燕麦米','24kg/袋','常温',5,'袋'],
+ ]);
+ const weighted=await a.answer('预约拌鱼汁10kg两件、拌鱼汁20kg3桶、牛肝菌4件入库','warehouse-names');
+ assert.equal(weighted.artifacts.length,1);
+ await output.xlsx.readFile(weighted.artifacts[0]);
+ assert.deepEqual([2,3,4].map(n=>[5,6,9].map(c=>output.getWorksheet('Sheet1').getRow(n).getCell(c).value)),[
+  ['LDXXX0008','熊小小牛排饭-拌鱼汁10kg（冻）',2],
+  ['LDXXX009','熊小小牛排饭-拌鱼汁 20kg（冻）',3],
+  ['LDXXX00015','熊小小牛排饭-牛肝菌(冻)',4],
  ]);
  assert.deepEqual(fs.readFileSync(template),before);
  assert.equal((await readInboundTemplate({WECOM_INBOUND_TEMPLATE:result.artifacts[0]})).catalog.length,24);

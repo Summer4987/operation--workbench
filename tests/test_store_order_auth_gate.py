@@ -151,7 +151,7 @@ def test_daily_order_submit_catalog_filters_non_public_inventory_items(tmp_path)
     product_names = {item["name"] for item in catalog["products"]}
     product_skus = {item["sku"] for item in catalog["products"]}
 
-    assert "藤椒牛肉（冻）" in product_names
+    assert "藤椒牛肉（定制牛肉片）（冻）" in product_names
     assert "LDXXX00013" in product_skus
     assert "牛肉筋（冻）" not in product_names
     assert "LDXXX00014" not in product_skus
