@@ -366,6 +366,20 @@ def morning_collection_notification_context(
     return list(dict.fromkeys(failed)), list(dict.fromkeys(budget_success))
 
 
+AUTO_WATCH_TASK_IDS = {"ops.realtime_order_income", "growth.promo_budget", "ops.inventory_warning_daily"}
+AUTO_WATCH_HUMAN_WORDS = ("验证码", "滑块", "安全验证", "重新登录", "掉线", "未登录", "扫码")
+
+
+def auto_watch_covers(task_id: str, task: dict[str, Any]) -> bool:
+    """失败会被 scripts/ai_watch_auto.py 自动接手时，通知里如实说明（需要人工的登录/验证类除外）。"""
+    if task_id not in AUTO_WATCH_TASK_IDS or (ROOT / "config" / "ai_watch_auto.disabled").exists():
+        return False
+    if task_id == "growth.promo_budget" and "晚餐" not in str(task.get("step") or ""):
+        return False
+    text = str(task.get("message") or "")
+    return task.get("failure_type") != "auth_block" and not any(word in text for word in AUTO_WATCH_HUMAN_WORDS)
+
+
 def build_message(task_id: str, task: dict[str, Any], row: dict[str, Any], *, runs=None) -> str:
     if task_id == "growth.promo_balance.low_balance":
         return ""  # Dashboard only; never prepare a delivery body.
@@ -414,7 +428,9 @@ def build_message(task_id: str, task: dict[str, Any], row: dict[str, Any], *, ru
         if budget_success:
             lines.append(f"推广预算：{'、'.join(budget_success)}，不受本次异常影响。")
     if status == "failed":
-        if rerun.get("suggested") and rerun.get("auto_allowed"):
+        if auto_watch_covers(task_id, task):
+            lines.append("下一步：自动值守会先排查处理，结果另行通知；需要你处理时会单独说明。")
+        elif rerun.get("suggested") and rerun.get("auto_allowed"):
             lines.append("下一步：系统会自动补跑，补跑结果另行通知。")
         elif rerun.get("suggested"):
             lines.append("下一步：" + (rerun.get("reason") or "该任务不自动补跑，需要人工确认后处理。"))

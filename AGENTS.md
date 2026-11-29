@@ -41,7 +41,8 @@
 - **AI 值守（Codex）运行在 Mac mini**，命令行在 `~/Library/Application Support/xiong-operation/codex-cli/codex`，只通过本机代理 `127.0.0.1:7897`（launchd `com.summer.codex-proxy`，mihomo）访问 OpenAI；它执行的命令剔除代理变量，美团/饿了么保持国内直连。
   - 上午运营失败后、自动续跑前，由 `scripts/morning_ai_watch.zsh` 唤醒，规则见 `docs/MORNING_AI_WATCH.md`；每天最多 3 次。关闭：创建 `config/morning_ai_watch.disabled`。
   - 老板在工作助手发“值守：…”或由 DeepSeek 调用 `request_ai_watch`，后台运行 `scripts/ai_watch_request.zsh`，规则见 `docs/AI_WATCH_CHAT.md`；结果回到工作助手对话。开关 `WECOM_AI_WATCH_ENABLED`。
-  - 两者共用锁 `outputs/ai_watch/lock`，同一时间只有一个 Codex。值守可关弹窗、重启 Chrome、补跑采集类任务；不碰预算、出价、订货、财务，不改配置和代码，不登录、不输验证码。
+  - 其它定时任务失败后**自动**唤醒：launchd `com.summer.operation.ai-watch-auto` 每 2 分钟运行 `scripts/ai_watch_auto.py`，从任务账本（刚失败 2–45 分钟内）和 launchd 退出码发现失败，调用 `ai_watch_request.zsh`（`AI_WATCH_MODE=auto`），结果以“【自动值守｜任务名】”发到通知助手。规则见 `docs/AI_WATCH_AUTO.md`；覆盖实时采集、晚间预算（只排查不重提）、库存预警、ROI、订单毛利、时段汇总、登录到期检查；上午运营仍归上午值守。验证码/登录类只通知不唤醒；同类问题 30 分钟冷却、每类每天 3 次、全天 8 次，活动时段 07:30–22:30。关闭：创建 `config/ai_watch_auto.disabled`。安装：`scripts/install_ai_watch_auto_launchd.zsh`（首次安装把已有失败记为已处理）。
+  - 三者共用锁 `outputs/ai_watch/lock`，同一时间只有一个 Codex。值守可关弹窗、重启 Chrome、补跑采集类任务；不碰预算、出价、订货、财务，不改配置和代码，不登录、不输验证码。
 - 上午运营包装脚本设置 `MEITUAN_ACCOUNT_WAIT_SECONDS=480`：美团同账号排队时等龙虾店长一轮余额巡检结束，而不是 120 秒判失败。龙虾店长照常占用账号做余额巡检，不要为上午运营去限制它。
 - 修改 `run_morning_ops.zsh` 的模板在 `scripts/install_macmini_operation_launchd.zsh`；部署时只重新生成该文件，不要为此重装全部 launchd。
 - 2026-11-26 清理：10:25 的 `ai-center-guardian` 已退役（检查的是旧目录 `operation-workbench-clean`，报告失真），plist 与脚本归档在 `~/Library/LaunchAgents/retired-20261126/`、`~/Library/Scripts/xiong-operation/archive/retired-20261126/`，不要再用 `install_ai_center_guardian_launchd.zsh` 装回。Mac mini 上 Codex App 6 月建的三个定时自动化（09:00 上午运营、09:30 体检、17:30 晚餐预算）已暂停，它们会与 launchd 重复执行真实预算，不要恢复；定时任务只用 launchd。

@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "ai_watch_auto.py"
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("ai_watch_auto_for_test", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+NOW = datetime(2026, 11, 29, 16, 30, 0)
+
+
+def runs(task_id="ops.realtime_order_income", minutes_ago=5, message="饿了么采集失败：Timeout", step="采集平台实时单量", **extra):
+    at = (NOW - timedelta(minutes=minutes_ago)).strftime("%Y-%m-%d %H:%M:%S")
+    return {"tasks": {task_id: {"status": "failed", "updated_at": at, "message": message, "step": step, **extra}}}
+
+
+class AutoWatchTest(unittest.TestCase):
+    def setUp(self):
+        self.m = load()
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.m.STATE_PATH = base / "auto_state.json"
+        self.m.RUNS_PATH = base / "runs.json"
+        self.m.LOCK_DIR = base / "lock"
+        self.m.DISABLED_FLAG = base / "disabled"
+        self.m.LOG_DIR = base / "logs"
+        self.m.now_local = lambda: NOW
+        self.calls = []
+        self.m.run_watch = lambda family, request: self.calls.append((family, request)) or 0
+        self.launchd = {}
+        self.m.launchctl_rows = lambda: self.launchd
+        self.m.launchd_runs = lambda label: "7"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_once(self, payload=None, **flags):
+        if payload is not None:
+            self.m.RUNS_PATH.write_text(json.dumps(payload, ensure_ascii=False))
+        args = SimpleNamespace(dry_run=flags.get("dry_run", False), seed=flags.get("seed", False))
+        return self.m.dispatch(args)
+
+    def test_recent_collection_failure_wakes_codex_once(self):
+        result = self.run_once(runs())
+        self.assertEqual(result["action"], "run")
+        self.assertEqual(self.calls[0][0], "realtime")
+        self.assertIn("补跑 1 次", self.calls[0][1])
+        self.run_once()
+        self.assertEqual(len(self.calls), 1, "同一次失败不重复唤醒")
+
+    def test_waits_for_internal_retry_and_ignores_old_failures(self):
+        self.run_once(runs(minutes_ago=1))
+        self.run_once(runs(minutes_ago=90))
+        self.assertEqual(self.calls, [])
+
+    def test_human_verification_is_left_to_notification(self):
+        result = self.run_once(runs(message="美团需要验证码"))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(result["action"], "none")
+
+    def test_budget_failure_is_diagnose_only(self):
+        self.run_once(runs("growth.promo_budget", step="晚餐预算汇总", message="饿了么 0/16"))
+        self.assertIn("不重新提交", self.calls[0][1])
+        self.calls.clear()
+        self.m.STATE_PATH.unlink()
+        self.run_once(runs("growth.promo_budget", step="午餐预算汇总"))
+        self.assertEqual(self.calls, [], "午餐预算归上午值守")
+
+    def test_launchd_nonzero_exit_and_family_cooldown(self):
+        self.launchd = {"com.summer.operation.evening": ("-", "70")}
+        self.run_once(runs("growth.promo_budget", step="晚餐预算汇总"))
+        self.assertEqual(len(self.calls), 1, "账本和 launchd 同一件事只唤醒一次")
+        self.launchd = {"com.summer.operation.evening": ("-", "70")}
+        self.m.launchd_runs = lambda label: "8"
+        self.run_once()
+        self.assertEqual(len(self.calls), 1, "30 分钟冷却内不重复")
+
+    def test_running_or_successful_launchd_jobs_ignored(self):
+        self.launchd = {"com.summer.operation.order-margin": ("123", "2"),
+                        "com.summer.operation.meituan-roi-review": ("-", "0")}
+        self.run_once({"tasks": {}})
+        self.assertEqual(self.calls, [])
+
+    def test_seed_disabled_window_and_busy_lock(self):
+        self.launchd = {"com.summer.operation.order-margin": ("-", "2")}
+        self.assertEqual(self.run_once({"tasks": {}}, seed=True)["action"], "seeded")
+        self.run_once()
+        self.assertEqual(self.calls, [])
+
+        self.m.DISABLED_FLAG.write_text("")
+        self.assertEqual(self.run_once(runs())["action"], "disabled")
+        self.m.DISABLED_FLAG.unlink()
+
+        self.m.now_local = lambda: datetime(2026, 11, 29, 23, 0)
+        self.assertEqual(self.run_once(runs(minutes_ago=5))["action"], "none")  # 太旧（相对 23:00）
+        self.m.now_local = lambda: NOW
+
+        self.m.LOCK_DIR.mkdir()
+        (self.m.LOCK_DIR / "pid").write_text(str(__import__("os").getpid()))
+        self.m.STATE_PATH.unlink()
+        self.assertEqual(self.run_once(runs())["action"], "busy")
+        self.assertEqual(self.calls, [])
+        (self.m.LOCK_DIR / "pid").unlink(); self.m.LOCK_DIR.rmdir()
+        self.assertEqual(self.run_once()["action"], "run", "锁释放后下一轮接着处理")
+
+    def test_busy_exit_from_runner_retries_next_round(self):
+        self.m.run_watch = lambda family, request: self.calls.append(family) or self.m.BUSY_EXIT
+        self.assertEqual(self.run_once(runs())["action"], "busy")
+        self.m.run_watch = lambda family, request: self.calls.append(family) or 0
+        self.assertEqual(self.run_once()["action"], "run")
+        self.assertEqual(len(self.calls), 2)
+
+    def test_daily_limit(self):
+        for i in range(3):
+            state = json.loads(self.m.STATE_PATH.read_text()) if self.m.STATE_PATH.exists() else None
+            if state:
+                state["family_runs"]["realtime"] = [0] * len(state["family_runs"].get("realtime", []))
+                self.m.STATE_PATH.write_text(json.dumps(state))
+            self.run_once(runs(minutes_ago=5 + i))
+        self.assertEqual(len(self.calls), 3)
+        state = json.loads(self.m.STATE_PATH.read_text())
+        state["family_runs"]["realtime"] = [0, 0, 0]
+        self.m.STATE_PATH.write_text(json.dumps(state))
+        self.run_once(runs(minutes_ago=10))
+        self.assertEqual(len(self.calls), 3)
+
+
+class NotifierWordingTest(unittest.TestCase):
+    def test_notifier_says_auto_watch_takes_over(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        spec = importlib.util.spec_from_file_location("notifier_for_auto_test", ROOT / "scripts" / "agent_task_notifier.py")
+        n = importlib.util.module_from_spec(spec); sys.modules[spec.name] = n; spec.loader.exec_module(n)
+        with mock.patch.object(n, "ROOT", Path(tempfile.mkdtemp())):
+            self.assertTrue(n.auto_watch_covers("ops.realtime_order_income", {"message": "Timeout"}))
+            self.assertFalse(n.auto_watch_covers("ops.realtime_order_income", {"message": "需要验证码"}))
+            self.assertFalse(n.auto_watch_covers("growth.promo_budget", {"step": "午餐预算"}))
+            self.assertFalse(n.auto_watch_covers("ops.morning_collection", {}))
+
+
+if __name__ == "__main__":
+    unittest.main()
