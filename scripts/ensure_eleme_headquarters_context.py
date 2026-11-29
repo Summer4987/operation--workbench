@@ -73,33 +73,35 @@ def has_visible_switcher(page) -> bool:
 
 
 def open_switcher(page):
-    if visible_locator(page.locator(f'li[data-value="{GROUP_ID}"], li[data-value$="/BRAND_ROOT:{GROUP_ID}"]')) is not None:
-        return
-    switchers = page.locator('div[class*="shopSwitcher"]')
-    switchers.first.wait_for(state="visible", timeout=45_000)
-    switcher = visible_locator(switchers)
-    if switcher is None:
-        raise RuntimeError("饿了么总部页面没有显示门店切换器")
-    switcher.click()
-    page.wait_for_timeout(700)
-    return switcher
+    groups = page.locator(f'li[data-value="{GROUP_ID}"], li[data-value$="/BRAND_ROOT:{GROUP_ID}"]')
+    switcher = page.locator('div[class*="shopSwitcher"]:visible').first
+    menu = page.locator('[class*="orgTreePopup"]:visible')
+    switcher.wait_for(state="visible", timeout=45_000)
+    # The shell can show the trigger before its click handler is attached.
+    # Retry the click only while the dropdown is closed.
+    for _ in range(2):
+        group = visible_locator(groups)
+        if group is not None:
+            return group
+        if menu.count() == 0:
+            switcher.click()
+        for _ in range(25):
+            page.wait_for_timeout(200)
+            group = visible_locator(groups)
+            if group is not None:
+                return group
+    raise RuntimeError(f"门店切换器未加载全国集团：{GROUP_ID}")
 
 
 def choose_context(page, value: str, expected_url_pattern: str | re.Pattern[str] | None) -> None:
-    open_switcher(page)
+    group = open_switcher(page)
     # The cascader can reopen on another legal entity/region. Select the
     # nationwide group in the left column first so its store options are
     # actually populated in the right column.
-    group = visible_locator(page.locator(f'li[data-value="{GROUP_ID}"]'))
-    modern = group is None
-    if modern:
-        group = visible_locator(page.locator(f'li[data-value$="/BRAND_ROOT:{GROUP_ID}"]'))
-    if group is None:
-        raise RuntimeError(f"门店切换器没有找到全国集团：{GROUP_ID}")
     group_value = group.get_attribute("data-value")
     group.click()
     page.wait_for_timeout(700)
-    if modern:
+    if group_value != GROUP_ID:
         target_id = value.rsplit("__RC_CASCADER_SPLIT__", 1)[-1]
         if target_id == GROUP_ID:
             # Brand children are populated asynchronously; a fixed 700ms delay
