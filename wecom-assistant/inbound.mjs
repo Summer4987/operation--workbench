@@ -43,19 +43,35 @@ export async function readInboundTemplate(config) {
   return {book,sheet,columns,catalog};
 }
 
-export function productAliases(product) {
+const skuAliases = {
+  LDXXX0001: ['牛五花', '牛五花牛排'],
+  LDXXX0002: ['三文鱼', '三文鱼块'],
+  LDXXX0003: ['鸡胸', '鸡胸肉', '腌制鸡胸'],
+  LDXXX0004: ['鸡腿', '鸡腿肉', '手枪腿', '腌制鸡腿'],
+  LDXXX0007: ['虾仁', '青虾仁', '冷冻虾仁'],
+  LDXXX0008: ['拌鱼汁', '拌鱼酱', '冻拌鱼汁', '箱装拌鱼汁'],
+  LDXXX009: ['拌鱼汁', '拌鱼汁桶装', '桶装拌鱼汁'],
+  LDXXX00010: ['板腱', '板腱牛排'],
+  CWXXX0002: ['双椒酱', '双椒酱箱装', '箱装双椒酱'],
+  CWXXX0009: ['双椒酱', '双椒酱桶装', '桶装双椒酱'],
+  CWXXX0003: ['寿司调味汁', '箱装寿司调味汁'],
+  CWXXX0008: ['寿司调味汁', '寿司调味汁桶装', '桶装寿司调味汁'],
+};
+
+function productAliases(product) {
   const aliases = new Set([normalize(product.sku),normalize(product.name),cleanName(product.name)]);
-  if (cleanName(product.name).includes('腌制鸡胸')) aliases.add('鸡胸').add('鸡胸肉');
-  if (cleanName(product.name).includes('腌制鸡腿')) aliases.add('鸡腿').add('鸡腿肉');
-  if (cleanName(product.name).includes('牛五花')) aliases.add('牛五花');
-  if (cleanName(product.name).includes('三文鱼')) aliases.add('三文鱼');
+  for (const alias of skuAliases[product.sku] || []) aliases.add(normalize(alias));
   return [...aliases].filter(s=>s.length>=2);
 }
 
 export function matchInboundProduct(catalog, query) {
   const q=cleanName(query);
   if(q.length<2) throw Error('入库商品名过短，请写完整名称或商品编码');
-  const exact=catalog.filter(p=>productAliases(p).includes(q));
+  const written = normalize(query);
+  const byCode = catalog.find(p => normalize(p.sku) === written);
+  if (byCode) return byCode;
+  const fullNames = catalog.filter(p => normalize(p.name) === written);
+  const exact=fullNames.length?fullNames:catalog.filter(p=>productAliases(p).includes(q));
   const candidates=exact.length?exact:catalog.filter(p=>productAliases(p).some(a=>a.includes(q)));
   if (candidates.length===1) return candidates[0];
   if (candidates.length>1) throw Error('入库商品“'+query+'”有多个匹配，请明确：'+candidates.slice(0,6).map(p=>p.name).join('、'));
@@ -105,31 +121,36 @@ function chineseNumber(word){
   return sum+part+value;
 }
 
+function inboundItems(raw, catalog, strict) {
+  const removeInstructions=s=>s.replace(/(?:生成|制作|做|发|给我|一份|一个|请|帮我|表格|表|预约|预计|入库|成都易代仓|易代仓|excel|文件|附件|到货|日期|时间|品名|数量|商品|[:。!?])/g,'').trim().replace(/^(?:以及|和|及)/,'').trim();
+  const body=raw.replace(inboundDatePattern,'').normalize('NFKC').toLowerCase();
+  const items=[];
+  for(const segment of body.split(/[\n，,；;、]/)){
+    if(!removeInstructions(segment))continue;
+    let previousEnd=0;
+    for(const match of segment.matchAll(/(?<![\w./+-])(?:(\d+(?:\.\d+)?)(?![\d./)]|e[+-]?\d)\s*(公斤|千克|kg|件|箱|袋|个|斤|瓶|包|桶|盒|吨)?|([零〇一二两三四五六七八九十百千万]+)\s*(公斤|千克|kg|件|箱|袋|个|斤|瓶|包|桶|盒|吨))/gu)){
+      const name=removeInstructions(segment.slice(previousEnd,match.index));
+      previousEnd=match.index+match[0].length;
+      // A bare number may belong to an SKU, a specification or a follow-up instruction.
+      if(!name){if(strict)return null;continue;}
+      let product;
+      try { product=matchInboundProduct(catalog,name); }
+      catch(error) { if(strict)throw error; continue; }
+      const quantity=match[1]?Number(match[1]):chineseNumber(match[3]);
+      const unit=match[2]||match[4]||undefined;
+      items.push({product:product.sku,quantity,...(unit?{unit}: {})});
+    }
+    if(strict&&removeInstructions(segment.slice(previousEnd)))return null;
+  }
+  return items;
+}
+
 // Clear reservation requests do not require a network round trip to an LLM.
 export function parseDirectInbound(raw,catalog,today){
   if(!/入库|易代仓/.test(raw)||/不要|不入库|不是|取消|撤销|改成|改为|修改|删除|增加|减少|追加|查阅|查询|记录|统计/.test(raw))return null;
   const date=inboundDate(raw,today);
-  const removeInstructions=s=>s.replace(/(?:生成|制作|做|发|给我|一份|一个|请|帮我|表格|表|预约|预计|入库|成都易代仓|易代仓|Excel|excel|文件|附件|到货|日期|时间|品名|数量|商品|[：:。！？!?])/g,'').trim().replace(/^(?:和|及|以及)/,'').trim();
-  const body=raw.replace(inboundDatePattern,'');
-  const items=[];
-  for(const segment of body.split(/[\n，,；;、]/)){
-    if(!removeInstructions(segment))continue;
-    const matches=[...segment.matchAll(/(?<![\w.+-])(?:(\d+(?:\.\d+)?)\s*(公斤|千克|kg|件|箱|袋|个|斤|瓶|包|桶|盒|吨)?|([零〇一二两三四五六七八九十百千万]+)\s*(公斤|千克|kg|件|箱|袋|个|斤|瓶|包|桶|盒|吨))/giu)];
-    if(!matches.length)return null;
-    let previousEnd=0;
-    for(const match of matches){
-      const name=removeInstructions(segment.slice(previousEnd,match.index));
-      // A bare number may belong to an SKU, a specification or a follow-up instruction.
-      if(!name)return null;
-      const product=matchInboundProduct(catalog,name);
-      const quantity=match[1]?Number(match[1]):chineseNumber(match[3]);
-      const unit=match[2]||match[4]||undefined;
-      items.push({product:product.sku,quantity,...(unit?{unit}: {})});
-      previousEnd=match.index+match[0].length;
-    }
-    if(removeInstructions(segment.slice(previousEnd)))return null;
-  }
-  if(!items.length)return null;
+  const items=inboundItems(raw,catalog,true);
+  if(!items?.length)return null;
   return {inbound_date:date,items};
 }
 
@@ -140,21 +161,18 @@ export async function createInbound(args, raw, config, root, today) {
   if(args.inbound_date && args.inbound_date!==date) throw Error('入库日期与原文不一致，请确认预计入库日期');
   const warehouse=args.warehouse||'成都易代仓';
   if(warehouse!=='成都易代仓'&&!raw.includes(warehouse)) throw Error('入库仓库必须来自你的原文');
-  const segments=raw.replace(inboundDatePattern,'').split(/[\n，,；;]/).map(normalize).map(s=>s.replace(/[零〇一二两三四五六七八九十百千万]+(?=件|箱|袋|个|斤|公斤|千克|kg|瓶)/g,word=>String(chineseNumber(word))));
+  const statedItems=inboundItems(raw,loaded.catalog,false);
   const records=args.items.map(item=>{
     const product=matchInboundProduct(loaded.catalog,item.product);
     const qty=item.quantity;
     if(typeof qty!=='number'||!Number.isFinite(qty)||qty<=0||qty>10000000) throw Error('入库数量须为明确的正数，请核对“'+item.product+'”');
-    const evidence=segments.filter(segment=>productAliases(product).some(a=>segment.includes(a)))
-      .flatMap(segment=>[...segment.matchAll(/(?<![\w.+-])\d+(?:\.\d+)?(?![\d.])/g)]
-        .filter(m=>Number(m[0])===qty).map(m=>segment.slice(m.index+m[0].length)))
-      .filter(s=>!/^e[+-]?\d/.test(s));
+    const evidence=statedItems.filter(stated=>stated.product===product.sku&&stated.quantity===qty);
     if(!evidence.length) throw Error('入库商品与数量无法从同一条原文核对，请按“品名 数量 单位”逐项发送');
-    const suppliedUnits=[...new Set(evidence.map(s=>s.match(/^(公斤|千克|kg|件|箱|袋|个|斤|瓶|包|桶|盒|吨)/)?.[1]).filter(Boolean))];
+    const suppliedUnits=[...new Set(evidence.map(stated=>stated.unit).filter(Boolean))];
     if(suppliedUnits.length>1)throw Error('入库同一商品数量对应多个单位，请分行明确');
     const unit=item.unit||suppliedUnits[0]||product.unit;
     if(!unit||unit.length>8) throw Error('入库单位不明确，请补充单位');
-    if(item.unit&&!evidence.some(s=>s.startsWith(normalize(unit)))) throw Error('入库单位与原文不一致，请核对');
+    if(item.unit&&!suppliedUnits.includes(normalize(unit))) throw Error('入库单位与原文不一致，请核对');
     return {'预计入库日期':new Date(date+'T00:00:00Z'),'库存地点':warehouse,'供应商编码':null,'供应商名称':null,'商品编码':product.sku,'商品名称':product.name,'物料规格':product.spec,'储存方式':product.storage,'到货数量':qty,'单位':unit};
   });
   const {book,sheet,columns}=loaded;

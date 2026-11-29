@@ -15,21 +15,21 @@ const dir=path.dirname(fileURLToPath(import.meta.url));
 const template=path.join(dir,'fixtures/inbound-template.xlsx');
 const config={WECOM_INBOUND_TEMPLATE:template};
 function temp(t){const p=fs.mkdtempSync(path.join(os.tmpdir(),'wecom-features-'));t.after(()=>fs.rmSync(p,{recursive:true,force:true}));return p;}
-test('approved Sheet2 replaces the stale catalog and all 22 products generate exact reservations', async t=>{
+test('Chengdu inventory replaces the stale Sheet2 and all 24 products generate exact reservations', async t=>{
  const root=temp(t),book=new ExcelJS.Workbook();await book.xlsx.readFile(template);
  const before=fs.readFileSync(template),sheet1=book.getWorksheet('Sheet1').getCell('E2').value;
  const approved=JSON.parse(fs.readFileSync(catalogFile,'utf8'));
- assert.equal(updateInboundCatalog(book).count,22);
+ assert.equal(updateInboundCatalog(book).count,24);
  assert.equal(book.getWorksheet('Sheet1').getCell('E2').value,sheet1);
  const refreshed=path.join(root,'refreshed.xlsx');await book.xlsx.writeFile(refreshed);
  const config={WECOM_INBOUND_RUNTIME_TEMPLATE:refreshed};
  const {catalog}=await readInboundTemplate(config);
- assert.equal(catalog.length,22);
+ assert.equal(catalog.length,24);
  for(const [i,row] of approved.rows.entries()){
   assert.deepEqual(catalog[i],{sku:row[2],name:row[1],spec:row[4],storage:row[3],unit:row[6]});
  }
  const a=new Assistant(config,root,{llm:async()=>{throw Error('AI must not be called');}});
- const raw='明天入库：'+catalog.map((p,i)=>`${p.name} ${i+1}件`).join('，');
+ const raw='明天入库：'+catalog.map((p,i)=>`${p.name} ${i+1}`).join('，');
  const result=await a.answer(raw,'approved-sheet2');assert.equal(result.artifacts.length,1);
  const output=new ExcelJS.Workbook();await output.xlsx.readFile(result.artifacts[0]);
  for(const [i,p] of catalog.entries()){
@@ -49,10 +49,21 @@ test('approved Sheet2 replaces the stale catalog and all 22 products generate ex
   assert.equal(product.sku,sku);assert.equal(product.spec,spec);assert.equal(product.unit,'件');
  }
  assert.equal(matchInboundProduct(catalog,'拌饭汁').sku,'CWXXX0001');
+ assert.throws(()=>matchInboundProduct(catalog,'双椒酱'),/多个匹配/);
+ assert.throws(()=>matchInboundProduct(catalog,'LDXXX0005'),/不在模板字典/);
  assert.throws(()=>matchInboundProduct(catalog,'米'),/过短/);
  assert.throws(()=>matchInboundProduct(catalog,'不存在商品'),/不在模板字典/);
+ const abbreviated=await a.answer('预约明天牛油果3件 鸡胸4件，桶装拌鱼汁2桶，燕麦米5入库','short-names');
+ assert.equal(abbreviated.artifacts.length,1);
+ await output.xlsx.readFile(abbreviated.artifacts[0]);
+ assert.deepEqual([2,3,4,5].map(n=>output.getWorksheet('Sheet1').getRow(n).values.slice(5,11)),[
+  ['LDXXX00017','冷冻牛油果','10kg/箱','冷冻',3,'件'],
+  ['LDXXX0003','熊小小牛排饭-调理鸡胸肉（冻）','15kg/箱','冷冻',4,'件'],
+  ['LDXXX009','熊小小牛排饭-拌鱼汁（桶装）','20kg/桶','冷冻',2,'桶'],
+  ['CWXXX0006','熊小小牛排饭-燕麦米','24kg/袋','常温',5,'袋'],
+ ]);
  assert.deepEqual(fs.readFileSync(template),before);
- assert.equal((await readInboundTemplate({WECOM_INBOUND_TEMPLATE:result.artifacts[0]})).catalog.length,22);
+ assert.equal((await readInboundTemplate({WECOM_INBOUND_TEMPLATE:result.artifacts[0]})).catalog.length,24);
 });
 test('invalid approved catalog leaves the workbook untouched',async()=>{
  const book=new ExcelJS.Workbook();await book.xlsx.readFile(template);
@@ -77,8 +88,9 @@ test('inbound creates an independent batch, keeps dictionary and exact numeric q
 });
 test('inbound rejects hallucinated or swapped quantities and ambiguous products',async t=>{
  const root=temp(t),loaded=await readInboundTemplate(config);
- assert.throws(()=>matchInboundProduct([...loaded.catalog,{sku:'OTHER',name:'腌制鸡胸切片'}],'鸡胸'),/多个匹配/);
+ assert.throws(()=>matchInboundProduct([...loaded.catalog,{sku:'OTHER',name:'鸡胸（冻）'}],'鸡胸'),/多个匹配/);
  await assert.rejects(createInbound({items:[{product:'鸡胸',quantity:200,unit:'件'}]},'鸡胸100件，鸡腿200件',config,root,'2026-10-21'),/无法从同一条原文核对/);
+ await assert.rejects(createInbound({items:[{product:'鸡胸',quantity:200,unit:'件'}]},'鸡胸100件 鸡腿200件',config,root,'2026-10-21'),/无法从同一条原文核对/);
  await assert.rejects(createInbound({items:[{product:'未知商品',quantity:10}]},'未知商品10件',config,root,'2026-10-21'),/不在模板字典/);
  await assert.rejects(createInbound({items:[{product:'鸡胸',quantity:-1}]},'鸡胸-1件',config,root,'2026-10-21'),/正数/);
  await assert.rejects(createInbound({items:[{product:'鸡胸',quantity:100,unit:'件'}]},'鸡胸-100件',config,root,'2026-10-21'),/无法从同一条原文核对/);
