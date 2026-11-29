@@ -11,21 +11,23 @@ ROOT = Path(__file__).resolve().parents[1]
 PRODUCTS = {
     "LDXXX00015": ("冷冻牛肝菌", "8kg/箱"),
     "LDXXX00016": ("安格斯牛肉丁", "16kg/箱"),
+    "LDXXX00017": ("冷冻牛油果", "10kg/箱"),
     "CWXXX00010": ("混合豉油拌饭汁", "10kg/箱"),
     "CWXXX00011": ("腌辣椒汁", "10kg/箱"),
 }
 
 
-def test_new_supply_products_seed_zero_and_export_wecom_attachment(tmp_path, monkeypatch):
+def test_new_supply_products_seed_stock_and_export_wecom_attachment(tmp_path, monkeypatch):
     module = load_inventory_module()
     db = importlib.import_module(module.__package__ + ".db")
     generator = importlib.import_module(module.__package__ + ".order_generator")
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "inventory.sqlite3")
     db.init_db()
     module.seed_catalog()
+    module.seed_catalog()
     balances = {row["sku"]: row for row in db.inventory_summary()}
     for sku, (name, spec) in PRODUCTS.items():
-        assert balances[sku]["balance"] == 0
+        assert balances[sku]["balance"] == {"LDXXX00017": 10}.get(sku, 0)
         assert balances[sku]["name"] == name
         assert balances[sku]["spec"] == spec
     book = Workbook()
@@ -41,7 +43,7 @@ def test_new_supply_products_seed_zero_and_export_wecom_attachment(tmp_path, mon
         assert public[sku] == {"sku": sku, "name": name, "spec": spec, "unit": "件"}
     result = generator.generate_structured_outbound_order("银泰城店", [{"sku": sku, "quantity": 2} for sku in PRODUCTS], template, tmp_path / "out")
     exported = load_workbook(result["file"])
-    lines = list(exported["客户订单填写"].values)[1:5]
+    lines = list(exported["客户订单填写"].values)[1:len(PRODUCTS) + 1]
     assert [(row[0], row[1], row[2], row[3], row[4]) for row in lines] == [(sku, name, spec, "件", 2) for sku, (name, spec) in PRODUCTS.items()]
     goods_rows = list(exported["货品信息"].values)[1:]
     assert {row[0] for row in goods_rows} == set(PRODUCTS)

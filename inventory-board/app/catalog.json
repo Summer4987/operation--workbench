@@ -159,6 +159,14 @@
     "initial_balance": 0
   },
   {
+    "sku": "LDXXX00017",
+    "name": "冷冻牛油果",
+    "spec": "10kg/箱",
+    "unit": "件",
+    "warehouse": "成都易代仓",
+    "initial_balance": 10
+  },
+  {
     "sku": "CWXXX00010",
     "name": "混合豉油拌饭汁",
     "spec": "10kg/箱",
