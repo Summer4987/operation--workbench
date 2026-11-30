@@ -83,8 +83,8 @@ class Costs:
     def unit(self, name, store):
         current, merged, keys, normalized = self.lookups[STORES[store]]
         match = plain(name)
-        # 金融城店的选购指南为菜单说明，按零成本计入订单。
-        if store == "金融城店" and match in {"牛排饭选购指南", "牛排饭选购指南⬇"}:
+        # 选购指南是菜单说明，各门店均按零成本计入订单。
+        if match in {"牛排饭选购指南", "牛排饭选购指南⬇"}:
             return Decimal(0)
         for cleaned, key, cost in keys:
             if cleaned not in match:
@@ -191,7 +191,10 @@ def collect_port(port, platform, stores, raw, date, access):
                         header = tab.locator("body").first.inner_text(timeout=3000).partition("\n")[0]
                     except PlaywrightTimeoutError:
                         continue
-                    if header in storefronts:
+                    # 总部可能停在“全部门店”。采集器会先切到目标门店并核对身份。
+                    if header in storefronts or (
+                        header == "全部门店" and tab.get_by_text("订单管理", exact=True).first.is_visible()
+                    ):
                         page = tab
                         break
             elif matches:

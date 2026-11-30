@@ -93,6 +93,13 @@ class AutoWatchTest(unittest.TestCase):
         self.run_once()
         self.assertEqual(len(self.calls), 1, "30 分钟冷却内不重复")
 
+    def test_order_margin_failure_allows_collection_retry(self):
+        self.launchd = {"com.summer.operation.order-margin": ("-", "2")}
+        self.assertEqual(self.run_once()["action"], "run")
+        family, request = self.calls[0]
+        self.assertEqual(family, "order_margin")
+        self.assertIn("补跑 1 次", request)
+
     def test_running_or_successful_launchd_jobs_ignored(self):
         self.launchd = {"com.summer.operation.order-margin": ("123", "2"),
                         "com.summer.operation.meituan-roi-review": ("-", "0")}

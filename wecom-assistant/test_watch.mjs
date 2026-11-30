@@ -29,3 +29,12 @@ test('值守口令不经过模型',async()=>{
   const r=await a.answer('值守：上午运营失败了','k');
   assert.match(r.text,/已交给值守/);
 });
+
+test('明确重跑毛利任务时直接交给值守',async()=>{
+  const a=new Assistant({WECOM_AI_WATCH_ENABLED:'1',WECOM_DATA_ROOTS:'["/prod"]'},'/tmp/watch-test',{llm:()=>{throw Error('不应调用模型');}});
+  let request;
+  a.watchDeps={exists:()=>true,spawn:(_cmd,_args,opts)=>{request=opts.env.AI_WATCH_REQUEST;return {};}};
+  const r=await a.answer('帮我重跑毛利任务','k');
+  assert.equal(request,'帮我重跑毛利任务');
+  assert.match(r.text,/已交给值守/);
+});

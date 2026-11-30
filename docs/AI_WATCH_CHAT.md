@@ -22,6 +22,8 @@
   - 评价页：`business-report-dashboard/.venv/bin/python scripts/collect_review_pages.py --retry-failed`
   - 客服消息：`business-report-dashboard/.venv/bin/python scripts/collect_customer_messages.py --retry-failed`
   - 直营美团日报下载：`business-report-dashboard/.venv/bin/python scripts/download_direct_meituan_daily.py --all --submit`
+  - **订单毛利统计（也叫毛利任务）是运营采集与分析，允许补跑。** 老板明确要求补跑时直接处理。先用 `/bin/launchctl print "gui/$(id -u)/com.summer.operation.order-margin"` 检查是否在运行；空闲时用 `/bin/launchctl kickstart "gui/$(id -u)/com.summer.operation.order-margin"` 补跑当天任务，运行中就等结果。该任务复用已采订单，重新计算并同步运营看板。
+    补跑后确认本轮退出码和 `outputs/order_margin/days/<当天日期>.json` 的状态；只有退出成功且结果为 `complete` 才报完成。未完成时说明缺哪些平台、门店以及需要老板处理的事项。
   - 补跑后刷新状态和看板数据：`scripts/build_morning_collection_status.py`、`scripts/build_task_health.py`、`scripts/build_workbench_data.py`，
     再 `OPERATION_CLOUD_DEPLOY_MODE=data-only /bin/zsh scripts/deploy_workbench_to_cloud.zsh`（只同步数据）。
 - 上午 08:00–10:50 窗口内，上午运营由包装脚本自动续跑：你只排除现场问题，不要自己重跑上午运营。
@@ -36,7 +38,7 @@
 
 - 淘宝闪购/阿里页面或接口返回里出现 `_____tmd_____/punish`、`x5secdata`，就是滑块风控（页面通常只剩外框、读不到数据）：属于需要人工的验证，不要反复刷新或补跑。
 - 验证码、滑块、安全验证、需要重新登录、账号掉线、门店身份不一致：写明哪个平台/门店、老板需要在 Mac mini 上做什么。
-- 出价、订货、财务相关的失败：只说明原因和影响，由老板决定是否处理（推广预算按上面的补跑入口处理）。
+- 出价、订货、财务提交相关的失败：只说明原因和影响，由老板决定是否处理。订单毛利统计和推广预算按上面的各自入口补跑。
 - 需要改代码才能修好的问题：说明原因和建议，由开发机修复后走 GitHub 部署。
 
 ## 绝对不要做

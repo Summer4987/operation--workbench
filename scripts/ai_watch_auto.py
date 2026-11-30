@@ -38,7 +38,7 @@ FAMILIES: dict[str, dict[str, Any]] = {
     "roi": {"name": "美团推广 ROI 采集", "task_ids": set(),
             "labels": {"com.summer.operation.meituan-roi-review"}, "collect": False},
     "order_margin": {"name": "订单毛利统计", "task_ids": set(),
-                     "labels": {"com.summer.operation.order-margin"}, "collect": False},
+                     "labels": {"com.summer.operation.order-margin"}, "collect": True},
     "period_summary": {"name": "推广时段汇总", "task_ids": set(),
                        "labels": {"com.summer.operation.promo-period-summary"}, "collect": False},
     "login_expiry": {"name": "美团登录到期检查", "task_ids": set(),
