@@ -4,8 +4,22 @@ set -euo pipefail
 project="$(cd "$(dirname "$0")/.." && pwd)"
 assistant_data="$HOME/.local/share/xiong-wecom-assistant"
 robot="$HOME/qiwei-enterprise/Robot-Enterprise-v1.3.0"
-patch_file="$project/scripts/qwai_patches/inbound_reservation.patch"
 label="gui/$(id -u)/com.xiongxiaoxiao.qwai-enterprise"
+case "${1:-}" in
+  '')
+    patch_name=inbound_reservation
+    message='Generate YiDa warehouse reservations in the owner chat'
+    ;;
+  --external-owner)
+    patch_name=owner_channels
+    message='Pair a verified external WeChat conversation with the existing owner'
+    ;;
+  *)
+    print -u2 -- '不支持的安装选项'
+    exit 2
+    ;;
+esac
+patch_file="$project/scripts/qwai_patches/$patch_name.patch"
 
 [[ "$(hostname | tr '[:upper:]' '[:lower:]')" == *mini* ]]
 [[ "$project" == "$assistant_data/source" ]]
@@ -17,13 +31,13 @@ label="gui/$(id -u)/com.xiongxiaoxiao.qwai-enterprise"
 launchctl print "$label" > /dev/null
 
 if git -C "$robot" apply --reverse --check "$patch_file" 2>/dev/null; then
-  print -r -- '易代仓预约补丁已安装'
+  print -r -- "已安装 $patch_name"
 else
   git -C "$robot" apply --index --check "$patch_file"
   git -C "$robot" apply --index "$patch_file"
   git -C "$robot" diff --cached --check
   git -C "$robot" -c user.name=deploy -c user.email=deploy@local \
-    commit -m 'Generate YiDa warehouse reservations in the owner chat'
+    commit -m "$message"
 fi
 
 launchctl kickstart -k "$label"

@@ -1,0 +1,436 @@
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+index 2ef4fa8..b72e71b 100644
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+@@ -4,6 +4,7 @@ from .enterprise_api import EnterpriseAPI
+ from .enterprise_store import EnterpriseStore
+ from .enterprise_receiver import EnterpriseReceiver
+ from .group_repository import GroupRepository
++from .owner_external import pair_external, pairing_config, private_targets, redact_pairing, verified_external
+ from ..credentials import load
+ from ..domain.enterprise_protocol import snapshots
+ from ..domain.control_rules import PREFIX
+@@ -44,7 +45,16 @@ class EnterpriseChannel:
+         else:
+             policies = GroupRepository(self.repo).policies()
+             groups = {p['target'] for p in policies if p['binding'] == self.config['binding_id'] and p['state'] != 'off'}
+-            blocks = snapshots(packet, self.config['owner_target'], groups)
++            owner = self.config['owner_target']
++            external = verified_external(self.repo, self.config, self.runtime)
++            pending = pairing_config(self.runtime, self.config['binding_id'])
++            if pending and not external:
++                probe = snapshots(packet, owner, set(), {pending['target']: (2, 4)})
++                pair_external(self.repo, self.config, self.runtime, probe)
++                external = verified_external(self.repo, self.config, self.runtime)
++            rooms = {external['target']: (external['room'],)} if external else {}
++            blocks = snapshots(packet, owner, groups, rooms)
++            redact_pairing(blocks, pending)
+             if blocks:
+                 # Some devices rescan own text as incoming. Suppress that echo, but
+                 # never manufacture outgoing direction or delivery proof from it.
+@@ -79,7 +89,7 @@ class EnterpriseChannel:
+         if file_url:
+             raise ValueError('enterprise_media_not_verified_text_only')
+         from .inbound_reservation import attachment_metadata
+-        if target == self.config['owner_target']:
++        if target in private_targets(self.repo, self.config, self.runtime):
+             meta = attachment_metadata(text)
+         else:
+             meta = None
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/owner_external.py b/apps/wechat-knowledge-bridge/bridge/adapters/owner_external.py
+new file mode 100644
+index 0000000..94c5809
+--- /dev/null
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/owner_external.py
+@@ -0,0 +1,82 @@
++"""Pair one locally identified external contact with the existing owner."""
++import hashlib
++import hmac
++import json
++import re
++import time
++
++from ..domain.control_rules import chunks
++
++
++def pairing_config(runtime, binding):
++    try:
++        data = json.loads((runtime / 'owner-external.json').read_text('utf-8'))
++    except (OSError, ValueError):
++        return {}
++    if not isinstance(data, dict) or data.get('binding') != binding:
++        return {}
++    if not re.fullmatch(r'OwnerWX-[0-9a-f]{12}', str(data.get('target', ''))):
++        return {}
++    return data
++
++
++def verified_external(repo, config, runtime):
++    binding = config['binding_id']
++    pending = pairing_config(runtime, binding)
++    if not pending:
++        return {}
++    enrolled = repo.get('owner_external_verified:' + binding, {})
++    if enrolled.get('target') == pending['target'] and enrolled.get('room') in (2, 4):
++        return enrolled
++    return {}
++
++
++def row_digest(row):
++    text = '\n'.join(p['text'] for p in row['itemMessageList'] if p['feature'] != 0).strip()
++    return hashlib.sha256(text.encode()).hexdigest()
++
++
++def redact_pairing(blocks, pending):
++    digest = pending.get('digest', '')
++    if not digest:
++        return
++    for block in blocks:
++        if block['titleList'] == [pending['target']]:
++            for row in block['messageList']:
++                if hmac.compare_digest(row_digest(row), digest):
++                    row['itemMessageList'] = [{'feature': 1, 'text': '/控 [凭据已隐藏]'}]
++
++
++def pair_external(repo, config, runtime, blocks):
++    binding = config['binding_id']
++    if repo.get('active_binding') != binding or verified_external(repo, config, runtime):
++        return
++    pending = pairing_config(runtime, binding)
++    if not pending or time.time() >= pending.get('expires', 0):
++        return
++    digest = pending.get('digest', '')
++    if not re.fullmatch(r'[a-f0-9]{64}', digest):
++        return
++    for block in blocks:
++        if block['titleList'] != [pending['target']] or block['roomType'] not in (2, 4):
++            continue
++        for row in block['messageList']:
++            if row['sender'] != 0:
++                continue
++            if not hmac.compare_digest(row_digest(row), digest):
++                continue
++            verified = {'target': pending['target'], 'room': block['roomType']}
++            repo.set('owner_external_verified:' + binding, verified)
++            repo.enqueue_reply('owner-external-paired-' + digest[:16], pending['target'],
++                               chunks('个人微信已配对，可以在这个会话使用老板私聊功能。',
++                                      natural=config.get('natural_replies', False)), binding)
++            return
++
++
++def private_targets(repo, config, runtime):
++    targets = {config['owner_target']}
++    if config.get('channel') == 'zqx':
++        external = verified_external(repo, config, runtime)
++        if external:
++            targets.add(external['target'])
++    return targets
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+index 03a3135..c6d9f7d 100644
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+@@ -46,6 +46,7 @@ def robot_online():
+
+
+ RELAY_PORT = int(os.environ.get('QWAI_WATCH_RELAY_PORT', '18877'))
++EXTERNAL_RELAY_PORT = RELAY_PORT + 1
+ TOKEN_FILE = Path.home() / '.local/share/xiong-wecom-assistant/operator-token'
+ OPERATION_ROOT = Path(os.environ.get('QWAI_OPERATION_ROOT', str(Path.home() / 'Library/Application Support/xiong-operation/production')))
+ WATCH_PREFIX = re.compile(r'^\s*(?:请)?(?:让|叫|找)?值守(?:帮我)?[：:，,\s]*')
+@@ -59,13 +60,14 @@ def watch_request(text):
+     return WATCH_PREFIX.sub('', text, count=1).strip() or text.strip()
+
+
+-def start_watch(request):
++def start_watch(request, external=False):
+     script = OPERATION_ROOT / 'scripts/ai_watch_request.zsh'
+     if not script.is_file():
+         return '值守脚本没有在 Mac mini 上找到，暂时不能处理。'
+     env = {k: v for k, v in os.environ.items() if 'proxy' not in k.lower()}
+     env.update(AI_WATCH_REQUEST=str(request)[:4000], OPERATION_ROOT=str(OPERATION_ROOT),
+-               WECOM_HEALTH_PORT=str(RELAY_PORT))
++               WECOM_HEALTH_PORT=str(EXTERNAL_RELAY_PORT if external else RELAY_PORT),
++               OPS_NOTIFY_WEBHOOK=' ', OPS_NOTIFY_ALLOW_LEGACY_FALLBACK='0')
+     subprocess.Popen(['/bin/zsh', str(script)], cwd=str(OPERATION_ROOT), env=env, stdin=subprocess.DEVNULL,
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+     return '已交给值守处理，开始和结果都会单独发给你。'
+@@ -75,14 +77,22 @@ class WatchRelay:
+     def __init__(self, repo, config):
+         self.repo, self.config = repo, config
+         self.server = None
++        self.external_server = None
+
+-    def deliver(self, text):
++    def deliver(self, text, external=False):
+         text = str(text).strip()
+         if not text:
+             return
+         parts = [text[i:i + 1000] for i in range(0, len(text), 1000)][:8]
+         job = 'watch-' + uuid.uuid4().hex[:16]
+-        self.repo.enqueue_reply(job, self.config['owner_target'], parts, binding_id=self.config['binding_id'])
++        target = self.config['owner_target']
++        if external:
++            from .owner_external import verified_external
++            route = verified_external(self.repo, self.config, CONTROL_DIR)
++            if not route:
++                raise ValueError('external_owner_not_verified')
++            target = route['target']
++        self.repo.enqueue_reply(job, target, parts, binding_id=self.config['binding_id'])
+
+     def start(self):
+         relay = self
+@@ -100,7 +110,8 @@ class WatchRelay:
+                 self.wfile.write(data)
+
+             def do_POST(self):
+-                if self.path == '/send':
++                external = self.server is relay.external_server
++                if self.path == '/send' and not external:
+                     return self.broadcast()
+                 try:
+                     expected = TOKEN_FILE.read_text('utf-8').strip()
+@@ -114,7 +125,7 @@ class WatchRelay:
+                     if not 0 < size <= 200000:
+                         raise ValueError
+                     text = json.loads(self.rfile.read(size)).get('text', '')
+-                    relay.deliver(text)
++                    relay.deliver(text, external=external)
+                 except Exception:
+                     return self.reply(400, {'ok': False, 'error': 'bad_request'})
+                 self.reply(200, {'ok': True})
+@@ -157,7 +168,13 @@ class WatchRelay:
+         self.server = ThreadingHTTPServer(('127.0.0.1', RELAY_PORT), Handler)
+         self.server.daemon_threads = True
+         threading.Thread(target=self.server.serve_forever, daemon=True).start()
++        if self.config.get('channel') == 'zqx':
++            self.external_server = ThreadingHTTPServer(('127.0.0.1', EXTERNAL_RELAY_PORT), Handler)
++            self.external_server.daemon_threads = True
++            threading.Thread(target=self.external_server.serve_forever, daemon=True).start()
+
+     def close(self):
+-        if self.server:
+-            self.server.shutdown()
++        for server in (self.server, self.external_server):
++            if server:
++                server.shutdown()
++                server.server_close()
+diff --git a/apps/wechat-knowledge-bridge/bridge/domain/enterprise_protocol.py b/apps/wechat-knowledge-bridge/bridge/domain/enterprise_protocol.py
+index 028e2cd..32ba208 100644
+--- a/apps/wechat-knowledge-bridge/bridge/domain/enterprise_protocol.py
++++ b/apps/wechat-knowledge-bridge/bridge/domain/enterprise_protocol.py
+@@ -22,7 +22,7 @@ def public_origin(value):
+     return 'https://' + parsed.netloc.rstrip('/')
+
+
+-def snapshots(packet, owner, groups):
++def snapshots(packet, owner, groups, extra_private=None):
+     if packet.get('socketType') != 2 or packet.get('encryptType', 0) != 0:
+         return []
+     items = packet.get('list')
+@@ -42,6 +42,9 @@ def snapshots(packet, owner, groups):
+         if target == owner:
+             if room not in (2, 4):
+                 continue
++        elif extra_private and target in extra_private:
++            if room not in extra_private[target]:
++                continue
+         elif target not in groups or room not in (1, 3):
+             continue
+         messages = item.get('messageList')
+diff --git a/apps/wechat-knowledge-bridge/bridge/services/control_service.py b/apps/wechat-knowledge-bridge/bridge/services/control_service.py
+index d55e8c1..199d084 100644
+--- a/apps/wechat-knowledge-bridge/bridge/services/control_service.py
++++ b/apps/wechat-knowledge-bridge/bridge/services/control_service.py
+@@ -79,7 +79,9 @@ class ControlService:
+         if verb=='对话':  # local: 值守 requests go to the production AI-watch script
+             from ..adapters.watch_relay import watch_request,start_watch
+             request=watch_request(arg)
+-            if request is not None:return {'text':start_watch(request)}
++            if request is not None:
++                external=job['payload'].get('target',binding['owner_target']) != binding['owner_target']
++                return {'text':start_watch(request, external=external)}
+         if verb=='帮助':return {'text':HELP}
+         if verb=='验证':
+             self.repo.mark_binding_proof(binding['id'],receive=True)
+diff --git a/apps/wechat-knowledge-bridge/bridge/workers/control_worker.py b/apps/wechat-knowledge-bridge/bridge/workers/control_worker.py
+index 691e2da..f16d8a3 100644
+--- a/apps/wechat-knowledge-bridge/bridge/workers/control_worker.py
++++ b/apps/wechat-knowledge-bridge/bridge/workers/control_worker.py
+@@ -13,6 +13,7 @@ from ..adapters.resilient_inbox import ResilientInbox
+ from ..domain.owner_session import owner_command
+ from .io_lanes import IOLanes
+ from ..adapters.diagnostics import Diagnostics
++from ..adapters.owner_external import private_targets
+
+
+ def rows_for(event, target):
+@@ -57,10 +58,12 @@ def run_control(repo, channel, service, config, runtime, report):
+                     online=batch.get('online');last_online_at=time.time();error=None
+                 for event in sorted(batch['messages'] if batch else [],key=lambda x:x['seq']):
+                     repo.record_packet(binding,event)
+-                    rows=rows_for(event,owner)
+-                    if rows:
++                    for private in private_targets(repo,config,runtime):
++                        rows=rows_for(event,private)
++                        if not rows:
++                            continue
+                         permitted=fresh_event(event,config['configured_at'],time.time(),batch.get('transport_clock'))
+-                        repo.ingest(event['seq'],owner,rows,auth,appended_incoming,binding,can_execute=permitted)
++                        repo.ingest(event['seq'],private,rows,auth,appended_incoming,binding,can_execute=permitted)
+                         repo.set('last_owner_ingress',{'seq':event['seq'],'observed_at':time.time(),'event_received_at':event.get('received_at'),'fresh':permitted,'rows':len(rows),'control_shaped_rows':sum(t.strip().startswith('/控') for d,t in rows if d==0),'transport_clock':batch.get('transport_clock')})
+                     if groups and repo.get('active_binding')==binding:
+                         for policy in groups.groups.policies():
+@@ -82,6 +85,11 @@ def run_control(repo, channel, service, config, runtime, report):
+                     repo.set('ingress_fault',error);stop.touch()
+             for future,job in list(futures.items()):
+                 if not future.done():continue
++                target=job['payload'].get('target',owner)
++                if target not in private_targets(repo,config,runtime):
++                    repo.job_update(job['id'],'frozen_private_route',{})
++                    del futures[future]
++                    continue
+                 try:
+                     result=future.result()
+                     state='waiting_codex' if result.get('wait_codex') else 'result_ready'
+@@ -90,15 +98,15 @@ def run_control(repo, channel, service, config, runtime, report):
+                         parts=render(result['text'],tag=job['id'][:8])
+                         if result.get('inbound_attachment'):
+                             parts.append(result['inbound_attachment'])
+-                        repo.enqueue_reply(job['id'],owner,parts,binding,verification=result.get('binding_verification',False))
++                        repo.enqueue_reply(job['id'],target,parts,binding,verification=result.get('binding_verification',False))
+                 except Exception as exc:
+                     reason=str(exc) if isinstance(exc,(ValueError,RuntimeError)) else type(exc).__name__
+                     uncertain=next((j for j in repo.jobs(['submit_unknown_no_retry']) if j['id']==job['id']),None)
+                     if uncertain:
+-                        repo.enqueue_reply(job['id']+'-uncertain',owner,render('这条任务的接收回执还没确认，我会继续核对结果，先不重复提交。',tag=job['id'][:8]),binding)
++                        repo.enqueue_reply(job['id']+'-uncertain',target,render('这条任务的接收回执还没确认，我会继续核对结果，先不重复提交。',tag=job['id'][:8]),binding)
+                     else:
+                         repo.job_update(job['id'],'failed',{'error':reason})
+-                        repo.enqueue_reply(job['id'],owner,render('未执行成功：'+reason,tag=job['id'][:8]),binding)
++                        repo.enqueue_reply(job['id'],target,render('未执行成功：'+reason,tag=job['id'][:8]),binding)
+                 del futures[future]
+             if group_future and group_future.done():
+                 try:groups.deliver(group_job,group_future.result())
+@@ -128,11 +136,14 @@ def run_control(repo, channel, service, config, runtime, report):
+                 if not job:break
+                 if job['payload']['binding_id']!=binding:
+                     repo.job_update(job['id'],'frozen_account_switch',{});continue
++                target=job['payload'].get('target',owner)
++                if target not in private_targets(repo,config,runtime):
++                    repo.job_update(job['id'],'frozen_private_route',{});continue
+                 from ..adapters.inbound_reservation import generate_attachment, is_request
+                 from ..adapters.watch_relay import watch_request
+                 command = job['payload']['command'].split(None, 1)
+                 if (config.get('channel') == 'zqx' and job.get('inbox_id')
+-                        and job['payload'].get('target') == owner and repo.get('active_binding') == binding
++                        and repo.get('active_binding') == binding
+                         and len(command) == 2 and command[0] in ('对话', '口袋克丝')
+                         and not watch_request(command[1]) and is_request(command[1])):
+                     future = executor.submit(generate_attachment, command[1])
+@@ -144,14 +155,19 @@ def run_control(repo, channel, service, config, runtime, report):
+                     value=completion.result()
+                     if value:
+                         repo.job_update(completion_job['id'],'result_ready',value)
+-                        target=completion_job['result'].get('reply_target',owner)
+-                        if target!=owner and (not groups or not groups.allowed(target,completion_job['result'].get('group_version'))):
+-                            target=owner;value['text']='原群规则已变化，结果仅回主人：\n'+value['text']
+-                        if target!=owner:
++                        owners=private_targets(repo,config,runtime)
++                        origin=completion_job['payload'].get('target',owner)
++                        if origin not in owners:
++                            completion=None
++                            continue
++                        target=completion_job['result'].get('reply_target',origin)
++                        if target not in owners and (not groups or not groups.allowed(target,completion_job['result'].get('group_version'))):
++                            target=origin;value['text']='原群规则已变化，结果仅回主人：\n'+value['text']
++                        if target not in owners:
+                             try:valid_reply(value['text'])
+                             except ValueError:
+-                                target=owner;value['text']='群任务结果需主人审核后分享（过长或含本机信息），未发送到群：\n'+value['text']
+-                        repo.enqueue_reply(completion_job['id']+'-final',target,render(value['text'],tag=completion_job['id'][:8]+'结果'),completion_job['payload']['binding_id'],group_version=completion_job['result'].get('group_version') if target!=owner else None)
++                                target=origin;value['text']='群任务结果需主人审核后分享（过长或含本机信息），未发送到群：\n'+value['text']
++                        repo.enqueue_reply(completion_job['id']+'-final',target,render(value['text'],tag=completion_job['id'][:8]+'结果'),completion_job['payload']['binding_id'],group_version=completion_job['result'].get('group_version') if target not in owners else None)
+                         if groups and completion_job['result'].get('group_request'):
+                             groups.groups.finish(completion_job['result']['group_request'],'result_ready',{'owner_job':completion_job['id'],'reply_target':target})
+                 except Exception:
+@@ -180,9 +196,10 @@ def run_control(repo, channel, service, config, runtime, report):
+                 message=repo.reserve_send(binding)
+                 if message:
+                     from ..adapters.watch_relay import broadcast_targets
+-                    if message['target']!=owner and message['target'] not in broadcast_targets() and (not groups or not groups.allowed(message['target'])):
++                    owners=private_targets(repo,config,runtime)
++                    if message['target'] not in owners and message['target'] not in broadcast_targets() and (not groups or not groups.allowed(message['target'])):
+                         repo.send_result(message['id'],'cancelled_group_rule');continue
+-                    channel.targets={owner}|({p['target'] for p in groups.groups.policies() if groups.allowed(p['target'])} if groups else set())
++                    channel.targets=owners|({p['target'] for p in groups.groups.policies() if groups.allowed(p['target'])} if groups else set())
+                     send_message=message
+                     io.start('send',channel.submit,message['target'],message['body'],message['id'])
+             status={'running':not stop.exists(),'pid':os.getpid(),'binding_id':binding,'online':online,'last_error':error,'failures':failures,'updated_at':time.time(),'send_enabled':config.get('send_enabled',False),'account':repo.binding(binding)['state'],'server_cursor':repo.get('cursor:'+binding,0),'transport_generation':repo.get('transport_generation:'+binding,0),'last_server_received_at':repo.get('transport_received_at:'+binding),'last_cursor_probe':repo.get('transport_probe:'+binding),'last_group_ingress':repo.get('last_group_ingress'),**repo.status()}
+diff --git a/apps/wechat-knowledge-bridge/tests/test_owner_external.py b/apps/wechat-knowledge-bridge/tests/test_owner_external.py
+new file mode 100644
+index 0000000..4389808
+--- /dev/null
++++ b/apps/wechat-knowledge-bridge/tests/test_owner_external.py
+@@ -0,0 +1,62 @@
++import hashlib
++import json
++from pathlib import Path
++from tempfile import TemporaryDirectory
++import time
++from types import SimpleNamespace
++import unittest
++
++from bridge.adapters.control_repository import ControlRepository
++from bridge.adapters.enterprise_channel import EnterpriseChannel
++from bridge.adapters.owner_external import private_targets
++
++
++class ExternalOwnerTests(unittest.TestCase):
++    def setUp(self):
++        self.temp = TemporaryDirectory()
++        self.addCleanup(self.temp.cleanup)
++        self.root = Path(self.temp.name)
++        self.repo = ControlRepository(self.root / 'control.sqlite3')
++        self.config = {'owner_target': 'owner', 'binding_id': 'same-owner',
++                       'channel': 'zqx', 'natural_replies': True}
++        self.repo.stage_binding('same-owner', 'zqx', 'owner', 'dummy')
++        self.repo.mark_binding_proof('same-owner', receive=True, send=True)
++        self.repo.activate_binding('same-owner')
++        self.contact = 'OwnerWX-012345abcdef'
++        self.proof = 'pairing-secret-sample'
++        self.pending = {'binding': 'same-owner', 'target': self.contact,
++                        'expires': time.time() + 60,
++                        'digest': hashlib.sha256(self.proof.encode()).hexdigest()}
++        self.config_path = self.root / 'owner-external.json'
++        self.config_path.write_text(json.dumps(self.pending))
++        self.channel = EnterpriseChannel(self.repo, self.config, self.root, 'dummy',
++                                         api=SimpleNamespace())
++
++    def receive(self, target, room, text, message_id):
++        self.channel.accept({'messageId': message_id, 'socketType': 2,
++            'list': [{'type': 101, 'roomType': room, 'titleList': [target],
++                      'messageList': [{'sender': 0, 'textType': 1,
++                                       'itemMessageList': [{'feature': 1, 'text': text}]}]}]})
++
++    def test_requires_fresh_proof_in_the_exact_private_contact_and_redacts_it(self):
++        self.receive(self.contact, 2, 'ordinary text', 'before')
++        self.receive(self.contact, 3, self.proof, 'group')
++        self.receive('other contact', 2, self.proof, 'wrong-user')
++        self.assertEqual(private_targets(self.repo, self.config, self.root), {'owner'})
++        self.assertEqual(self.channel.store.poll(0)['messages'], [])
++        self.receive(self.contact, 2, self.proof, 'pair')
++        self.assertEqual(private_targets(self.repo, self.config, self.root), {'owner', self.contact})
++        self.assertNotIn(self.proof, json.dumps(self.channel.store.poll(0), ensure_ascii=False))
++        self.receive(self.contact, 4, 'wrong room after pairing', 'wrong-room')
++        self.receive(self.contact, 2, 'actual private message', 'ordinary')
++        events = json.dumps(self.channel.store.poll(0), ensure_ascii=False)
++        self.assertIn('actual private message', events)
++        self.assertNotIn('wrong room after pairing', events)
++        self.config_path.unlink()
++        self.assertEqual(private_targets(self.repo, self.config, self.root), {'owner'})
++
++    def test_expired_pairing_cannot_claim_the_owner(self):
++        self.pending['expires'] = time.time() - 1
++        self.config_path.write_text(json.dumps(self.pending))
++        self.receive(self.contact, 2, self.proof, 'late')
++        self.assertEqual(private_targets(self.repo, self.config, self.root), {'owner'})
