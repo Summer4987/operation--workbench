@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import agent_inbox, agent_wecom, wecom_files, longxia_config, longxia_status, budget_settings
+from . import agent_inbox, agent_wecom, wecom_files, longxia_config, longxia_status, budget_settings, qwai_notify
 from .db import (
     connect,
     create_import,
@@ -589,7 +589,7 @@ async def public_order_submit_api(request: Request, payload: dict):
     filename = Path(result["file"]).name
     _record_generated_outbound(result, filename)
     download_url = _public_download_url(request, filename)
-    _notify_order_submit(result, filename, download_url)
+    _notify_order_submit(result, filename, download_url, _public_file_download_url(request, filename))
     return {
         "status": "success",
         "line_count": result["line_count"],
@@ -2044,14 +2044,10 @@ def _record_generated_outbound(result: dict, filename: str) -> None:
     )
 
 
-def _notify_order_submit(result: dict, filename: str, download_url: str = "") -> None:
+def _notify_order_submit(result: dict, filename: str, download_url: str = "", file_url: str = "") -> None:
     notify_type = os.environ.get("ORDER_NOTIFY_TYPE", "feishu").strip().lower()
     if notify_type == "hermes":
         _notify_order_submit_with_hermes(result, filename, download_url)
-        return
-
-    webhook = os.environ.get("ORDER_NOTIFY_WEBHOOK", "").strip()
-    if not webhook:
         return
 
     items = result.get("items") or []
@@ -2070,6 +2066,18 @@ def _notify_order_submit(result: dict, filename: str, download_url: str = "") ->
             f"下载：{download_url}" if download_url else "",
         ]
     )
+    # 熊小小助手 posts the order and the Excel to the order group; the old group-bot
+    # webhook below still sends this backup kind (or takes over if the robot path fails).
+    robot_ok = qwai_notify.send_text("daily_order_submit", text)
+    # The robot phone downloads the workbook itself, so it needs the signed direct file URL.
+    if robot_ok and file_url:
+        robot_ok = qwai_notify.send_file("daily_order_submit", file_url, filename)
+    _write_order_notify_log("robot-queued" if robot_ok else "robot-unavailable", filename)
+    if robot_ok and not qwai_notify.keep_legacy("daily_order_submit"):
+        return
+    webhook = os.environ.get("ORDER_NOTIFY_WEBHOOK", "").strip()
+    if not webhook:
+        return
     if notify_type in {"wecom", "wechat_work", "企业微信", "企微"}:
         body = {"msgtype": "text", "text": {"content": text}}
     else:
@@ -2128,6 +2136,9 @@ def _send_inventory_warning_items(warning_items: list[dict], source: str) -> dic
             "warning_count": len(warning_items),
             "message": "库存预警汇总已推送。" if delivered else "库存预警汇总推送失败。",
         }
+    if qwai_notify.send_text("inventory_warning", text) and not qwai_notify.keep_legacy("inventory_warning"):
+        _write_inventory_warning_log("sent", text)
+        return {"status": "sent", "warning_count": len(warning_items), "message": "库存预警汇总已交给熊小小助手推送。"}
     webhook = _inventory_warning_webhook()
     if not webhook:
         _write_inventory_warning_log("skipped", text)

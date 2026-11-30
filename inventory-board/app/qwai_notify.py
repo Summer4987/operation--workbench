@@ -1,0 +1,67 @@
+"""Optional delivery through the 熊小小助手 WeCom account (phone robot on the Mac mini).
+
+The Mac mini exposes a local relay that is tunnelled to this server's loopback
+(QWAI_NOTIFY_URL, e.g. http://127.0.0.1:28877). The relay queues the text or file
+for the robot to post in QWAI_NOTIFY_TARGET (the 订单通知⚠️ group).
+
+The existing group-bot webhook stays in place:
+- kinds listed in QWAI_LEGACY_KINDS keep a parallel copy in the old group (backup);
+- every other kind goes to the old group only when the robot relay is not
+  configured or refuses/fails, so a phone, Mac mini or Codex outage never drops
+  a notification.
+The same file is used by daily-order and inventory-board.
+"""
+from __future__ import annotations
+
+import json
+import os
+from urllib import request as url_request
+
+DEFAULT_LEGACY_KINDS = frozenset({"daily_order_submit", "wechat_group_order", "wechat_addon_order", "wechat_daily_digest"})
+
+
+def enabled() -> bool:
+    return all(os.environ.get(key, "").strip() for key in ("QWAI_NOTIFY_URL", "QWAI_NOTIFY_TOKEN", "QWAI_NOTIFY_TARGET"))
+
+
+def legacy_kinds() -> frozenset[str]:
+    raw = os.environ.get("QWAI_LEGACY_KINDS")
+    if raw is None:
+        return DEFAULT_LEGACY_KINDS
+    return frozenset(kind.strip() for kind in raw.split(",") if kind.strip())
+
+
+def keep_legacy(kind: str) -> bool:
+    """True when the old group-bot webhook must still send this kind."""
+    return not enabled() or kind in legacy_kinds()
+
+
+def _post(payload: dict) -> bool:
+    url = os.environ["QWAI_NOTIFY_URL"].strip().rstrip("/") + "/send"
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = url_request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + os.environ["QWAI_NOTIFY_TOKEN"].strip(),
+    })
+    opener = url_request.build_opener(url_request.ProxyHandler({}))
+    with opener.open(req, timeout=5) as response:
+        data = json.loads(response.read() or b"{}")
+    return bool(isinstance(data, dict) and data.get("ok"))
+
+
+def send_text(kind: str, text: str) -> bool:
+    if not enabled() or not str(text or "").strip():
+        return False
+    try:
+        return _post({"target": os.environ["QWAI_NOTIFY_TARGET"].strip(), "kind": kind, "text": str(text)})
+    except Exception:
+        return False
+
+
+def send_file(kind: str, url: str, name: str) -> bool:
+    if not enabled() or not url or not name:
+        return False
+    try:
+        return _post({"target": os.environ["QWAI_NOTIFY_TARGET"].strip(), "kind": kind, "file_url": url, "file_name": name})
+    except Exception:
+        return False

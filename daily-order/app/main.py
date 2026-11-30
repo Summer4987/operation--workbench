@@ -24,6 +24,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from . import qwai_notify
+
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 STATIC_DIR = BASE_DIR / "static"
@@ -1554,6 +1556,12 @@ def _daily_excel_url(day: str) -> str:
 
 
 def _send_notify_text(webhook: str, notify_type: str, text: str, extra_payload: dict | None = None) -> bool:
+    # 熊小小助手 (WeCom robot account) posts every kind to the order group; the old
+    # group-bot webhook keeps backup kinds and takes over whenever the robot path fails.
+    kind = str((extra_payload or {}).get("message_type") or "store_order")
+    robot_ok = qwai_notify.send_text(kind, text)
+    if robot_ok and not qwai_notify.keep_legacy(kind):
+        return True
     if notify_type == "wecom":
         payload = {"msgtype": "text", "text": {"content": text}}
     elif notify_type == "feishu":
