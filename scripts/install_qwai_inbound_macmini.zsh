@@ -22,7 +22,8 @@ else
   git -C "$robot" apply --index --check "$patch_file"
   git -C "$robot" apply --index "$patch_file"
   git -C "$robot" diff --cached --check
-  git -C "$robot" commit -m 'Generate YiDa warehouse reservations in the owner chat'
+  git -C "$robot" -c user.name=deploy -c user.email=deploy@local \
+    commit -m 'Generate YiDa warehouse reservations in the owner chat'
 fi
 
 launchctl kickstart -k "$label"
