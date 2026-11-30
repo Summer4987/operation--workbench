@@ -118,9 +118,12 @@ def main():
         raise SystemExit('cloud step failed: ' + (result.stderr or result.stdout)[-800:])
     print(result.stdout.strip())
     if mode != 'preview':
-        for url in ('https://139.155.148.169/order-submit', 'https://139.155.148.169/daily-order/'):
-            subprocess.run(['curl', '-k', '--retry', '3', '--retry-delay', '1', '--retry-all-errors', '--fail', '--silent',
-                            '--output', '/dev/null', url], check=True)
+        # /order-submit answers 401 without a store login by design; anything else means the service is down.
+        for url, allowed in (('https://139.155.148.169/order-submit', {'200', '401'}), ('https://139.155.148.169/daily-order/', {'200'})):
+            code = subprocess.run(['curl', '-k', '--retry', '3', '--retry-delay', '1', '--silent', '--output', '/dev/null',
+                                   '--write-out', '%{http_code}', url], capture_output=True, text=True).stdout.strip()
+            if code not in allowed:
+                raise SystemExit(url + ' returned ' + code)
         print('online pages ok')
 
 
