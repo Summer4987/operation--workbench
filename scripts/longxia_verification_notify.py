@@ -103,8 +103,19 @@ def process_status(status, state_path, sender, now=None):
         state = json.loads(state_path.read_text()) if state_path.exists() else {'schema': 1, 'incidents': {}}
         if state.get('schema') != 1 or not isinstance(state.get('incidents'), dict):
             raise ValueError('Invalid notification state')
-        # Only a fresh healthy/resumed status rearms a store. Old snapshots never clear deduplication.
-        state['incidents'] = {key: value for key, value in state['incidents'].items() if key in active}
+        # A restart can temporarily replace a fault with a waiting status.
+        # Keep its deduplication until the store completes a fresh platform read.
+        by_id = {store['id']: store for store in status['stores']}
+        for key, incident in list(state['incidents'].items()):
+            if key in active:
+                continue
+            store = by_id.get(key, {})
+            if incident.get('kind') == 'fault' and not all(
+                type(stamp) is int and incident['firstSeenAt'] <= stamp <= now
+                for stamp in (store.get('snapshotAt'), store.get('resultAt'))
+            ):
+                continue
+            del state['incidents'][key]
         due = []
         for key, store in active.items():
             kind = incident_kind(store)

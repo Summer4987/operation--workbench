@@ -73,6 +73,21 @@ class VerificationAlerts(unittest.TestCase):
         self.assertTrue(notify.process_status(value, self.path, self.send, NOW + 30000)['delivered'])
         self.assertEqual(json.loads(self.path.read_text())['incidents']['0']['attempts'], 2)
 
+    def test_runtime_fault_stays_deduplicated_through_restart_until_verified_read(self):
+        value = status()
+        store = value['stores'][0]
+        store.update(status='error', message='推广页读取超时', snapshotAt=NOW - 60_000)
+        self.assertEqual(notify.process_status(value, self.path, self.send, NOW)['attempted'], 1)
+        value['generatedAt'] = NOW + 15_000
+        store.update(status='running', message='等待下一轮检查', resultAt=None)
+        notify.process_status(value, self.path, self.send, NOW + 15_000)
+        store.update(status='error', message='推广页读取超时', resultAt=NOW + 30_000)
+        self.assertEqual(notify.process_status(value, self.path, self.send, NOW + 30_000)['attempted'], 0)
+        store.update(status='running', message='真实执行检查通过', resultAt=NOW + 45_000, snapshotAt=NOW + 45_000)
+        notify.process_status(value, self.path, self.send, NOW + 45_000)
+        store.update(status='error', message='推广页读取超时', resultAt=NOW + 60_000)
+        self.assertEqual(notify.process_status(value, self.path, self.send, NOW + 60_000)['attempted'], 1)
+
     def test_stale_invalid_and_nonverification_status_do_not_send_or_clear_state(self):
         value = status();challenge(value)
         notify.process_status(value, self.path, self.send, NOW)
