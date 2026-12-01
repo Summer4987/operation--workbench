@@ -1,0 +1,50 @@
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/control_repository.py b/apps/wechat-knowledge-bridge/bridge/adapters/control_repository.py
+index c123413..0572844 100644
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/control_repository.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/control_repository.py
+@@ -5,6 +5,7 @@ import json
+ import re
+ from pathlib import Path
+ import sqlite3
++import threading
+ import time
+ 
+ 
+@@ -34,13 +35,36 @@ class ControlRepository:
+ 
+     @contextmanager
+     def connect(self):
++        # Reuse one connection per thread. Opening a fresh WAL connection on every
++        # get/set re-reads the schema and rewrites the -shm index each time, which
++        # dirtied ~1.8 MB/s of file-backed memory in the 0.5 s control loop.
++        # Nested calls inside an open transaction still get a private connection.
++        local = self.__dict__.get('_local')
++        if local is None:
++            local = self.__dict__.setdefault('_local', threading.local())
++        cached = getattr(local, 'db', None)
++        if cached is not None and not getattr(local, 'busy', False):
++            local.busy = True
++            try:
++                with cached:
++                    yield cached
++            finally:
++                local.busy = False
++            return
+         db = sqlite3.connect(self.path, timeout=20)
+         db.row_factory = sqlite3.Row
++        keep = cached is None
++        if keep:
++            local.db = db
++            local.busy = True
+         try:
+             with db:
+                 yield db
+         finally:
+-            db.close()
++            if keep:
++                local.busy = False
++            else:
++                db.close()
+ 
+     def get(self, key, default=None):
+         with self.connect() as db:
