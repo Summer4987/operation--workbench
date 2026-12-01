@@ -53,9 +53,21 @@ class MemoryGuardTests(unittest.TestCase):
         mg.terminate.assert_called_once()
         self.assertEqual(len(self.sent), 1)
 
+    def test_longxia_never_restarted_in_promotion_hours(self):
+        bad = {"level": 4, "free_pct": 5, "swap_used_mb": 9000, "swapfiles": 20}
+        procs = [proc(2, "龙虾店长16店测试", 2600, "/Applications/龙虾店长16店测试.app/x")]
+        with mock.patch.object(mg, "in_fleet_window", return_value=True):
+            for _ in range(12):
+                self.tick(bad, procs)
+        mg.restart_longxia.assert_not_called()
+        self.assertTrue(any("需要人工" in t for t in self.sent))
+
     def test_escalation_and_recovery(self):
         bad = {"level": 4, "free_pct": 5, "swap_used_mb": 9000, "swapfiles": 20}
         procs = [proc(2, "龙虾店长16店测试", 2600, "/Applications/龙虾店长16店测试.app/x"), proc(3, "mediaanalysisd", 300)]
+        self.enter_off_hours = mock.patch.object(mg, "in_fleet_window", return_value=False)
+        self.enter_off_hours.start()
+        self.addCleanup(self.enter_off_hours.stop)
         for _ in range(3):
             self.tick(bad, procs)
         mg.cleanup_chrome.assert_not_called()  # 只持续 2 分钟，不动作

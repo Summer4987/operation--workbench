@@ -8,7 +8,7 @@
 处理顺序（危险状态持续 3 分钟后才升级，每步之间至少隔 3 分钟）：
   0. 随时：视频解码服务超过 1.5GB 直接结束（系统按需重启它）。
   1. 结束视频解码/照片分析等后台服务，并清理 Chrome 重复标签页（保护正在运行的采集页和验证页）。
-  2. 龙虾店长总占用超过 2GB 时重启它（07:40–20:00 由 fleet 任务自动拉起，其余时间本脚本拉起）。
+  2. 仅在推广时段外（20:00–07:40）且龙虾店长总占用超过 2GB 时重启它；推广时段内绝不重启，直接提醒人工。
   3. 仍未缓解：通知需要人工处理。
 """
 from __future__ import annotations
@@ -229,7 +229,8 @@ def run(dry_run: bool) -> int:
                         actions.append(f"结束后台服务 {p['name']}")
             actions.append(cleanup_chrome(dry_run))
         elif step == 2:
-            if lx_mb >= LONGXIA_LIMIT_MB:
+            # 07:40–20:00 是推广时段，龙虾店长正在调价/巡检，绝不自动重启，直接转人工提醒。
+            if lx_mb >= LONGXIA_LIMIT_MB and not in_fleet_window(datetime.now()):
                 actions.append(restart_longxia(dry_run) + f"（原占用 {lx_mb / 1024:.1f}GB）")
             else:
                 step = 3
