@@ -18,6 +18,8 @@ OUTPUT_DIR = ROOT / "outputs" / "dianjin_automation"
 LATEST_OUTPUT = OUTPUT_DIR / "eleme_headquarters_context_latest.json"
 GROUP_ID = "93331264"
 PIVOT_SHOP_ID = "524321320"
+PIVOT_SCOPE = "熊小小牛排饭POKEBEAR(万象城店)"
+NATIONWIDE_SCOPE = "熊小小牛排饭pokebear（全国）"
 NEUTRAL_CONTEXT_URL = "https://melody.shop.ele.me/app"
 PROMOTION_URL = (
     "https://r.ele.me/doujin-isv-manage/index.html?__path__=eleCpcChain/oldBranch"
@@ -70,6 +72,22 @@ def has_visible_switcher(page) -> bool:
         )
     except Exception:
         return False
+
+
+def selected_scopes(page) -> list[str]:
+    labels = page.locator('div[class*="shopSwitcher"]:visible').all_inner_texts()
+    return [label.split("\n", 1)[0].split("|", 1)[0].strip() for label in labels]
+
+
+def wait_for_scope(page, expected: str) -> None:
+    # The switcher can change scope while the dashboard stays on a generic route.
+    current: list[str] = []
+    for _ in range(60):
+        current = selected_scopes(page)
+        if expected.casefold() in {label.casefold() for label in current}:
+            return
+        page.wait_for_timeout(500)
+    raise RuntimeError(f"门店切换未确认：期望{expected}，当前{'、'.join(current) or '未显示'}")
 
 
 def open_switcher(page):
@@ -236,13 +254,15 @@ def main() -> int:
             choose_context(
                 helper,
                 f"{GROUP_ID}__RC_CASCADER_SPLIT__{PIVOT_SHOP_ID}",
-                f"**/app/shop/{PIVOT_SHOP_ID}/**",
+                None,
             )
+            wait_for_scope(helper, PIVOT_SCOPE)
             choose_context(
                 helper,
                 f"{GROUP_ID}__RC_CASCADER_SPLIT__{GROUP_ID}",
-                f"**/app/chain/{GROUP_ID}/**",
+                None,
             )
+            wait_for_scope(helper, NATIONWIDE_SCOPE)
 
             promotion = next(
                 (page for page in context.pages if "doujin-isv-manage/index.html" in page.url),

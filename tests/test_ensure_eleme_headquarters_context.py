@@ -7,6 +7,20 @@ from unittest.mock import Mock, patch
 from scripts.ensure_eleme_headquarters_context import expected_shop_ids
 
 
+class SelectedScopeTest(unittest.TestCase):
+    def test_wait_uses_selected_label_when_dashboard_url_is_generic(self):
+        from scripts.ensure_eleme_headquarters_context import NATIONWIDE_SCOPE, wait_for_scope
+
+        page = Mock()
+        page.locator.return_value.all_inner_texts.side_effect = [
+            [f"万象城店\n{NATIONWIDE_SCOPE}"],
+            [NATIONWIDE_SCOPE.upper()],
+        ]
+        wait_for_scope(page, NATIONWIDE_SCOPE)
+        page.wait_for_timeout.assert_called_once_with(500)
+        page.wait_for_url.assert_not_called()
+
+
 class ExpectedShopIdsTest(unittest.TestCase):
     def test_expected_shop_ids_are_unique_and_sorted(self):
         with tempfile.TemporaryDirectory() as directory:
