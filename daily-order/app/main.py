@@ -150,9 +150,14 @@ def beijing_index(request: Request):
     try:
         _require_beijing_account(request)
     except HTTPException as exc:
-        if exc.status_code != 401:
+        if exc.status_code not in (401, 403):
             raise
-        return Response(content=_store_order_login_page_html("熊小小北京门店订货", "/beijing-order/"), media_type="text/html", headers={"Cache-Control": "no-store"})
+        message = "当前账号没有北京门店订货权限，请使用北京门店账号登录。" if exc.status_code == 403 else ""
+        return Response(
+            content=_store_order_login_page_html("熊小小北京门店订货", "/beijing-order/", message),
+            media_type="text/html",
+            headers={"Cache-Control": "no-store"},
+        )
     return FileResponse(STATIC_DIR / "beijing-index.html", headers={"Cache-Control": "no-store"})
 
 
@@ -1156,9 +1161,10 @@ def _clear_store_order_session_cookie(response: Response, request: Request) -> N
     )
 
 
-def _store_order_login_page_html(title: str, next_path: str) -> str:
+def _store_order_login_page_html(title: str, next_path: str, message: str = "") -> str:
     safe_title = html.escape(title, quote=True)
     safe_next = html.escape(next_path, quote=True)
+    safe_message = html.escape(message)
     return f"""<!doctype html>
 <html lang="zh-CN">
   <head>
@@ -1201,7 +1207,7 @@ def _store_order_login_page_html(title: str, next_path: str) -> str:
         <label>账号<input name="username" autocomplete="username" required /></label>
         <label>密码<input name="password" type="password" autocomplete="current-password" required /></label>
         <button type="submit">登录</button>
-        <div class="message" id="message"></div>
+        <div class="message" id="message" role="status">{safe_message}</div>
       </form>
     </main>
     <script>
