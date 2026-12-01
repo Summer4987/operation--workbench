@@ -144,7 +144,9 @@ fi
 CODEX="${CODEX_WATCH_BIN:-$HOME/Library/Application Support/xiong-operation/codex-cli/codex}"
 [[ -x "$CODEX" ]] || { ack "值守暂不可用：Mac mini 上没有找到 Codex。"; exit 0; }
 PROXY="${CODEX_WATCH_PROXY:-http://127.0.0.1:7897}"
-/usr/bin/curl -s -o /dev/null --max-time 8 -x "$PROXY" https://chatgpt.com || { ack "值守暂不可用：Codex 网络通道没有连上。"; exit 0; }
+# 只测代理能否连通（经代理打开 chatgpt.com 整页常要 8–10 秒，旧的 8 秒上限会误判），失败再重试一次。
+net_ok() { /usr/bin/curl -sI -o /dev/null --connect-timeout 10 --max-time 25 -x "$PROXY" https://chatgpt.com; }
+net_ok || { sleep 5; net_ok; } || { ack "值守暂不可用：Codex 网络通道没有连上。"; exit 0; }
 # Codex 额度已确认用完：不空跑（额度提醒已由 codex_quota.py 发到通知助手群）。
 if ! quota_msg="$("$PY" "$ROOT/scripts/codex_quota.py" gate 2>/dev/null)"; then
   [[ "$MODE" == auto ]] && { note "${quota_msg}，跳过。"; exit 0; }
