@@ -46,6 +46,8 @@ def validate(payload,longxia):
                 if type(lunch) is not int or lunch < 100 or lunch >= daily or lunch % 100:
                     raise ValueError('午餐预算须为不小于 1 元且小于单日总预算的整数')
                 tid=value.get('templateId')
+                if platform=='饿了么' and not tid:
+                    tid=row['platforms']['美团'][day].get('templateId')
                 if tid is not None and tid not in templates:raise ValueError('请选择有效的分时模板')
                 if platform=='美团' and row['sourceStore'] in bound and not tid:raise ValueError('已接入龙虾的门店需要分时模板')
                 if tid:

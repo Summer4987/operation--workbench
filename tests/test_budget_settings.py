@@ -29,7 +29,13 @@ class BudgetSettingsTests(unittest.TestCase):
  def test_restore_holiday_amounts_and_preserve_weekday(self):
   d=m.project(self.data());r=next(r for r in d['longxia']['stores'] if r['name']=='朝阳门店');self.assertEqual(r['dayTypes']['weekday']['dailyBudget'],20000);self.assertEqual(r['dayTypes']['weekend']['dailyBudget'],10000)
   self.assertEqual(d['stores']['朝阳门店']['美团']['weekendDinnerBudget'],100);self.assertEqual(d['stores']['朝阳门店']['美团']['dinnerBudget'],200)
+ def test_eleme_legacy_lunch_is_recalculated_from_daily_total(self):
+  d=self.data();r=next(r for r in d['budgetSettings']['entries'] if r['name']=='保利中心店')
+  v=r['platforms']['饿了么']['weekday'];v.update(dailyBudget=16000,lunchBudget=9200,templateId=None)
+  d['budgetSettings']=m.validate(d['budgetSettings'],d['longxia']);m.project(d)
+  self.assertEqual(d['stores']['保利中心店']['饿了么']['lunchBudget'],112)
+  self.assertEqual(d['stores']['保利中心店']['饿了么']['dinnerBudget'],160)
  def test_rounding_keeps_118_yuan_and_choice_changes_revision(self):
   d=self.data();a=m.amounts(11800,d['longxia']['templates'][1]['shares']);self.assertEqual(sum(a),11800);self.assertEqual(sum(a[:3]),7100);self.assertTrue(all(v%100==0 for v in a))
-  before=d['budgetSettings']['revision'];r=next(r for r in d['budgetSettings']['entries'] if r['name']=='光谷店');r['platforms']['饿了么']['weekend']['templateId']=d['longxia']['templates'][0]['id'];self.assertNotEqual(m.validate(d['budgetSettings'],d['longxia'])['revision'],before)
+  before=d['budgetSettings']['revision'];r=next(r for r in d['budgetSettings']['entries'] if r['name']=='光谷店');r['platforms']['饿了么']['weekend']['templateId']=d['longxia']['templates'][1]['id'];self.assertNotEqual(m.validate(d['budgetSettings'],d['longxia'])['revision'],before)
 if __name__=='__main__':unittest.main()
