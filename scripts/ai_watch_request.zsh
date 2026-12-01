@@ -63,6 +63,11 @@ CODEX="${CODEX_WATCH_BIN:-$HOME/Library/Application Support/xiong-operation/code
 [[ -x "$CODEX" ]] || { reply "值守暂不可用：Mac mini 上没有找到 Codex。"; exit 0; }
 PROXY="${CODEX_WATCH_PROXY:-http://127.0.0.1:7897}"
 /usr/bin/curl -s -o /dev/null --max-time 8 -x "$PROXY" https://chatgpt.com || { reply "值守暂不可用：Codex 网络通道没有连上。"; exit 0; }
+# Codex 额度已确认用完：不空跑（额度提醒已由 codex_quota.py 发到通知助手群）。
+if ! quota_msg="$("$PY" "$ROOT/scripts/codex_quota.py" gate 2>/dev/null)"; then
+  [[ "$MODE" == auto ]] && { note "${quota_msg}，跳过。"; exit 0; }
+  reply "值守暂不可用：${quota_msg}。在那之前定时任务失败需要人工处理。"; exit 0
+fi
 
 echo $(( count + 1 )) > "$COUNT_FILE"
 [[ "$MODE" == auto ]] || reply "收到，值守开始处理，通常 5–15 分钟，结果会发给你。"
@@ -96,6 +101,11 @@ if kill -0 "$pid" 2>/dev/null; then
   reply "处理超过 18 分钟仍未完成，已停止。问题可能需要你或开发进一步看。"; note "超时终止：$RUN_LOG"; exit 0
 fi
 wait "$pid" 2>/dev/null; rc=$?
+"$PY" "$ROOT/scripts/codex_quota.py" check --log "$RUN_LOG" >/dev/null 2>&1 || true
+if [[ ! -s "$OUT" ]] && ! quota_msg="$("$PY" "$ROOT/scripts/codex_quota.py" gate 2>/dev/null)"; then
+  [[ "$MODE" == auto ]] || reply "这次没能处理：${quota_msg}。在那之前定时任务失败需要人工处理。"
+  note "Codex 额度用完（退出码 $rc）：$RUN_LOG"; exit 0
+fi
 if [[ -s "$OUT" ]]; then
   reply "处理结果：
 $(cat "$OUT")"

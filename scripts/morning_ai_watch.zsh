@@ -56,6 +56,11 @@ PROXY="${CODEX_WATCH_PROXY:-http://127.0.0.1:7897}"
 if ! /usr/bin/curl -s -o /dev/null --max-time 8 -x "$PROXY" https://chatgpt.com; then
   note "Codex 专用代理不可用（$PROXY），跳过。"; exit 0
 fi
+QUOTA_PY="$ROOT/business-report-dashboard/.venv/bin/python"
+[[ -x "$QUOTA_PY" ]] || QUOTA_PY=/usr/bin/python3
+if ! quota_msg="$("$QUOTA_PY" "$ROOT/scripts/codex_quota.py" gate 2>/dev/null)"; then
+  note "${quota_msg}，跳过（额度提醒已发到通知助手群）。"; exit 0
+fi
 
 echo $(( count + 1 )) > "$COUNT_FILE"
 note "第 $(( count + 1 )) 次唤醒 Codex 处理失败项。"
@@ -90,6 +95,7 @@ if kill -0 "$pid" 2>/dev/null; then
 fi
 wait "$pid" 2>/dev/null
 rc=$?
+"$QUOTA_PY" "$ROOT/scripts/codex_quota.py" check --log "$RUN_LOG" >/dev/null 2>&1 || true
 if [[ -s "$OUT" ]]; then
   { echo "[$(date '+%F %T')] AI值守结果（退出码 $rc）："; sed 's/^/  /' "$OUT"; } | tee -a "$LOG_DIR/watch.log" >> "$SCHED_LOG"
 else
