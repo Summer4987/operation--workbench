@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="冷冻牛肝菌">
+  <rect width="240" height="240" rx="30" fill="#fff"/>
+  <rect x="8" y="8" width="224" height="224" rx="26" fill="#fff8ec" stroke="#e3ebf3" stroke-width="2"/>
+  <circle cx="196" cy="42" r="18" fill="#b87941" opacity=".12"/>
+  <ellipse cx="120" cy="196" rx="62" ry="12" fill="#17202a" opacity=".08"/>
+  <g stroke="#754a2e" stroke-width="5" stroke-linejoin="round">
+    <path d="M151 116c2 15-10 39-7 52 3 11 32 14 35 2 3-13-8-34-6-53Z" fill="#f4dfb5"/>
+    <path d="M124 119c1-18 18-35 38-35 20 0 34 15 37 35-22 7-53 8-75 0Z" fill="#a46b3c"/>
+    <path d="M87 105c3 19-14 46-10 65 4 15 42 17 46 1 4-17-10-45-7-67Z" fill="#f4dfb5"/>
+    <path d="M48 111c3-29 25-49 53-49 28 0 53 19 56 49-30 11-79 12-109 0Z" fill="#b47c48"/>
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="安格斯牛肉丁">
+  <rect width="240" height="240" rx="30" fill="#fff"/>
+  <rect x="8" y="8" width="224" height="224" rx="26" fill="#fef2f2" stroke="#e3ebf3" stroke-width="2"/>
+  <circle cx="196" cy="42" r="18" fill="#b91c1c" opacity=".12"/>
+  <ellipse cx="120" cy="196" rx="62" ry="12" fill="#17202a" opacity=".08"/>
+  <g stroke="#7f1d1d" stroke-width="5" stroke-linejoin="round">
+    <path d="m92 78 31-17 31 17v30l-31 18-31-18Z" fill="#c55349"/>
+    <path d="m51 126 36-21 34 20v33l-34 21-36-21Z" fill="#b43d36"/>
+    <path d="m116 128 37-22 36 21v33l-36 21-37-21Z" fill="#cb5247"/>
+    <path d="m92 78 31 17 31-17m-31 17v28m-72 3 36 20 34-21m-34 21v30m29-48 37 20 36-21m-36 21v30" fill="none"/>
+  </g>
+</svg>

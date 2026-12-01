@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="二荆条">
+  <rect width="240" height="240" rx="30" fill="#fff"/>
+  <rect x="8" y="8" width="224" height="224" rx="26" fill="#f7fbf3" stroke="#e3ebf3" stroke-width="2"/>
+  <circle cx="196" cy="42" r="18" fill="#4f9d55" opacity=".12"/>
+  <ellipse cx="120" cy="196" rx="62" ry="12" fill="#17202a" opacity=".08"/>
+  <g stroke="#2f6f38" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M121 78c0-13-6-21-14-27m61 44c4-12 1-23-7-31" fill="none"/>
+    <path d="M111 81c-11 11-15 30-20 45-9 23-25 37-48 43 34 7 62-10 77-35 10-16 20-38 11-50-5-7-15-8-20-3Z" fill="#3d8f4f"/>
+    <path d="M155 97c-13 12-14 27-22 46-8 18-19 29-36 37 29 1 50-13 65-35 12-18 22-40 11-49-6-5-13-4-18 1Z" fill="#70a947"/>
+  </g>
+</svg>

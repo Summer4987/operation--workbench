@@ -1,6 +1,6 @@
 {
   "source_file": "复制自日常订货sku.xlsx，北京门店订货专用",
-  "updated_at": "2026-06-23",
+  "updated_at": "2026-12-01",
   "stores": [
     {
       "name": "朝阳门店",
@@ -143,15 +143,37 @@
     },
     {
       "sku": "CJ-015",
-      "source": "快驴配送",
+      "source": "快递到店",
       "category": "蔬菜",
       "name": "辣白菜",
       "spec": "10kg/箱",
       "unit": "箱",
       "note": "",
       "image": "/daily-order/static/images/CJ-015.svg",
-      "purchase_channel": "快驴",
+      "purchase_channel": "淘宝",
       "force_purchase_channel": true
+    },
+    {
+      "sku": "BJ-KL-010C",
+      "source": "快驴配送",
+      "category": "蔬菜",
+      "name": "小白菜",
+      "spec": "",
+      "unit": "斤",
+      "note": "",
+      "image": "/daily-order/static/images/KL-010C.svg",
+      "purchase_channel": "快驴"
+    },
+    {
+      "sku": "BJ-KL-024",
+      "source": "快驴配送",
+      "category": "蔬菜",
+      "name": "二荆条",
+      "spec": "",
+      "unit": "斤",
+      "note": "",
+      "image": "/daily-order/static/images/KL-024.svg",
+      "purchase_channel": "快驴"
     },
     {
       "sku": "KL-025",
@@ -269,6 +291,30 @@
       "unit": "箱",
       "note": "",
       "image": "/daily-order/static/images/SAUCE-005.svg",
+      "purchase_channel": "物流发货（5-7天）",
+      "force_purchase_channel": true
+    },
+    {
+      "sku": "SAUCE-006",
+      "source": "物流发货（5-7天）",
+      "category": "酱汁",
+      "name": "混合豉油拌饭汁",
+      "spec": "10kg/箱",
+      "unit": "箱",
+      "note": "",
+      "image": "/daily-order/static/images/SAUCE-006.svg",
+      "purchase_channel": "物流发货（5-7天）",
+      "force_purchase_channel": true
+    },
+    {
+      "sku": "SAUCE-007",
+      "source": "物流发货（5-7天）",
+      "category": "酱汁",
+      "name": "腌辣椒汁",
+      "spec": "10kg/箱",
+      "unit": "箱",
+      "note": "",
+      "image": "/daily-order/static/images/SAUCE-007.svg",
       "purchase_channel": "物流发货（5-7天）",
       "force_purchase_channel": true
     },
@@ -919,14 +965,14 @@
       "force_purchase_channel": true
     },
     {
-      "sku": "BJ-DP-004",
+      "sku": "BJ-DP-010",
       "source": "冷库配送（2日内）",
       "category": "冻品",
-      "name": "眼肉牛排",
-      "spec": "20kg/箱",
+      "name": "安格斯牛肉丁",
+      "spec": "16kg/箱",
       "unit": "箱",
       "note": "",
-      "image": "/daily-order/static/images/BJ-DP-004.svg",
+      "image": "/daily-order/static/images/BJ-DP-010.svg",
       "purchase_channel": "高碑店",
       "force_purchase_channel": true
     },
@@ -987,6 +1033,42 @@
       "unit": "箱",
       "note": "",
       "image": "/daily-order/static/images/BJ-DP-009.svg",
+      "purchase_channel": "冷链发货",
+      "force_purchase_channel": true
+    },
+    {
+      "sku": "BJ-DP-011",
+      "source": "供应链发货（7-10天）",
+      "category": "冻品",
+      "name": "牛腩排",
+      "spec": "10kg/箱",
+      "unit": "箱",
+      "note": "",
+      "image": "/daily-order/static/images/BJ-DP-011.svg",
+      "purchase_channel": "冷链发货",
+      "force_purchase_channel": true
+    },
+    {
+      "sku": "BJ-DP-012",
+      "source": "供应链发货（7-10天）",
+      "category": "冻品",
+      "name": "冷冻牛油果",
+      "spec": "10kg/箱",
+      "unit": "箱",
+      "note": "",
+      "image": "/daily-order/static/images/BJ-DP-012.svg",
+      "purchase_channel": "冷链发货",
+      "force_purchase_channel": true
+    },
+    {
+      "sku": "BJ-DP-013",
+      "source": "供应链发货（7-10天）",
+      "category": "冻品",
+      "name": "冷冻牛肝菌",
+      "spec": "10kg/箱",
+      "unit": "箱",
+      "note": "",
+      "image": "/daily-order/static/images/BJ-DP-013.svg",
       "purchase_channel": "冷链发货",
       "force_purchase_channel": true
     }

@@ -272,6 +272,8 @@ def test_sauce_items_exist_only_in_beijing_order_catalog():
         ("SAUCE-003", "藤椒酱", "10kg/箱"),
         ("SAUCE-004", "双椒酱", "12kg/箱"),
         ("SAUCE-005", "拌鱼酱", "10kg/箱"),
+        ("SAUCE-006", "混合豉油拌饭汁", "10kg/箱"),
+        ("SAUCE-007", "腌辣椒汁", "10kg/箱"),
     ]
     chengdu_catalog = json.loads((root / "daily-order" / "app" / "catalog.json").read_text(encoding="utf-8"))
     beijing_catalog = json.loads((root / "daily-order" / "app" / "catalog-beijing.json").read_text(encoding="utf-8"))
