@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="小白菜">
+  <rect width="240" height="240" rx="30" fill="#fff"/>
+  <rect x="8" y="8" width="224" height="224" rx="26" fill="#f7fbf3" stroke="#e3ebf3" stroke-width="2"/>
+  <circle cx="196" cy="42" r="18" fill="#4f9d55" opacity=".12"/>
+  <ellipse cx="120" cy="196" rx="62" ry="12" fill="#17202a" opacity=".08"/>
+  <g stroke="#2f6f38" stroke-width="5" stroke-linejoin="round">
+    <path d="M113 153C85 132 82 90 108 62c10-11 23-13 33-3 24 23 16 65-11 94Z" fill="#429a53"/>
+    <path d="M112 174c-31-4-60-31-65-62-3-19 6-29 22-26 32 5 53 38 58 76Z" fill="#61ad58"/>
+    <path d="M121 171c4-34 19-70 51-82 18-7 28 3 24 23-6 31-32 58-65 63Z" fill="#59a951"/>
+    <path d="M101 179c-12-12-20-30-24-47 14 7 28 21 39 36-3-22-2-45 6-65 9 19 12 43 10 64 10-17 24-29 40-35-5 18-14 35-27 47-13 11-31 12-44 0Z" fill="#ebf5d9"/>
+  </g>
+</svg>

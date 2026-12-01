@@ -75,6 +75,17 @@
       "purchase_channel": "快驴"
     },
     {
+      "sku": "KL-010C",
+      "source": "快驴配送",
+      "category": "蔬菜",
+      "name": "小白菜",
+      "spec": "",
+      "unit": "斤",
+      "note": "",
+      "image": "/daily-order/static/images/KL-010C.svg",
+      "purchase_channel": "快驴"
+    },
+    {
       "sku": "KL-011",
       "source": "快驴配送",
       "category": "蔬菜",
