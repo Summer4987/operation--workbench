@@ -53,7 +53,9 @@ if [[ -z "$CODEX" || ! -x "$CODEX" ]]; then
 fi
 
 PROXY="${CODEX_WATCH_PROXY:-http://127.0.0.1:7897}"
-if ! /usr/bin/curl -s -o /dev/null --max-time 8 -x "$PROXY" https://chatgpt.com; then
+# 只测代理连通（整页常要 8–10 秒，旧的 8 秒上限会误判），失败再重试一次。
+net_ok() { /usr/bin/curl -sI -o /dev/null --connect-timeout 10 --max-time 25 -x "$PROXY" https://chatgpt.com; }
+if ! { net_ok || { sleep 5; net_ok; }; }; then
   note "Codex 专用代理不可用（$PROXY），跳过。"; exit 0
 fi
 QUOTA_PY="$ROOT/business-report-dashboard/.venv/bin/python"
