@@ -46,6 +46,7 @@
   - 订单毛利统计属于运营采集与分析，值守可按 `docs/AI_WATCH_CHAT.md` 补跑当天任务并确认看板结果；老板明确要求补跑时无需再次确认。
   - 淘宝闪购门店范围：所有淘宝闪购任务开始前先跑 `scripts/eleme_nationwide_guard.py`，把商家版门店切换器切到“熊小小牛排饭pokebear（全国）”；只看切换器显示的范围，全国首屏白屏属正常、不算失败。已接入上午运营（Chrome 就绪后、每次续跑都重跑）、午/晚预算开跑前（`run_current_budget.zsh`）、预算补跑；预算提交前 `run_eleme_automation.zsh` 另有严格校准（单店→全国并核对 16 家），实时采集与客服消息有各自的全国校验。注意晚间预算实际运行 `~/Library/Scripts/xiong-operation/` 下的 `run_current_budget.zsh` 副本，改动后要同步复制（见 `install_macmini_operation_launchd.zsh`）。
   - 三者共用锁 `outputs/ai_watch/lock`，同一时间只有一个 Codex。值守可关弹窗、重启 Chrome、补跑采集类任务、用补跑入口补跑失败的推广预算；不碰出价、订货、财务，不直接运行正式预算入口，不改配置和代码，不登录、不输验证码。
+  - 老板的“值守：…”在锁被占用时**排队**（`outputs/ai_watch/queue`，按到达顺序，最多等 1 小时），轮到时发“轮到了，开始处理”；“值守：不用了/算了/取消/没事了”取消最近一件排队中的请求，已开始的不中途停止。熊小小助手以 `AI_WATCH_ACK_STDOUT=1` 调用，脚本的第一句确认只打印到标准输出、由助手作为唯一回复发出，不再出现“已交给值守”+“正在处理另一件事”的矛盾回复。
 - 上午运营包装脚本设置 `MEITUAN_ACCOUNT_WAIT_SECONDS=480`：美团同账号排队时等龙虾店长一轮余额巡检结束，而不是 120 秒判失败。龙虾店长照常占用账号做余额巡检，不要为上午运营去限制它。
 - 修改 `run_morning_ops.zsh` 的模板在 `scripts/install_macmini_operation_launchd.zsh`；部署时只重新生成该文件，不要为此重装全部 launchd。
 - 2026-11-26 清理：10:25 的 `ai-center-guardian` 已退役（检查的是旧目录 `operation-workbench-clean`，报告失真），plist 与脚本归档在 `~/Library/LaunchAgents/retired-20261126/`、`~/Library/Scripts/xiong-operation/archive/retired-20261126/`，不要再用 `install_ai_center_guardian_launchd.zsh` 装回。Mac mini 上 Codex App 6 月建的三个定时自动化（09:00 上午运营、09:30 体检、17:30 晚餐预算）已暂停，它们会与 launchd 重复执行真实预算，不要恢复；定时任务只用 launchd。
