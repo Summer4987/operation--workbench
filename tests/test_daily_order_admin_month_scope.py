@@ -12,11 +12,15 @@ MAIN_PATH = ROOT / "daily-order" / "app" / "main.py"
 
 
 def load_daily_order_module():
-    spec = importlib.util.spec_from_file_location("daily_order_main_for_tests", MAIN_PATH)
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(module)
-    return module
+    # main.py uses a package-relative import (from . import qwai_notify), so load it as app.main.
+    import sys
+
+    app_root = str(MAIN_PATH.parents[1])
+    if app_root not in sys.path:
+        sys.path.insert(0, app_root)
+    import app.main
+
+    return importlib.reload(app.main)
 
 
 def write_order(
@@ -422,3 +426,33 @@ def test_submit_notifies_only_after_order_is_saved(tmp_path, monkeypatch):
     })
     assert response.status_code == 200
     assert calls == [("https://example.test/excel-group", "wecom", f"{store_name}下单了！")]
+
+
+def test_repeat_order_same_day_is_labelled_addon_with_items():
+    module = load_daily_order_module()
+    order = {
+        "store_name": "金融城店",
+        "items": [
+            {"sku": "MEAL-001", "name": "工作餐（自主填写）", "note": "火碱  钢丝球  创可贴", "quantity": 1, "unit": "份"},
+            {"sku": "KL-001", "name": "洋葱", "quantity": 20.0, "unit": "斤"},
+        ],
+    }
+    assert module._order_message(order) == "金融城店下单了！"
+    assert module._order_message(order, repeat_today=True) == "金融城店补单了：工作餐（火碱、钢丝球、创可贴）、洋葱 20斤"
+
+
+def test_submit_detects_second_order_of_day(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    module = load_daily_order_module()
+    sent = []
+    monkeypatch.setattr(module, "_notify_order", lambda order, repeat_today=False: sent.append(repeat_today))
+    monkeypatch.setattr(module, "_notify_wechat_addon", lambda order: None)
+    catalog = module._load_catalog(module.CATALOG_PATH)
+    store = next(iter(module._store_records(catalog)))
+    request = SimpleNamespace(client=None)
+    payload = {"store_name": store, "items": [{"sku": "MEAL-001", "note": "测试", "quantity": 1}]}
+    for _ in range(2):
+        asyncio.run(module._submit_order(request, payload, module.CATALOG_PATH, tmp_path / "subs", tmp_path / "lines.csv", "DO", False))
+    assert sent == [False, True]

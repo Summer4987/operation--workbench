@@ -302,10 +302,11 @@ async def _submit_order(request: Request, payload: dict, catalog_path: Path, sub
     stem = f"{order_id}_{_safe_name(store_name)}"
     json_path = submission_dir / f"{stem}.json"
     csv_path = submission_dir / f"{stem}.csv"
+    repeat_today = any(submission_dir.glob(f"{order_prefix}-{submitted_time.strftime('%Y%m%d')}-*_{_safe_name(store_name)}.json"))
     json_path.write_text(json.dumps(order, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     _write_order_csv(csv_path, order)
     _append_order_lines(order, order_lines_path)
-    _notify_order(order)
+    _notify_order(order, repeat_today=repeat_today)
     if auto_process_wechat and _is_wechat_addon_time(submitted_time):
         _notify_wechat_addon(order)
 
@@ -1424,14 +1425,14 @@ def _require_logistics_ingest(request: Request) -> None:
         raise HTTPException(status_code=403, detail="物流写入链接无效")
 
 
-def _notify_order(order: dict) -> None:
+def _notify_order(order: dict, repeat_today: bool = False) -> None:
     # Share the daily-supply order/Excel destination, including deployments that
     # intentionally unset the old per-order webhook.
     webhook = os.environ.get("DAILY_ORDER_WECHAT_NOTIFY_WEBHOOK", "").strip() or os.environ.get("DAILY_ORDER_NOTIFY_WEBHOOK", "").strip()
     if not webhook:
         return
     notify_type = os.environ.get("DAILY_ORDER_WECHAT_NOTIFY_TYPE", "").strip().lower() or os.environ.get("DAILY_ORDER_NOTIFY_TYPE", "wecom").strip().lower()
-    _send_notify_text(webhook, notify_type, _order_message(order))
+    _send_notify_text(webhook, notify_type, _order_message(order, repeat_today=repeat_today))
 
 
 def _notify_wechat_groups(order: dict) -> None:
@@ -1634,9 +1635,29 @@ def _format_number(value) -> str:
     return str(int(number)) if number.is_integer() else f"{number:.2f}"
 
 
-def _order_message(order: dict) -> str:
+ADDON_SUMMARY_MAX_ITEMS = 6
+
+
+def _order_message(order: dict, repeat_today: bool = False) -> str:
     store_name = str(order.get("store_name") or "未命名门店").strip()
-    return f"{store_name}下单了！"
+    if not repeat_today:
+        return f"{store_name}下单了！"
+    # 同店当天第二次及以后提交：标明是补单，并带上补了什么，便于一眼区分。
+    parts = []
+    for item in order.get("items") or []:
+        if item.get("sku") == "MEAL-001":
+            text = "、".join(str(item.get("note") or "").split())
+            parts.append(f"工作餐（{text}）" if text else "工作餐")
+        else:
+            name = str(item.get("name") or "").strip()
+            if name:
+                parts.append(f"{name} {_format_number(item.get('quantity'))}{item.get('unit') or ''}")
+    if not parts:
+        return f"{store_name}补单了！"
+    summary = "、".join(parts[:ADDON_SUMMARY_MAX_ITEMS])
+    if len(parts) > ADDON_SUMMARY_MAX_ITEMS:
+        summary += f" 等{len(parts)}样"
+    return f"{store_name}补单了：{summary}"
 
 
 def _rows_to_xlsx(headers: list[str], rows: list[dict], sheet_name: str) -> bytes:
