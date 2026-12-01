@@ -10,7 +10,7 @@ PYTHON="$ROOT/business-report-dashboard/.venv/bin/python"
 /usr/bin/python3 - "$PLIST" "$LABEL" "$PYTHON" "$ROOT" "$LOG_DIR" <<'PY'
 import plistlib, sys
 plist, label, python, root, log = sys.argv[1:]
-plistlib.dump({"Label": label, "ProgramArguments": [python, f"{root}/scripts/meituan_login_expiry.py"],
+plistlib.dump({"Label": label, "ProgramArguments": ["/bin/zsh", "-fc", '"$@"; exit $?', label, python, f"{root}/scripts/meituan_login_expiry.py"],
                "WorkingDirectory": root, "StartCalendarInterval": {"Hour": 14, "Minute": 30},
                "EnvironmentVariables": {"TZ": "Asia/Shanghai", "PYTHONNOUSERSITE": "1"},
                "StandardOutPath": f"{log}/stdout.log", "StandardErrorPath": f"{log}/stderr.log"}, open(plist, "wb"))

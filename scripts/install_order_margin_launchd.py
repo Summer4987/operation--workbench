@@ -64,7 +64,7 @@ def main():
     target = directory / f"{LABEL}.plist"
     temporary = target.with_suffix(".tmp")
     temporary.write_bytes(plistlib.dumps(dict(
-        Label=LABEL, ProgramArguments=[str(python), str(SOURCE / "scripts/daily_order_margin.py")],
+        Label=LABEL, ProgramArguments=["/bin/zsh", "-fc", '"$@"; exit $?', LABEL, str(python), str(SOURCE / "scripts/daily_order_margin.py")],
         WorkingDirectory=str(RUNTIME), StartCalendarInterval=dict(Hour=21, Minute=30),
         EnvironmentVariables=dict(TZ="Asia/Shanghai", PYTHONUNBUFFERED="1", PYTHONNOUSERSITE="1",
                                   PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"),

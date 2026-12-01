@@ -9,7 +9,7 @@ mkdir -p "$LOG_DIR"
 /usr/bin/python3 - "$PLIST" "$LABEL" "$ROOT/business-report-dashboard/.venv/bin/python" "$ROOT" "$LOG_DIR" <<'PY'
 import plistlib, sys
 plist, label, python, root, log = sys.argv[1:]
-plistlib.dump({"Label": label, "ProgramArguments": [python, f"{root}/scripts/promo_period_summary.py", "--period", "auto"],
+plistlib.dump({"Label": label, "ProgramArguments": ["/bin/zsh", "-fc", '"$@"; exit $?', label, python, f"{root}/scripts/promo_period_summary.py", "--period", "auto"],
                "WorkingDirectory": root, "StartCalendarInterval": [{"Hour": 13, "Minute": 0}, {"Hour": 20, "Minute": 10}],
                "EnvironmentVariables": {"TZ": "Asia/Shanghai", "PYTHONNOUSERSITE": "1"},
                "StandardOutPath": f"{log}/stdout.log", "StandardErrorPath": f"{log}/stderr.log"}, open(plist, "wb"))
