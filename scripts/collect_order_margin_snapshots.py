@@ -112,7 +112,7 @@ def collect(page, key, platform, dates):
             page.get_by_text(target,exact=True).first.evaluate('(e)=>e.click()')
         page.wait_for_timeout(1200)
     if mt:
-        all_orders = page.get_by_text('全部订单', exact=True).first
+        all_orders = page.get_by_text(re.compile(r'^全部订单(?:\s*新)?$')).first
         if not all_orders.count():
             page.get_by_text('订单管理', exact=False).first.click()
         all_orders.evaluate('(e) => e.click()')
