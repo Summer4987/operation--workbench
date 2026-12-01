@@ -17,7 +17,7 @@ import json
 import os
 from urllib import request as url_request
 
-DEFAULT_LEGACY_KINDS = frozenset({"daily_order_submit", "wechat_group_order", "wechat_addon_order", "wechat_daily_digest"})
+DEFAULT_LEGACY_KINDS = frozenset({"daily_order_submit", "daily_order_digest", "wechat_group_order", "wechat_addon_order", "wechat_daily_digest"})
 
 
 def enabled() -> bool:

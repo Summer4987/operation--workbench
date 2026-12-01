@@ -1,0 +1,30 @@
+"""Cloud timer entry (15:00 Asia/Shanghai): send the daily-supply order digest.
+
+Runs as root from systemd (xiongxiaoxiao-daily-order-digest.timer). It loads the
+running inventory-board service's working directory and environment, so the digest
+uses exactly the deployed code, webhook and robot settings.
+"""
+import json
+import os
+import subprocess
+import sys
+
+
+def service(prop):
+    return subprocess.check_output(["systemctl", "show", "inventory-board", "-p", prop, "--value"], text=True).strip()
+
+
+def main():
+    pid, workdir = service("MainPID"), service("WorkingDirectory")
+    if not pid or pid == "0" or not workdir:
+        raise SystemExit("inventory-board is not running")
+    with open(f"/proc/{pid}/environ", encoding="utf-8", errors="replace") as handle:
+        os.environ.update(dict(e.split("=", 1) for e in handle.read().split("\0") if "=" in e))
+    os.chdir(workdir)
+    sys.path.insert(0, workdir)
+    from app import main as app_main
+    print(json.dumps(app_main.send_daily_order_digest(), ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

@@ -27,7 +27,11 @@ BROADCAST = Path.home() / 'qiwei-enterprise/Robot-Enterprise-v1.3.0/working/wech
 TARGET_GROUP = '订单通知⚠️'
 RELAY_URL = 'http://127.0.0.1:28877'
 APPS = {'daily-order': 'daily-order', 'inventory-board': 'inventory-board'}
-FILES = ('app/main.py', 'app/qwai_notify.py')
+FILES = {
+    'daily-order': ('app/main.py', 'app/qwai_notify.py'),
+    'inventory-board': ('app/main.py', 'app/qwai_notify.py', 'app/daily_order_digest.py', 'scripts/send_daily_order_digest.py'),
+}
+DIGEST_SCRIPT = '/usr/local/lib/xiongxiaoxiao/send_daily_order_digest.py'
 
 REMOTE = r'''
 import json, os, pathlib, re, shutil, subprocess, sys, time
@@ -52,6 +56,7 @@ for service, app in payload['apps'].items():
         for rel, text in payload['files'][app].items():
             compile(text, rel, 'exec')
             path = target / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(path.name + '.qwai-tmp')
             tmp.write_text(text)
             tmp.replace(path)
@@ -75,8 +80,21 @@ for service, app in payload['apps'].items():
     else:
         info['would_publish'] = '/opt/operation-workbench-releases/qwai-notify-' + payload['commit'] + '/' + app
     out[service] = info
+if mode == 'apply':
+    script = pathlib.Path(payload['digest_script'])
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(payload['files']['inventory-board']['scripts/send_daily_order_digest.py'])
+    pathlib.Path('/etc/systemd/system/xiongxiaoxiao-daily-order-digest.service').write_text(
+        '[Unit]\nDescription=15:00 daily-supply order digest (robot group + backup group)\nAfter=inventory-board.service\n\n'
+        '[Service]\nType=oneshot\nExecStart=/opt/inventory-board/.venv/bin/python ' + str(script) + '\n')
+    pathlib.Path('/etc/systemd/system/xiongxiaoxiao-daily-order-digest.timer').write_text(
+        '[Unit]\nDescription=15:00 daily-supply order digest\n\n[Timer]\nOnCalendar=*-*-* 15:00:00 Asia/Shanghai\nPersistent=false\n\n'
+        '[Install]\nWantedBy=timers.target\n')
 if mode in ('apply', 'disable'):
     subprocess.run(['systemctl', 'daemon-reload'], check=True)
+    if mode == 'apply':
+        subprocess.run(['systemctl', 'enable', '--now', 'xiongxiaoxiao-daily-order-digest.timer'], check=True)
+        out['digest_timer'] = subprocess.check_output(['systemctl', 'list-timers', 'xiongxiaoxiao-daily-order-digest.timer', '--no-pager'], text=True).splitlines()[1:2]
     for service in payload['apps']:
         subprocess.run(['systemctl', 'restart', service], check=True)
     time.sleep(3)
@@ -102,11 +120,11 @@ def main():
     head, upstream = git('rev-parse', 'HEAD'), git('rev-parse', 'origin/main')
     if head != upstream:
         raise SystemExit('本地不是 GitHub main 最新版本，先 git pull --ff-only')
-    paths = [app + '/' + rel for app in APPS.values() for rel in FILES]
+    paths = [app + '/' + rel for app in APPS.values() for rel in FILES[app]]
     if git('status', '--porcelain', '--', *paths):
         raise SystemExit('发布文件有未提交改动，拒绝发布')
-    files = {app: {rel: (ROOT / app / rel).read_text('utf-8') for rel in FILES} for app in APPS.values()}
-    payload = {'mode': mode, 'commit': head, 'apps': APPS, 'files': files}
+    files = {app: {rel: (ROOT / app / rel).read_text('utf-8') for rel in FILES[app]} for app in APPS.values()}
+    payload = {'mode': mode, 'commit': head, 'apps': APPS, 'files': files, 'digest_script': DIGEST_SCRIPT}
     if mode == 'apply':
         token = json.loads(BROADCAST.read_text('utf-8'))['token']
         if len(token) < 24:
