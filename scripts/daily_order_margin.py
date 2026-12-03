@@ -26,6 +26,7 @@ from meituan_roi_review import atomic_json
 SOURCE = Path(__file__).resolve().parents[1]
 RUNTIME = Path.home() / "Library/Application Support/xiong-operation/production"
 COST_INPUT = RUNTIME.parent / "order-margin-inputs/20261127.json"
+COST_ADDITIONS = SOURCE / "config/order_margin_cost_additions.json"
 TZ = ZoneInfo("Asia/Shanghai")
 NEW_STORES_START = "2026-11-30"
 NEW_STORES = {"光谷店": "franchise", "万松园店": "franchise", "五一广场店": "franchise"}
@@ -63,10 +64,17 @@ def plain(name):
 
 
 class Costs:
-    def __init__(self, path):
+    def __init__(self, path, date=None):
         payload = read_json(path)
         self.label = payload["label"]
-        self.version = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        version = hashlib.sha256(path.read_bytes())
+        additions = read_json(COST_ADDITIONS)
+        additional_groups = {}
+        if (date or now().date().isoformat()) >= additions["effective_date"]:
+            additional_groups = additions["groups"]
+            version.update(b"\0")
+            version.update(COST_ADDITIONS.read_bytes())
+        self.version = version.hexdigest()[:12]
         self.lookups = {}
         for group, size in (("direct", 37), ("company", 36), ("franchise", 36)):
             section = payload["groups"][group]
@@ -74,6 +82,7 @@ class Costs:
             fallback = {k: Decimal(v) for k, v in section["fallback"].items()}
             if section["source_rows"] != size or len(current) < size or not fallback:
                 raise ValueError("成本表版本或覆盖有误")
+            current.update({name: Decimal(price) for name, price in additional_groups.get(group, {}).items()})
             if not all(v.is_finite() and v >= 0 for v in (*current.values(), *fallback.values())):
                 raise ValueError("单位成本无效")
             merged = {**fallback, **current}
@@ -328,7 +337,7 @@ def main():
     expected = {(store, label) for store in stores for label in PLATFORMS.values()}
     output.mkdir(parents=True, exist_ok=True)
     with job_lock(output / "job.lock", 5):
-        costs = Costs(args.cost_file)
+        costs = Costs(args.cost_file, date)
         previous = read_json(result) if result.exists() else {}
         previous_pairs = {(row["store"], row["platform"]) for row in previous.get("rows", [])}
         if (previous.get("status") == "complete" and previous.get("cost_version") == costs.version
