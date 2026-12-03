@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="香菇">
+  <rect width="240" height="240" rx="30" fill="#fff"/>
+  <rect x="8" y="8" width="224" height="224" rx="26" fill="#f7fbf3" stroke="#e3ebf3" stroke-width="2"/>
+  <circle cx="196" cy="42" r="18" fill="#4f9d55" opacity=".12"/>
+  <ellipse cx="120" cy="196" rx="66" ry="12" fill="#17202a" opacity=".08"/>
+  <path d="M103 127h35l5 46c1 11-9 17-23 17s-24-6-23-17Z" fill="#f3debc" stroke="#69462f" stroke-width="5"/>
+  <path d="M53 123c4-36 30-60 67-60s63 24 67 60c-1 17-35 27-67 27s-66-10-67-27Z" fill="#a67148" stroke="#69462f" stroke-width="5"/>
+  <ellipse cx="120" cy="128" rx="64" ry="19" fill="#eacfa5" stroke="#69462f" stroke-width="5"/>
+  <path d="m72 127 31 7m-21-15 24 9m62-1-31 7m21-15-24 9M107 135l-9 6m35-6 9 6" fill="none" stroke="#a77b55" stroke-width="3" stroke-linecap="round"/>
+  <path d="m100 84 10 8 11-11 11 12 10-7" fill="none" stroke="#e8c89e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

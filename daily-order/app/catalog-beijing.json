@@ -1,6 +1,6 @@
 {
   "source_file": "复制自日常订货sku.xlsx，北京门店订货专用",
-  "updated_at": "2026-12-01",
+  "updated_at": "2026-12-03",
   "stores": [
     {
       "name": "朝阳门店",
@@ -28,6 +28,17 @@
       "unit": "斤",
       "note": "",
       "image": "/daily-order/static/images/KL-004.svg",
+      "purchase_channel": "快驴"
+    },
+    {
+      "sku": "KL-004A",
+      "source": "快驴配送",
+      "category": "蔬菜",
+      "name": "香菇",
+      "spec": "",
+      "unit": "斤",
+      "note": "",
+      "image": "/daily-order/static/images/KL-004A.svg",
       "purchase_channel": "快驴"
     },
     {
