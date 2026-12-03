@@ -596,6 +596,17 @@
       "purchase_channel": "快驴"
     },
     {
+      "sku": "KL-049A",
+      "source": "快驴配送",
+      "category": "调料",
+      "name": "陈醋",
+      "spec": "",
+      "unit": "瓶",
+      "note": "",
+      "image": "/daily-order/static/images/KL-049A.svg",
+      "purchase_channel": "快驴"
+    },
+    {
       "sku": "KL-051",
       "source": "快驴配送",
       "category": "调料",
