@@ -1,4 +1,11 @@
 {
   "schema": 1,
-  "stores": []
+  "stores": [
+    {
+      "platform": "美团",
+      "store_name": "五一广场店",
+      "paused": true,
+      "reason": "按用户要求暂停美团推广余额巡检，等待通知恢复"
+    }
+  ]
 }

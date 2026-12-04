@@ -744,6 +744,10 @@ function countPromoBalanceAbnormal(balances, promoBalanceStatus, balanceThreshol
   const lowBalanceCount = Number(summary.low_balance_count ?? balances.summary?.warning_count ?? 0);
   const platformFailureCount = Number(summary.platform_failure_count || platformFailures.length);
   const unconfirmedCount = Number(summary.balance_unconfirmed_count ?? unconfirmedItems.length);
+  const skipped = promoBalanceStatus.balance_collection_skipped || [];
+  const skippedText = skipped.length
+    ? `用户暂停巡检：${skipped.map((item) => `${item.platform} · ${item.store_name}`).join("、")}，等待通知恢复。`
+    : "";
   if (hasPromoStatus && (lowBalanceCount || platformFailureCount || unconfirmedCount)) {
     const lowBalanceDetail = priorityDetailList(
       lowBalanceItems,
@@ -1263,7 +1267,7 @@ function renderBalances() {
   text("balanceWarningCount", `${lowBalanceCount} 个`);
   text(
     "balanceSummary",
-    `今日巡检快照：${promoBalanceStatus.source_generated_at || balances.generated_at || "-"}，平台失败 ${platformFailureCount} 个，采集时低余额 ${lowBalanceCount} 个，余额未确认 ${unconfirmedCount} 个，阈值 ${yuan(threshold)}。结果当天保留，不代表实时余额；充值前请核对平台当前余额。`
+    `今日巡检快照：${promoBalanceStatus.source_generated_at || balances.generated_at || "-"}，平台失败 ${platformFailureCount} 个，采集时低余额 ${lowBalanceCount} 个，余额未确认 ${unconfirmedCount} 个，阈值 ${yuan(threshold)}。${skippedText}结果当天保留，不代表实时余额；充值前请核对平台当前余额。`
   );
   text("balanceStatus", statusText);
   cls("balanceMetricCard", "alert", needsAttention);

@@ -8,6 +8,11 @@
       "resumedOn": "2026-10-27",
       "reason": "用户通知恢复美团预算设置任务"
     },
+    "五一广场店": {
+      "keywords": ["五一广场"],
+      "pausedFrom": "2026-12-04",
+      "reason": "按用户要求暂停美团推广预算任务，等待通知恢复"
+    },
     "朝阳门店": {
       "directAccountId": "direct_chaoyangmen",
       "keywords": [
