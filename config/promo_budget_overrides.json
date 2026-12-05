@@ -198,10 +198,10 @@
     },
     "五一广场店": {
       "饿了么": {
-        "lunchBudget": 60,
-        "dinnerBudget": 120,
-        "weekendLunchBudget": 50,
-        "weekendDinnerBudget": 80
+        "lunchBudget": 90,
+        "dinnerBudget": 150,
+        "weekendLunchBudget": 90,
+        "weekendDinnerBudget": 150
       },
       "美团": {
         "lunchBudget": 70,
@@ -449,7 +449,7 @@
       }
     ],
     "rounding": "yuan",
-    "budgetSettingsRevision": "31404a6b2c4c8cc31466af9d763cd45fb9df7abfbc9cbe98bb693ce05ecc979a",
+    "budgetSettingsRevision": "43028fa56773eccecd05550e4b06044d520e799641a50eca8154aee475776774",
     "calendar": {
       "chinaHolidays": {
         "2026-01-01": "元旦",
@@ -495,7 +495,7 @@
         "2026-10-10": "国庆节调休上班"
       }
     },
-    "revision": "d65ea9035f799eed9255bf31aebbda7d0569f4ef1be70dc09a7da3567dcc93c4"
+    "revision": "2e82325d384ef73bfa1f8e1483f6e89e0521dd732633e3d77c6f5bb91411ab46"
   },
   "budgetSettings": {
     "schema": 1,
@@ -938,13 +938,13 @@
           },
           "饿了么": {
             "weekday": {
-              "dailyBudget": 12000,
-              "lunchBudget": 6000,
+              "dailyBudget": 15000,
+              "lunchBudget": 9000,
               "templateId": null
             },
             "weekend": {
-              "dailyBudget": 8000,
-              "lunchBudget": 5000,
+              "dailyBudget": 15000,
+              "lunchBudget": 9000,
               "templateId": null
             }
           }
@@ -981,6 +981,6 @@
         }
       }
     ],
-    "revision": "31404a6b2c4c8cc31466af9d763cd45fb9df7abfbc9cbe98bb693ce05ecc979a"
+    "revision": "43028fa56773eccecd05550e4b06044d520e799641a50eca8154aee475776774"
   }
 }

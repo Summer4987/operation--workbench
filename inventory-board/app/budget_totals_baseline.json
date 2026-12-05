@@ -382,12 +382,12 @@
         },
         "饿了么": {
           "weekday": {
-            "dailyBudget": 12000,
-            "lunchBudget": 6000
+            "dailyBudget": 15000,
+            "lunchBudget": 9000
           },
           "weekend": {
-            "dailyBudget": 8000,
-            "lunchBudget": 5000
+            "dailyBudget": 15000,
+            "lunchBudget": 9000
           }
         }
       }
