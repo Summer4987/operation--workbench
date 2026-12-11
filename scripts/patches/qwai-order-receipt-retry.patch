@@ -1,0 +1,234 @@
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/control_repository.py b/apps/wechat-knowledge-bridge/bridge/adapters/control_repository.py
+index 0572844..dd04e07 100644
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/control_repository.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/control_repository.py
+@@ -170,6 +170,17 @@ class ControlRepository:
+             row = db.execute("select * from outbox where state='ready' and binding_id=? order by created,rowid limit 1",(binding_id,)).fetchone()
+             if not row:
+                 return None
++            if row['job_id'].startswith('broadcast-retry-'):
++                origin = row['job_id'].removeprefix('broadcast-retry-')
++                confirmed = db.execute("""
++                    select 1 from outbox o left join enterprise_sends s
++                      on s.binding=o.binding_id and s.outbox_id=o.id
++                    where o.id=? and o.binding_id=?
++                      and (o.state='observed_in_chat' or s.device_state='succeeded')
++                    """, (origin, binding_id)).fetchone()
++                if confirmed:
++                    db.execute("update outbox set state='cancelled_original_confirmed' where id=?", (row['id'],))
++                    return None
+             metadata=json.loads(row['result'])
+             if 'group_version' in metadata:
+                 policy=db.execute('select data from group_policies where target=?',(row['target'],)).fetchone()
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+index 85e4a2c..a890754 100644
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+@@ -45,19 +45,21 @@ def robot_online():
+         return False
+ 
+ 
+-# Order-group sends that the phone reports as failed are retried once after 3 minutes.
++# Order-group broadcasts are retried once after a failure or a missing device receipt.
+ # If the retry fails too, the owner is told through the 通知助手 group bot (independent of the phone).
+ RETRY_DELAY = float(os.environ.get('QWAI_BROADCAST_RETRY_SECONDS', '180'))
++RECEIPT_TIMEOUT = 180
++RETRY_WINDOW = 30 * 60
+ RETRY_PREFIX = 'broadcast_retry:'
+ OPS_NOTIFY_SCRIPT = 'scripts/ops_notify.py'
+ 
+ 
+-def note_failed_receipt(repo, binding, outbox_id, target, reason='', now=None):
+-    """Called when the phone receipt says a send failed. Only order-group (/send) jobs are retried."""
++def note_failed_receipt(repo, binding, outbox_id, target, reason='', now=None, *, receipt_missing=False):
++    """Schedule recovery for an order-group broadcast without a confirmed send."""
+     if target not in broadcast_targets():
+         return None
+     with repo.connect() as db:
+-        row = db.execute('select job_id,body from outbox where id=? and binding_id=?', (outbox_id, binding)).fetchone()
++        row = db.execute('select job_id,body,created from outbox where id=? and binding_id=?', (outbox_id, binding)).fetchone()
+     if not row or not str(row['job_id']).startswith('broadcast-'):
+         return None
+     key = RETRY_PREFIX + outbox_id
+@@ -65,11 +67,25 @@ def note_failed_receipt(repo, binding, outbox_id, target, reason='', now=None):
+         return None
+     now = time.time() if now is None else now
+     retry = str(row['job_id']).startswith('broadcast-retry-')
+-    item = {'state': 'alert' if retry else 'retry', 'due': now if retry else now + RETRY_DELAY,
++    item = {'state': 'alert' if retry else 'retry', 'due': now if retry or receipt_missing else now + RETRY_DELAY,
+             'target': target, 'body': row['body'], 'reason': str(reason or '')[:200], 'binding': binding,
+-            'origin': outbox_id, 'created': now}
+-    repo.set(key, item)
+-    return item['state']
++            'origin': outbox_id, 'created': now, 'expires': row['created'] + RETRY_WINDOW,
++            'receipt_missing': receipt_missing}
++    with repo.connect() as db:
++        saved = db.execute('insert or ignore into kv values(?,?)',
++                           (key, json.dumps(item, ensure_ascii=False)))
++    return item['state'] if saved.rowcount else None
++
++
++def phone_ready_for_retry(now):
++    if not robot_online():
++        return False
++    try:
++        state = json.loads((CONTROL_DIR / 'phone-watchdog.json').read_text('utf-8'))
++        activity = max(state.get('worker_at', 0), state.get('snapshot_at', 0))
++        return not state.get('alerted', {}).get('no_device') and now - activity < RECEIPT_TIMEOUT
++    except (OSError, ValueError, TypeError):
++        return False
+ 
+ 
+ def describe_body(body):
+@@ -178,29 +194,73 @@ class WatchRelay:
+ 
+     def process_retries(self, now=None, alert=ops_notify):
+         now = time.time() if now is None else now
++        binding = self.config['binding_id']
++        targets = broadcast_targets()
++        if not targets:
++            return []
++        with self.repo.connect() as db:
++            if not db.execute("select 1 from sqlite_master where name='enterprise_sends'").fetchone():
++                return []
++            missing = db.execute("""
++                select o.id, o.target from outbox o
++                left join enterprise_sends s on s.binding=o.binding_id and s.outbox_id=o.id
++                where o.binding_id=? and o.job_id like 'broadcast-%'
++                  and o.state in ('submitted', 'unknown') and o.created >= ?
++                  and coalesce(s.created, o.created) <= ?
++                  and coalesce(s.device_state, 'unknown') = 'unknown'
++                  and not exists (select 1 from kv where key=? || o.id)
++                """, (binding, now - RETRY_WINDOW, now - RECEIPT_TIMEOUT, RETRY_PREFIX)).fetchall()
++        for row in missing:
++            note_failed_receipt(self.repo, binding, row['id'], row['target'], now=now, receipt_missing=True)
+         with self.repo.connect() as db:
+             rows = db.execute('select key,value from kv where key like ?', (RETRY_PREFIX + '%',)).fetchall()
+         done = []
+         for key, value in rows:
+             item = json.loads(value)
+-            if item.get('binding') != self.config['binding_id'] or item.get('due', 0) > now:
++            if item.get('binding') != binding or item.get('due', 0) > now or item['target'] not in targets:
+                 continue
+-            if item.get('state') == 'retry':
+-                origin = key[len(RETRY_PREFIX):]
+-                self.repo.enqueue_reply('broadcast-retry-' + origin, item['target'], [item['body']],
+-                                        binding_id=self.config['binding_id'])
+-                item['state'] = 'retried'
+-            elif item.get('state') == 'alert':
+-                reason = ('手机提示：' + item['reason'] + '。') if item.get('reason') else ''
+-                ok = alert('结论：熊小小助手往「' + item['target'] + '」发的' + describe_body(item['body']) + '两次都没发出去。\n'
+-                           '原因：' + (reason or '手机回执显示发送失败。') + '\n'
+-                           '下一步：请检查安卓手机上的智企微行是否在前台、悬浮窗权限是否打开；日配订单和微信群订货在「订单通知（备用群）」有副本，其他内容需要手动补发。')
+-                item['state'] = 'alerted' if ok else 'alert_failed'
+-            else:
++            if item['state'] not in {'retry', 'alert'}:
++                continue
++            origin = key[len(RETRY_PREFIX):]
++            retry = item['state'] == 'retry' and now < item.get('expires', now + 1)
++            if retry and not phone_ready_for_retry(now):
+                 continue
+-            item['done_at'] = now
++            with self.repo.connect() as db:
++                db.execute('begin immediate')
++                delivery = db.execute("""
++                    select o.state, s.device_state from outbox o left join enterprise_sends s
++                      on s.binding=o.binding_id and s.outbox_id=o.id
++                    where o.binding_id=? and o.id=?
++                    """, (binding, origin)).fetchone()
++                if delivery and (delivery['state'] == 'observed_in_chat' or delivery['device_state'] == 'succeeded'):
++                    item['state'] = 'confirmed'
++                elif retry:
++                    self.repo.enqueue_reply('broadcast-retry-' + origin, item['target'], [item['body']],
++                                            binding_id=binding, connection=db)
++                    item['state'] = 'retried'
++                if item['state'] in {'confirmed', 'retried'}:
++                    item['done_at'] = now
++                    db.execute('update kv set value=? where key=?', (json.dumps(item, ensure_ascii=False), key))
++                    done.append(item['state'])
++                    continue
++            if item['state'] == 'retry':
++                outcome = '等待补发超时'
++                reason = '手机端在 30 分钟内未恢复到可补发状态。'
++            else:
++                outcome = '补发后仍未确认送达'
++                reason = ('手机提示：' + item['reason'] + '。') if item['reason'] else (
++                    '补发后未收到手机回执。' if item.get('receipt_missing') else '手机回执显示发送失败。')
++            ok = alert('结论：熊小小助手发往「' + item['target'] + '」的' + describe_body(item['body']) + outcome + '。\n'
++                       '原因：' + reason + '\n'
++                       '下一步：请先核对群消息。日配订单和微信群订货可在「订单通知（备用群）」查看。')
++            if ok:
++                item['state'] = 'alerted'
++                item['done_at'] = now
++                done.append('alerted')
++            else:
++                item['due'] = now + RETRY_DELAY
++                done.append('alert_failed')
+             self.repo.set(key, item)
+-            done.append(item['state'])
+         return done
+ 
+     def retry_loop(self):
+diff --git a/apps/wechat-knowledge-bridge/tests/test_broadcast_retry.py b/apps/wechat-knowledge-bridge/tests/test_broadcast_retry.py
+index bd68499..7dfc1f6 100644
+--- a/apps/wechat-knowledge-bridge/tests/test_broadcast_retry.py
++++ b/apps/wechat-knowledge-bridge/tests/test_broadcast_retry.py
+@@ -1,6 +1,7 @@
+ import json
+ from pathlib import Path
+ from tempfile import TemporaryDirectory
++import time
+ import unittest
+ from unittest import mock
+ 
+@@ -22,7 +23,8 @@ class BroadcastRetryTests(unittest.TestCase):
+         self.store = EnterpriseStore(self.repo, 'b1')
+         self.relay = watch_relay.WatchRelay(self.repo, {'binding_id': 'b1', 'owner_target': 'owner'})
+         for patcher in (mock.patch.object(watch_relay, 'broadcast_targets', return_value={GROUP}),
+-                        mock.patch('bridge.adapters.enterprise_store._log_receipt')):
++                        mock.patch('bridge.adapters.enterprise_store._log_receipt'),
++                        mock.patch.object(watch_relay, 'phone_ready_for_retry', return_value=True)):
+             patcher.start()
+             self.addCleanup(patcher.stop)
+ 
+@@ -76,9 +78,39 @@ class BroadcastRetryTests(unittest.TestCase):
+         outbox_id, ident = self.send('broadcast-dup', '某某店补单了：牛肉 1 件')
+         self.receipt(ident, False, 'busy')
+         self.receipt(ident, False, 'busy')
+-        self.assertEqual(self.relay.process_retries(now=10 ** 12, alert=lambda t: True), ['retried'])
++        due = self.repo.get(watch_relay.RETRY_PREFIX + outbox_id)['due']
++        self.assertEqual(self.relay.process_retries(now=due + 1, alert=lambda t: True), ['retried'])
+         self.assertEqual(sum(r['state'] == 'ready' for r in self.outbox()), 1)
+ 
++    def test_missing_receipt_waits_for_phone_then_retries_once_and_alerts(self):
++        outbox_id, ident = self.send('broadcast-digest', '订货汇总')
++        self.store.http_result(ident, 'accepted')
++        later = time.time() + watch_relay.RECEIPT_TIMEOUT + 1
++        self.assertEqual(self.relay.process_retries(), [])
++        with mock.patch.object(watch_relay, 'phone_ready_for_retry', return_value=False):
++            self.assertEqual(self.relay.process_retries(now=later), [])
++        self.assertEqual(self.relay.process_retries(now=later + 60), ['retried'])
++        self.assertEqual(self.relay.process_retries(now=later + 61), [])
++        self.send('broadcast-retry-' + outbox_id, '订货汇总')
++        alerts = []
++        self.assertEqual(self.relay.process_retries(now=later + 240,
++                         alert=lambda text: alerts.append(text) or True), ['alerted'])
++        self.assertIn('补发后未收到手机回执', alerts[0])
++
++    def test_late_success_cancels_retry_before_phone_send(self):
++        outbox_id, ident = self.send('broadcast-digest', '订货汇总')
++        later = time.time() + watch_relay.RECEIPT_TIMEOUT + 1
++        self.assertEqual(self.relay.process_retries(now=later), ['retried'])
++        self.receipt(ident, True)
++        self.assertIsNone(self.repo.reserve_send('b1'))
++        self.assertEqual(self.outbox()[-1]['state'], 'cancelled_original_confirmed')
++
++    def test_old_missing_receipt_does_not_replay(self):
++        self.send('broadcast-old', '旧订货汇总')
++        later = time.time() + watch_relay.RETRY_WINDOW + 1
++        self.assertEqual(self.relay.process_retries(now=later), [])
++        self.assertEqual(len(self.outbox()), 1)
++
+ 
+ if __name__ == '__main__':
+     unittest.main()
