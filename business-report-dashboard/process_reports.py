@@ -950,17 +950,17 @@ def write_dashboard(payload: dict) -> Path:
   <title>经营日报看板</title>
   <style>
     :root {{
-      --bg: #f5f6f8;
+      --bg: #f3efe9;
       --panel: #ffffff;
-      --line: #e5e7eb;
-      --line-soft: #f1f5f9;
-      --text: #0f172a;
-      --muted: #64748b;
-      --accent: #2563eb;
-      --accent-2: #059669;
-      --soft: #eff6ff;
-      --warn: #d97706;
-      --good: #059669;
+      --line: #d6cfc5;
+      --line-soft: #e7e2da;
+      --text: #1c1917;
+      --muted: #57534e;
+      --accent: #ea580c;
+      --accent-2: #047857;
+      --soft: #ffedd5;
+      --warn: #ea580c;
+      --good: #047857;
       --bad: #dc2626;
     }}
     * {{ box-sizing: border-box; }}
@@ -983,15 +983,15 @@ def write_dashboard(payload: dict) -> Path:
     .ai-week-panel {{ margin-bottom: 14px; }}
     .week-analysis-body {{ display: grid; gap: 12px; }}
     .week-summary-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }}
-    .week-summary-card {{ min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; display: grid; gap: 6px; }}
-    .week-summary-card span {{ color: var(--muted); font-size: 12px; font-weight: 600; }}
-    .week-summary-card strong {{ font-size: 20px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }}
+    .week-summary-card {{ min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #faf8f5; display: grid; gap: 6px; }}
+    .week-summary-card span {{ color: var(--muted); font-size: 12px; font-weight: 700; }}
+    .week-summary-card strong {{ font-size: 21px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }}
     .week-summary-card:first-child strong {{ font-size: 14px; line-height: 1.4; }}
     .week-summary-card em {{ color: var(--muted); font-size: 12px; font-style: normal; }}
     .week-store-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }}
-    .week-store-card {{ min-width: 0; padding: 13px 14px; border: 1px solid var(--line); border-left: 3px solid #94a3b8; border-radius: 10px; background: #fff; display: grid; gap: 6px; }}
-    .week-store-card.up {{ border-left-color: var(--bad); background: #fef2f2; border-color: #fecaca; }}
-    .week-store-card.down {{ border-left-color: var(--good); background: #ecfdf5; border-color: #a7f3d0; }}
+    .week-store-card {{ min-width: 0; padding: 13px 14px; border: 1px solid var(--line); border-left: 4px solid #78716c; border-radius: 10px; background: #fff; display: grid; gap: 6px; }}
+    .week-store-card.up {{ border-left-color: var(--bad); background: #fee2e2; border-color: #fca5a5; }}
+    .week-store-card.down {{ border-left-color: var(--good); background: #d1fae5; border-color: #6ee7b7; }}
     .week-store-card b {{ font-size: 14px; font-weight: 650; }}
     .week-store-card strong {{ font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }}
     .week-store-card p {{ margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }}
@@ -1014,9 +1014,9 @@ def write_dashboard(payload: dict) -> Path:
     .label {{ color: var(--muted); font-size: 12.5px; font-weight: 600; }}
     .value {{ font-size: 24px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }}
     .hint {{ color: var(--muted); font-size: 12px; margin: 0 0 8px; }}
-    .delta {{ display: inline-flex; align-items: center; width: fit-content; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #f1f5f9; color: #475569; }}
-    .delta.up {{ background: #fef2f2; color: #dc2626; }}
-    .delta.down {{ background: #ecfdf5; color: #059669; }}
+    .delta {{ display: inline-flex; align-items: center; width: fit-content; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: #ebe5dc; color: #1c1917; }}
+    .delta.up {{ background: #dc2626; color: #ffffff; }}
+    .delta.down {{ background: #047857; color: #ffffff; }}
     .panel {{ padding: 18px 20px; }}
     .compare-grid {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-bottom: 14px; }}
     .chart-box {{ min-height: 290px; padding: 18px 20px; }}
@@ -1050,24 +1050,24 @@ def write_dashboard(payload: dict) -> Path:
     .metric-row span {{ color: #334155; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
     .metric-row b {{ text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; color: #0f172a; }}
     .metric-track {{
-      height: 12px;
-      background: #f1f5f9;
+      height: 13px;
+      background: #ebe5dc;
       border-radius: 999px;
       overflow: hidden;
     }}
-    .metric-track i {{ display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3b82f6, #2563eb); }}
-    .metric-track i.up {{ background: linear-gradient(90deg, #f87171, #dc2626); }}
-    .metric-track i.down {{ margin-left: auto; background: linear-gradient(90deg, #34d399, #059669); }}
+    .metric-track i {{ display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #ea580c, #c2410c); }}
+    .metric-track i.up {{ background: linear-gradient(90deg, #ef4444, #b91c1c); }}
+    .metric-track i.down {{ margin-left: auto; background: linear-gradient(90deg, #10b981, #047857); }}
     .customer-chart {{ display: grid; grid-template-columns: repeat(8, minmax(90px, 1fr)); gap: 14px; align-items: end; min-height: 240px; }}
     .customer-col {{ display: grid; grid-template-rows: 184px auto; gap: 8px; justify-items: center; min-width: 0; }}
-    .stack-bar {{ width: 42px; height: 184px; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: 8px; background: #f1f5f9; border: 1px solid var(--line); }}
-    .stack-new {{ display: grid; place-items: center; min-height: 20px; background: #2563eb; color: #fff; font-size: 11px; font-weight: 650; }}
-    .stack-old {{ display: grid; place-items: center; min-height: 20px; background: #cbd5e1; color: #334155; font-size: 11px; font-weight: 650; }}
-    .customer-name {{ font-size: 12px; color: var(--muted); text-align: center; white-space: nowrap; }}
-    .legend {{ display: flex; gap: 14px; align-items: center; margin-top: 8px; color: var(--muted); font-size: 12px; }}
+    .stack-bar {{ width: 42px; height: 184px; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: 8px; background: #ebe5dc; border: 1px solid var(--line); }}
+    .stack-new {{ display: grid; place-items: center; min-height: 20px; background: #ea580c; color: #fff; font-size: 11px; font-weight: 700; }}
+    .stack-old {{ display: grid; place-items: center; min-height: 20px; background: #44403c; color: #fff; font-size: 11px; font-weight: 700; }}
+    .customer-name {{ font-size: 12px; color: var(--muted); text-align: center; white-space: nowrap; font-weight: 600; }}
+    .legend {{ display: flex; gap: 14px; align-items: center; margin-top: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }}
     .legend i {{ display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }}
-    .legend .new {{ background: #2563eb; }}
-    .legend .old {{ background: #cbd5e1; }}
+    .legend .new {{ background: #ea580c; }}
+    .legend .old {{ background: #44403c; }}
     .section-title {{ display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }}
     .section-title h2 {{ margin: 0; }}
     .section-title span {{ color: var(--muted); font-size: 12px; }}
@@ -1175,7 +1175,7 @@ def write_dashboard(payload: dict) -> Path:
         <div id="oldConversionBars"></div>
       </div>
       <div class="panel chart-box wide">
-        <div class="section-title"><h2>新老客占比横向对比</h2><span>蓝色为新客，灰色为老客</span></div>
+        <div class="section-title"><h2>新老客占比横向对比</h2><span>橙色为新客，炭灰为老客</span></div>
         <div class="customer-chart" id="customerBars"></div>
         <div class="legend"><span><i class="new"></i>新客</span><span><i class="old"></i>老客</span></div>
       </div>
@@ -1737,17 +1737,17 @@ def write_store_reports(payload: dict) -> list[Path]:
   <title>{html_lib.escape(store)}日报</title>
   <style>
     :root {{
-      --bg: #f5f6f8;
+      --bg: #f3efe9;
       --panel: #ffffff;
-      --line: #e5e7eb;
-      --line-soft: #f1f5f9;
-      --text: #0f172a;
-      --muted: #64748b;
-      --accent: #2563eb;
-      --blue: #2563eb;
-      --warn: #d97706;
+      --line: #d6cfc5;
+      --line-soft: #e7e2da;
+      --text: #1c1917;
+      --muted: #57534e;
+      --accent: #ea580c;
+      --blue: #ea580c;
+      --warn: #ea580c;
       --bad: #dc2626;
-      --good: #059669;
+      --good: #047857;
     }}
     * {{ box-sizing: border-box; }}
     body {{
@@ -1774,9 +1774,9 @@ def write_store_reports(payload: dict) -> list[Path]:
     .card {{ padding: 14px 16px; display: grid; gap: 7px; }}
     .label {{ color: var(--muted); font-size: 12px; font-weight: 600; }}
     .value {{ font-size: 22px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }}
-    .delta {{ width: fit-content; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: #f1f5f9; color: #475569; }}
-    .delta.up {{ background: #fef2f2; color: #dc2626; }}
-    .delta.down {{ background: #ecfdf5; color: #059669; }}
+    .delta {{ width: fit-content; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; background: #ebe5dc; color: #1c1917; }}
+    .delta.up {{ background: #dc2626; color: #ffffff; }}
+    .delta.down {{ background: #047857; color: #ffffff; }}
     .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }}
     .panel {{ padding: 18px 20px; }}
     .platform-cards {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }}
