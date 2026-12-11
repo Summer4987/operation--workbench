@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Collect and publish order-margin aggregates from the production Mac mini."""
 import argparse
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from decimal import Decimal
 import fcntl
+from functools import cache
 import hashlib
 import json
 import os
@@ -21,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 import analyze_order_margin_snapshots as analysis
 import collect_order_margin_snapshots as capture
+import order_margin_dishes as dishes
 from meituan_roi_review import atomic_json
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -112,8 +115,13 @@ class Costs:
 
 def summarize(record, costs):
     orders = analysis.parse_record(record, {}, normalize_name=lambda name, _: name.strip())
+
+    @cache
+    def unit_cost(name):
+        return costs.unit(name, record["store"])
+
     for order in orders:
-        prices = [(item, costs.unit(item["name"], record["store"])) for item in order["expanded_items"]]
+        prices = [(item, unit_cost(item["name"])) for item in order["expanded_items"]]
         order["unknown_costs"] = [item["name"] for item, price in prices if price is None]
         order["cost"] = None if order["unknown_costs"] else str(sum(
             (price * item["quantity"] for item, price in prices), Decimal(0)))
@@ -128,7 +136,7 @@ def summarize(record, costs):
         cost=summary["cost"], profit=summary["profit"], margin=summary["margin"],
         known_waste=summary["known_waste"], preorders=summary["preorders"],
         status="missing_cost" if summary["missing_costs"] else "ok",
-    ), ids, summary["missing_costs"]
+    ), ids, summary["missing_costs"], dishes.summarize(orders, unit_cost)
 
 
 def record_path(raw, store, platform):
@@ -237,6 +245,7 @@ def collect_port(port, platform, stores, raw, date, access):
 
 def build_day(raw, date, costs, stores):
     rows, seen = [], {p: set() for p in PLATFORMS}
+    by_store = defaultdict(list)
     for store, group in stores.items():
         for platform, label in PLATFORMS.items():
             path = record_path(raw, store, platform)
@@ -246,20 +255,22 @@ def build_day(raw, date, costs, stores):
                     record = read_json(path)
                     if (record["store"], record["date"], record["platform_key"]) != (store, date, platform):
                         raise ValueError("订单快照门店、日期或平台不匹配")
-                    computed, ids, missing = summarize(record, costs)
+                    computed, ids, missing, dish_totals = summarize(record, costs)
                     if ids & seen[platform]:
                         raise ValueError("跨门店订单重复")
                     seen[platform].update(ids)
                     if missing:
                         print(f"{store} {label} 缺少商品成本：{missing}", flush=True)
                     row = computed
+                    by_store[store].append(dish_totals)
                 except (AssertionError, KeyError, TypeError, ValueError, AttributeError) as exc:
                     print(f"{store} {label} 快照校验失败：{type(exc).__name__}", flush=True)
             rows.append(row)
     finish = now().isoformat(timespec="seconds")
     ok = sum(row["status"] == "ok" for row in rows)
     return dict(date=date, generated_at=finish, cost_template=costs.label, cost_version=costs.version,
-                status="complete" if ok == len(rows) else "partial", rows=rows)
+                status="complete" if ok == len(rows) else "partial", rows=rows,
+                dishes={store: dishes.combine(parts) for store, parts in by_store.items()})
 
 
 def publish_files(files, subdirectory=""):
@@ -302,7 +313,7 @@ def notify_complete(root, output, day):
     store_count = len({row["store"] for row in day["rows"]})
     text = (f"结论：{day['date']} 毛利分析任务完成，{store_count} 家门店的双平台结果已同步到看板。\n"
             "原因：订单已抓取，并按确认的成本表完成核算。\n"
-            "下一步：到直营店运营数据中心和门店运营数据中心查看明细。\n"
+            "下一步：到直营店运营数据中心和门店运营数据中心查看订单毛利和菜品销售明细。\n"
             f"时间：{now():%Y-%m-%d %H:%M}（北京时间）")
     result = subprocess.run([sys.executable, str(root / "scripts/ops_notify.py"), text],
                             env={**os.environ, "OPS_NOTIFY_CHANNEL": "webhook"}, timeout=60)
@@ -316,7 +327,9 @@ def main():
     p.add_argument("--runtime-root", type=Path, default=RUNTIME)
     p.add_argument("--cost-file", type=Path, default=COST_INPUT)
     p.add_argument("--date", type=lambda s: datetime.strptime(s, "%Y-%m-%d").date().isoformat())
-    p.add_argument("--import-snapshots", type=Path, action="append")
+    inputs = p.add_mutually_exclusive_group()
+    inputs.add_argument("--import-snapshots", type=Path, action="append")
+    inputs.add_argument("--cached-only", action="store_true", help="仅用本机已有订单快照核算，不采集或通知")
     p.add_argument("--publish-ui", action="store_true")
     p.add_argument("--notify", action="store_true", help="导入历史订单后也发送完成通知")
     args = p.parse_args()
@@ -326,7 +339,7 @@ def main():
         publish_files([SOURCE / "order-margin.js", SOURCE / "index.html"])
         return 0
     date = args.date or now().date().isoformat()
-    if not args.import_snapshots and date != now().date().isoformat():
+    if not (args.import_snapshots or args.cached_only) and date != now().date().isoformat():
         p.error("历史日期使用已留存的订单快照")
     os.umask(0o077)
     root = args.runtime_root.resolve()
@@ -341,14 +354,14 @@ def main():
         previous = read_json(result) if result.exists() else {}
         previous_pairs = {(row["store"], row["platform"]) for row in previous.get("rows", [])}
         if (previous.get("status") == "complete" and previous.get("cost_version") == costs.version
-                and previous_pairs == expected):
+                and previous_pairs == expected and "dishes" in previous and not args.cached_only):
             day = previous
         else:
             raw.mkdir(parents=True, exist_ok=True)
             if args.import_snapshots:
                 for path in args.import_snapshots:
                     archive(raw, path, date, stores)
-            else:
+            elif not args.cached_only:
                 wait_roi(root, date)
                 sys.path.insert(0, str(root / "scripts"))
                 import platform_account_access as access
@@ -364,12 +377,19 @@ def main():
                         for job in as_completed(pending):
                             job.result()
             day = build_day(raw, date, costs, stores)
+            if args.cached_only:
+                if not day["dishes"]:
+                    raise RuntimeError("没有可核算的本机订单快照")
+                if previous and previous["rows"] != day["rows"]:
+                    raise RuntimeError("订单毛利结果与已发布版本不一致，停止回填菜品")
+                if previous:
+                    day = {**previous, "dishes": day["dishes"]}
             result.parent.mkdir(parents=True, exist_ok=True)
             atomic_json(result, day)
         publish_history(output)
         complete = day["status"] == "complete"
         print(f"{date} 毛利快照：{sum(row['status'] == 'ok' for row in day['rows'])}/{len(expected)}", flush=True)
-        if complete and (not args.import_snapshots or args.notify):
+        if complete and not args.cached_only and (not args.import_snapshots or args.notify):
             notify_complete(root, output, day)
         return 0 if complete else 2
 

@@ -1,5 +1,5 @@
 (() => {
-  const panels = [...document.querySelectorAll("[data-order-margin]")];
+  const panels = [...document.querySelectorAll("[data-order-margin], [data-dish-sales]")];
   const currency = new Intl.NumberFormat("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const count = new Intl.NumberFormat("zh-CN");
   const clock = new Intl.DateTimeFormat("zh-CN", {
@@ -36,12 +36,14 @@
     return `${money(row.profit)} ／ ${percent(row.margin)}`;
   }
 
-  function show(panel, day) {
+  const rowsForGroup = (day, group) => (day?.rows || []).filter(row =>
+    group === "direct" ? row.group === "direct" : row.group !== "direct");
+
+  function showMargin(panel, day) {
     const body = panel.querySelector("tbody");
     const status = panel.querySelector(".margin-status");
     body.replaceChildren();
-    const rows = (day?.rows || []).filter(row =>
-      panel.dataset.orderMargin === "direct" ? row.group === "direct" : row.group !== "direct");
+    const rows = rowsForGroup(day, panel.dataset.orderMargin);
     const valid = rows.filter(row => row.status === "ok");
     const complete = rows.length && valid.length === rows.length;
     const ticks = rows.flatMap(row => row.captured_at ? [row.captured_at] : []).sort();
@@ -74,11 +76,90 @@
     }
   }
 
-  function update(panel, selected = panel.querySelector("select").value) {
-    const select = panel.querySelector("select");
+  function fillSelect(select, values, allLabel) {
+    const selected = select.value;
+    select.replaceChildren(new Option(allLabel, ""), ...values.map(value => new Option(value, value)));
+    if (values.includes(selected)) select.value = selected;
+    select.disabled = !values.length;
+  }
+
+  function showDishes(panel, day) {
+    const status = panel.querySelector(".margin-status");
+    const body = panel.querySelector("tbody");
+    const storeSelect = panel.querySelector("[data-dish-store]");
+    const dishSelect = panel.querySelector("[data-dish-name]");
+    body.replaceChildren();
+
+    const rows = rowsForGroup(day, panel.dataset.dishSales);
+    const stores = [...new Set(rows.map(row => row.store))];
+    fillSelect(storeSelect, stores, "全部门店");
+    const selectedStores = storeSelect.value ? [storeSelect.value] : stores;
+    const dishNames = selectedStores.flatMap(store => (day?.dishes?.[store] || []).map(row => row.dish));
+    fillSelect(dishSelect, [...new Set(dishNames)].sort((a, b) => a.localeCompare(b, "zh-CN")), "全部菜品");
+    if (!day?.dishes) {
+      status.textContent = day ? `${day.date} 暂无菜品统计。` : "等待首次菜品分析。";
+      return;
+    }
+
+    const coverage = rows.filter(row => selectedStores.includes(row.store));
+    const collected = coverage.filter(row => row.captured_at).length;
+    status.textContent = `${day.date} · 已采集 ${collected}/${coverage.length} 个门店平台`
+      + (collected < coverage.length ? " · 缺采集的平台暂未计入" : "");
+
+    for (const store of selectedStores) {
+      const parts = coverage.filter(row => row.store === store && row.captured_at);
+      const storeRows = (day.dishes[store] || []).filter(row => !dishSelect.value || row.dish === dishSelect.value)
+        .sort((a, b) => b.quantity - a.quantity || a.dish.localeCompare(b.dish, "zh-CN"));
+      const source = parts.map(row => row.platform).join("、");
+      for (const row of storeRows) {
+        const tr = document.createElement("tr");
+        cell(tr, store, parts.length < platforms.length ? `仅 ${source}` : "");
+        cell(tr, row.dish);
+        cell(tr, count.format(row.quantity));
+        cell(tr, percent(row.margin), {missing_cost: "待补成本", missing_income: "收入无法核算"}[row.status]);
+        body.append(tr);
+      }
+      if (!storeRows.length) {
+        const tr = document.createElement("tr");
+        cell(tr, store, parts.length && parts.length < platforms.length ? `仅 ${source}` : "");
+        cell(tr, parts.length ? "已采集平台无销售记录" : "待采集");
+        cell(tr, "—");
+        cell(tr, "—");
+        body.append(tr);
+      }
+    }
+  }
+
+  function mountDishes(panel) {
+    panel.innerHTML = `
+      <div class="module-body">
+        <div class="roi-controls">
+          <label>数据日期 <select data-analysis-date disabled></select></label>
+          <label>门店 <select data-dish-store disabled></select></label>
+          <label>菜品 <select data-dish-name disabled></select></label>
+          <button type="button" class="confirm-button">刷新数据</button>
+        </div>
+        <p class="margin-status" role="status">正在读取菜品数据。</p>
+        <div class="roi-table-wrap">
+          <table class="roi-table" aria-label="门店双平台主餐销量和毛利率">
+            <thead><tr><th scope="col">门店</th><th scope="col">主餐</th><th scope="col">销量（份）</th><th scope="col">平均毛利率</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="roi-note">合并美团和淘宝闪购，按实际选择的主餐计份数，取消及退款订单剔除。预计收入按商品行金额分摊，套餐收入和成本归到所选主餐，多主餐按份数分摊。平均毛利率为总毛利除以总归属收入，按快照时点累计。</p>
+      </div>`;
+    for (const select of panel.querySelectorAll("select")) {
+      select.addEventListener("change", () => update(panel));
+    }
+    panel.querySelector("button").addEventListener("click", () => load(panel));
+  }
+
+  function update(panel, selected = panel.querySelector("[data-analysis-date]").value) {
+    const select = panel.querySelector("[data-analysis-date]");
     select.replaceChildren(...days.map(day => new Option(day.date, day.date)));
     if (days.some(day => day.date === selected)) select.value = selected;
     select.disabled = !days.length;
+    const show = panel.dataset.dishSales ? showDishes : showMargin;
     show(panel, days.find(day => day.date === select.value));
   }
 
@@ -96,20 +177,24 @@
         })
         .finally(() => { request = null; });
     }
-    const selected = panel.querySelector("select").value;
+    const selected = panel.querySelector("[data-analysis-date]").value;
     const wasLatest = selected === days[0]?.date;
     request.then(payload => {
       days = payload;
       update(panel, wasLatest ? "" : selected);
     }).catch(() => {
-      panel.querySelector(".margin-status").textContent = "毛利数据读取失败，请刷新重试。";
+      panel.querySelector(".margin-status").textContent = "数据读取失败，请刷新重试。";
     }).finally(() => { button.disabled = false; });
   }
 
   for (const panel of panels) {
+    if (panel.dataset.dishSales) {
+      mountDishes(panel);
+      continue;
+    }
     panel.innerHTML = `
       <div class="module-body">
-        <div class="roi-controls"><label>数据日期 <select disabled></select></label><button type="button" class="confirm-button">刷新数据</button></div>
+        <div class="roi-controls"><label>数据日期 <select data-analysis-date disabled></select></label><button type="button" class="confirm-button">刷新数据</button></div>
         <p class="margin-status" role="status">正在读取毛利数据。</p>
         <div class="roi-summary">
           <div><span>计入订单</span><strong data-margin-total="orders">—</strong></div>
