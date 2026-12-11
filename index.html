@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>熊小小AI管理系统</title>
-    <link rel="stylesheet" href="./workbench.css?v=20261119-promo-roi" />
+    <link rel="stylesheet" href="./workbench.css?v=20261211-budget-table" />
   </head>
   <body>
     <main class="app">
@@ -279,17 +279,16 @@
               <div class="module-body">
                 <div class="big-number" id="budgetCount">-</div>
                 <p id="budgetSummary">等待预算预览。</p>
-                <div class="budget-editor-panel">
-                  <div class="budget-editor-head">
-                    <div>
-                      <span>设置总预算与分时模板</span>
-                      <strong>工作日 / 周末及节假日</strong>
-                    </div>
-                    <button class="confirm-button" id="budgetSaveButton" type="button">保存并同步</button>
+                <form class="budget-editor-panel" id="budgetEditor" aria-labelledby="budgetTableTitle">
+                  <h3 id="budgetTableTitle">全店单日总预算</h3>
+                  <p>在表内修改金额（整元）和分时模板，改完后统一保存。</p>
+                  <fieldset id="budgetEditorRows" disabled><p>正在读取门店预算…</p></fieldset>
+                  <div class="budget-editor-footer">
+                    <p id="longxiaSyncStatus"></p>
+                    <button class="confirm-button" id="budgetSaveButton" type="submit" disabled>保存并同步</button>
+                    <div class="save-status" id="budgetSaveStatus" role="status"></div>
                   </div>
-                  <div class="save-status" id="budgetSaveStatus"></div>
-                  <div class="budget-editor-grid" id="budgetEditorRows"></div>
-                </div>
+                </form>
                 <details><summary>预算执行配置明细</summary><div class="budget-current-list" id="budgetRows"></div></details>
                 <div class="mini-table" id="budgetRetryRows"></div>
               </div>
@@ -418,7 +417,7 @@
     </main>
     <script src="./account-session.js?v=20261120"></script>
     <script src="./workbench-data.js?v=20260615-fresh-alerts"></script>
-    <script src="./workbench.js?v=20261119-promo-roi"></script>
+    <script src="./workbench.js?v=20261211-budget-table"></script>
     <script src="./eleme-bidding.js?v=20261126-1"></script>
     <script src="./order-margin.js?v=20261211"></script>
   </body>

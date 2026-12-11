@@ -1473,27 +1473,41 @@ h2 {
   gap: 12px;
 }
 
-.budget-editor-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-}
-
-.budget-editor-head div {
-  display: grid;
-  gap: 4px;
-}
-
-.budget-editor-head span {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 900;
-}
-
-.budget-editor-head strong {
+.budget-editor-panel h3 {
+  margin: 0;
   font-size: 16px;
-  font-weight: 950;
+}
+
+.budget-editor-panel p {
+  margin: 0;
+}
+
+#budgetEditorRows {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.budget-editor-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 0;
+  background: #fbfcfe;
+}
+
+#longxiaSyncStatus {
+  flex: 1 1 240px;
+  font-size: 13px;
+}
+
+#budgetSaveStatus {
+  flex: 1 0 100%;
 }
 
 .save-status {
@@ -1523,11 +1537,6 @@ h2 {
   border-color: #fecaca;
   color: var(--red);
   background: #fef2f2;
-}
-
-.budget-editor-grid {
-  display: grid;
-  gap: 12px;
 }
 
 .budget-platform-section {
@@ -2084,7 +2093,92 @@ h2 {
 .remote-fleet-module,#biddingRows,.remote-fleet-table-wrap{min-width:0;max-width:100%}.remote-fleet-module .module-body{grid-template-columns:minmax(0,1fr)}
 @media(max-width:640px){.remote-fleet-table,.remote-fleet-table tbody{display:block;width:100%}.remote-fleet-table td{overflow-wrap:anywhere}.remote-fleet-stats small{overflow-wrap:anywhere}}
 
-.budget-selection{display:flex;gap:20px;flex-wrap:wrap;margin:20px 0}.budget-selection label,.budget-day-card label{display:grid;gap:8px}.budget-selection select,.budget-day-card select{padding:11px;border:1px solid #cddcd0;border-radius:8px;background:#fff;color:#1b4535}.budget-day-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.budget-day-card{border:1px solid #d7e3d8;border-radius:14px;padding:22px;background:#f8fbf7;min-width:0}.budget-day-card h4{margin:0 0 18px;font-size:19px;color:#07513b}.budget-day-card>span,.budget-day-card>small{color:#718074;font-size:12px}.budget-fixed-total{display:block;font-size:34px;color:#064b38;margin:10px 0 22px}.budget-day-card .longxia-periods{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.budget-day-card .longxia-periods article{padding:10px;min-width:0}.budget-day-card .longxia-periods strong{font-size:11px}.budget-day-card .longxia-periods p{font-size:13px}.budget-totals-overview{overflow:auto;border:1px solid #dce7dc;border-radius:12px}.budget-totals-overview table{width:100%;border-collapse:collapse;min-width:1080px}.budget-totals-overview caption{padding:10px 12px;text-align:left;color:#486253;font-size:13px}.budget-totals-overview th,.budget-totals-overview td{padding:12px;text-align:left;border-bottom:1px solid #e4ece4;white-space:nowrap}.budget-totals-overview th{background:#edf4ed}.unified-budget-editor{min-width:0}@media(max-width:900px){.budget-day-cards{grid-template-columns:1fr}}
+.budget-totals-overview {
+  overflow: auto;
+  border: 1px solid #dce7dc;
+  border-radius: 10px;
+}
+
+.budget-totals-overview table {
+  width: 100%;
+  min-width: 870px;
+  border-spacing: 0;
+  text-align: left;
+}
+
+.budget-totals-overview th,
+.budget-totals-overview td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #e4ece4;
+  vertical-align: top;
+}
+
+.budget-totals-overview thead th {
+  background: #edf4ed;
+}
+
+.budget-totals-overview th[scope="row"],
+.budget-totals-overview th[rowspan] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-right: 1px solid #e4ece4;
+  white-space: nowrap;
+}
+
+.budget-totals-overview th[scope="row"] {
+  background: #fbfcfe;
+}
+
+.budget-cell-fields {
+  display: grid;
+  grid-template-columns: minmax(65px, 0.75fr) minmax(100px, 1.25fr);
+  gap: 5px;
+}
+
+.budget-cell-fields input,
+.budget-cell-fields select {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid #cddcd0;
+  border-radius: 6px;
+  background: #fff;
+  color: #1b4535;
+  font: inherit;
+  font-size: 13px;
+}
+
+.budget-cell-fields input:invalid {
+  border-color: var(--red);
+}
+
+.budget-cell-dirty {
+  background: #fff7df;
+}
+
+.budget-cell-preview {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.budget-cell-preview summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.budget-cell-preview dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  margin: 6px 0 0;
+}
+
+.budget-cell-preview dd {
+  margin: 0;
+  text-align: right;
+}
 
 /* Daily promotion review */
 .roi-controls { display:flex; flex-wrap:wrap; align-items:center; gap:16px; margin-bottom:16px; }

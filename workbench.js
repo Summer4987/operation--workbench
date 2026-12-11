@@ -1341,7 +1341,7 @@ async function hydrateBudgetOverrides() {
     const response = await fetch(PROMO_BUDGET_OVERRIDES_URL, { cache: "no-store" });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.detail || "预算配置读取失败");
-    if (applyBudgetOverrides(payload, new Date().toLocaleString("zh-CN", { hour12: false }))) {
+    if (applyBudgetOverrides(payload, new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }))) {
       renderBudget();
     }
   } catch (error) {
@@ -1376,65 +1376,159 @@ function bindLongxiaEditor(){
  store.onchange=show;select.onchange=()=>{row().templateId=select.value;showTemplate();};daily.onchange=()=>{row().dailyBudget=Math.round(Number(daily.value)*100);showTemplate();};show();
 }
 
-let budgetEditorStore='',budgetEditorPlatform='美团';
-function budgetDayAmounts(value,templates){
- const t=templates.find(t=>t.id===value.templateId);
- if(!t)return {amounts:null,lunch:value.lunchBudget,dinner:value.dailyBudget-value.lunchBudget};
- const total=value.dailyBudget/100,a=t.shares.map(s=>Math.floor(total*s/10000)),order=t.shares.map((s,i)=>({i,r:total*s%10000})).sort((x,y)=>y.r-x.r||x.i-y.i);
- for(let i=0,left=total-a.reduce((x,y)=>x+y,0);i<left;i++)a[order[i].i]++;
- const amounts=a.map(v=>v*100),lunch=amounts.slice(0,3).reduce((x,y)=>x+y,0);return {amounts,lunch,dinner:value.dailyBudget-lunch};
-}
-function renderBudgetEditor(budget,saved){
- const container=document.querySelector('#budgetEditorRows');if(!container)return;
- if(!saved.budgetSettings){container.innerHTML='<p>正在读取完整门店与原有预算…</p>';return;}
- window.budgetSettingsDraft=JSON.parse(JSON.stringify(saved.budgetSettings));
- const draft=window.budgetSettingsDraft,templates=saved.longxia.templates;
- if(!draft.entries.some(r=>r.sourceStore===budgetEditorStore))budgetEditorStore=draft.entries[0].sourceStore;
- container.innerHTML=`<section class="budget-platform-section unified-budget-editor"><h3>全部门店 · 总预算与分时模板</h3><p>在这里设置单日总预算及分时模板。美团保存后同步到美团与龙虾店长；饿了么保存后同步到饿了么。模板自动计算午餐上限和晚餐累计额度。</p><div class="budget-selection"><label>选择门店<select id="budgetStoreSelect">${draft.entries.map(r=>`<option value="${escapeHtml(r.sourceStore)}" ${r.sourceStore===budgetEditorStore?'selected':''}>${escapeHtml(r.name)}</option>`).join('')}</select></label><label>选择平台<select id="budgetPlatformSelect"><option ${budgetEditorPlatform==='美团'?'selected':''}>美团</option><option ${budgetEditorPlatform==='饿了么'?'selected':''}>饿了么</option></select></label></div><p id="budgetTodayContext"></p><div id="budgetDayCards" class="budget-day-cards"></div><p id="longxiaSyncStatus">${escapeHtml(longxiaSyncText(saved.longxia,saved.longxiaSync))}</p><h3>全店单日总预算</h3><div id="budgetTotalsOverview" class="budget-totals-overview"></div></section>`;
- const render=()=>{
-  const row=draft.entries.find(r=>r.sourceStore===budgetEditorStore),days=row.platforms[budgetEditorPlatform],managed=budgetEditorPlatform==='美团'&&saved.longxia.stores.some(r=>r.sourceStore===row.sourceStore);
-  const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),week=new Date(date+'T00:00:00Z').getUTCDay(),calendar=saved.longxia.calendar||{},holiday=!calendar.chinaAdjustedWorkdays?.[date]&&(!!calendar.chinaHolidays?.[date]||week===0||week===6);
-  document.querySelector('#budgetTodayContext').textContent=`今日 ${date}：${holiday?'周末及节假日':'工作日'} · ${managed?'本店已接入龙虾自动调价':'本店使用预算执行任务'}。调休上班日按工作日执行。`;
-  document.querySelector('#budgetDayCards').innerHTML=['weekday','weekend'].map(day=>{
-   const v=days[day],requiresTemplate=managed||Boolean(row.platforms['美团'][day].templateId),calc=budgetDayAmounts(v,templates),labels=['10:30–11:00','11:00–12:00','12:00–12:30','17:00–18:00','18:00–19:00','19:00–20:00'];
-   return `<article class="budget-day-card"><h4>${day==='weekday'?'工作日':'周末及节假日'}</h4><label>单日总预算（元）<input class="budget-daily-input" data-budget-total="${day}" type="number" min="1" max="9999" step="1" value="${v.dailyBudget/100}"></label><label>分时模板<select data-budget-day="${day}">${requiresTemplate?'':'<option value="">沿用原午晚比例 · 可选择模板</option>'}${templates.map(t=>`<option value="${escapeHtml(t.id)}" ${v.templateId===t.id?'selected':''}>${escapeHtml(t.name)}</option>`).join('')}</select></label><p><b>午餐上限 ${biddingMoney(calc.lunch)}</b> · 晚餐新增 ${biddingMoney(calc.dinner)}</p><p>下午平台累计上限 ${biddingMoney(v.dailyBudget)}</p><div class="longxia-periods">${labels.map((label,i)=>`<article><strong>${label}</strong><p>${calc.amounts?biddingMoney(calc.amounts[i]):'沿用午晚比例'}</p></article>`).join('')}</div><small>总预算按整元保存；模板会自动按整元分配，全天合计与输入值一致。</small></article>`;
-  }).join('');
-  document.querySelectorAll('[data-budget-day]').forEach(select=>select.onchange=()=>{days[select.dataset.budgetDay].templateId=select.value||null;render();});
-  document.querySelectorAll('[data-budget-total]').forEach(input=>input.onchange=()=>{const value=Math.round(Number(input.value)*100),v=days[input.dataset.budgetTotal];if(Number.isSafeInteger(value)&&value>=100&&value<=999900){v.lunchBudget=Math.max(100,Math.min(value-100,Math.round(v.lunchBudget*value/v.dailyBudget/100)*100));v.dailyBudget=value;render();}});
-  document.querySelector('#budgetTotalsOverview').innerHTML=`<table><caption>美团与饿了么单日总预算及模板总览</caption><thead><tr><th>门店</th><th>美团 · 工作日</th><th>美团 · 周末/节假日</th><th>美团模板</th><th>饿了么 · 工作日</th><th>饿了么 · 周末/节假日</th><th>饿了么模板</th></tr></thead><tbody>${draft.entries.map(r=>{const meituan=r.platforms['美团'],eleme=r.platforms['饿了么'],templateName=v=>escapeHtml(templates.find(t=>t.id===v.templateId)?.name||'沿用比例');return `<tr><td>${escapeHtml(r.name)}</td><td>${biddingMoney(meituan.weekday.dailyBudget)}</td><td>${biddingMoney(meituan.weekend.dailyBudget)}</td><td>${templateName(meituan.weekday)} / ${templateName(meituan.weekend)}</td><td>${biddingMoney(eleme.weekday.dailyBudget)}</td><td>${biddingMoney(eleme.weekend.dailyBudget)}</td><td>${templateName(eleme.weekday)} / ${templateName(eleme.weekend)}</td></tr>`}).join('')}</tbody></table>`;
- };
- document.querySelector('#budgetStoreSelect').onchange=e=>{budgetEditorStore=e.target.value;render();};document.querySelector('#budgetPlatformSelect').onchange=e=>{budgetEditorPlatform=e.target.value;render();};render();
+const budgetDays = { weekday: "工作日", weekend: "周末/节假日" };
+const budgetPlatforms = ["美团", "饿了么"];
+const budgetPeriods = ["10:30–11:00", "11:00–12:00", "12:00–12:30", "17:00–18:00", "18:00–19:00", "19:00–20:00"];
+
+function budgetDayAmounts(value, template) {
+  if (!template) return { amounts: [], lunch: value.lunchBudget, dinner: value.dailyBudget - value.lunchBudget };
+  const total = value.dailyBudget / 100;
+  const amounts = template.shares.map(share => Math.floor(total * share / 10000));
+  const remainderOrder = template.shares.map((share, index) => ({ index, remainder: total * share % 10000 }))
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  const remaining = total - amounts.reduce((sum, amount) => sum + amount, 0);
+  for (const { index } of remainderOrder.slice(0, remaining)) amounts[index]++;
+  const cents = amounts.map(amount => amount * 100);
+  const lunch = cents.slice(0, 3).reduce((sum, amount) => sum + amount, 0);
+  return { amounts: cents, lunch, dinner: value.dailyBudget - lunch };
 }
 
-function collectBudgetEditorPayload(){return {...data.budget.overrides,budgetSettings:window.budgetSettingsDraft};}
-
-async function saveBudgetEditor() {
+function renderBudgetEditor(budget, saved) {
+  const form = document.querySelector("#budgetEditor");
+  const fields = document.querySelector("#budgetEditorRows");
   const button = document.querySelector("#budgetSaveButton");
   const status = document.querySelector("#budgetSaveStatus");
-  if (!button || !status) return;
+  if (!form || !fields || !button || !status) return;
+
   button.disabled = true;
-  button.textContent = "保存中...";
+  fields.disabled = !budget.overrides_refreshed_at;
+  if (!saved.budgetSettings || !saved.longxia) {
+    fields.innerHTML = "<p>正在读取门店预算…</p>";
+    return;
+  }
+  const draft = JSON.parse(JSON.stringify(saved.budgetSettings));
+  const templateChoices = saved.longxia.templates.map(template =>
+    `<option value="${escapeHtml(template.id)}">${escapeHtml(template.name)}</option>`).join("");
+  const managedStores = new Set(saved.longxia.stores.map(row => row.sourceStore));
+  const columns = budgetPlatforms.flatMap(platform => Object.entries(budgetDays).map(([day, label]) => ({ platform, day, label })));
+  const dirtyCells = new Set();
+
+  fields.innerHTML = `
+    <div class="budget-totals-overview" tabindex="0" role="region" aria-label="全店单日总预算">
+      <table>
+        <colgroup><col></colgroup><colgroup span="2"></colgroup><colgroup span="2"></colgroup>
+        <thead>
+          <tr><th scope="col" rowspan="2">门店</th>${budgetPlatforms.map(platform => `<th scope="colgroup" colspan="2">${platform}</th>`).join("")}</tr>
+          <tr>${columns.map(({ label }) => `<th scope="col">${label}</th>`).join("")}</tr>
+        </thead>
+        <tbody>${draft.entries.map(row => `
+          <tr><th scope="row">${escapeHtml(row.name)}</th>${columns.map(({ platform, label }) => {
+            const context = escapeHtml(`${row.name} · ${platform} · ${label}`);
+            const fallback = platform === "美团" && managedStores.has(row.sourceStore) ? "" : '<option value="">沿用原午晚比例</option>';
+            return `<td>
+              <div class="budget-cell-fields">
+                <input type="number" required min="2" max="9999" step="1" inputmode="numeric" aria-label="${context}预算（元）">
+                <select aria-label="${context}分时模板">${fallback}${templateChoices}</select>
+              </div>
+              <details class="budget-cell-preview"><summary>分时预览</summary><div></div></details>
+            </td>`;
+          }).join("")}</tr>`).join("")}</tbody>
+      </table>
+    </div>`;
+
+  const syncStatus = document.querySelector("#longxiaSyncStatus");
+  if (syncStatus) syncStatus.textContent = longxiaSyncText(saved.longxia, saved.longxiaSync);
+
+  [...fields.querySelectorAll("tbody tr")].forEach((tableRow, rowIndex) => {
+    const row = draft.entries[rowIndex];
+    const cells = columns.map(({ platform, day }, columnIndex) => {
+      const value = row.platforms[platform][day];
+      const original = saved.budgetSettings.entries[rowIndex].platforms[platform][day];
+      const cell = tableRow.cells[columnIndex + 1];
+      const input = cell.querySelector("input");
+      const select = cell.querySelector("select");
+      const preview = cell.querySelector(".budget-cell-preview div");
+      input.value = value.dailyBudget / 100;
+      select.value = value.templateId || "";
+
+      const update = () => {
+        const inheritedTemplate = platform === "饿了么" ? row.platforms["美团"][day].templateId : null;
+        if (select.options[0].value === "") {
+          select.options[0].textContent = inheritedTemplate ? "沿用美团模板" : "沿用原午晚比例";
+        }
+        input.setCustomValidity("");
+        value.templateId = select.value || null;
+        value.dailyBudget = input.valueAsNumber * 100;
+
+        if (!input.validity.valid) {
+          preview.textContent = "请输入 2–9999 元的整数。";
+        } else {
+          const template = saved.longxia.templates.find(item => item.id === (value.templateId || inheritedTemplate));
+          value.lunchBudget = Math.max(100, Math.min(value.dailyBudget - 100,
+            Math.round(original.lunchBudget * value.dailyBudget / original.dailyBudget / 100) * 100));
+          const { amounts, lunch, dinner } = budgetDayAmounts(value, template);
+          if (lunch < 100 || dinner < 100) {
+            input.setCustomValidity("该模板的午餐和晚餐预算都须至少为 1 元，请调整总预算或更换模板。");
+            preview.textContent = input.validationMessage;
+          } else {
+            value.lunchBudget = lunch;
+            preview.innerHTML = `<p>午餐上限 ${biddingMoney(lunch)}<br>晚餐新增 ${biddingMoney(dinner)}<br>下午累计 ${biddingMoney(value.dailyBudget)}</p>${
+              amounts.length ? `<dl>${budgetPeriods.map((period, index) => `<dt>${period}</dt><dd>${biddingMoney(amounts[index])}</dd>`).join("")}</dl>` : ""
+            }`;
+          }
+        }
+
+        const changed = value.dailyBudget !== original.dailyBudget || value.templateId !== original.templateId;
+        cell.classList.toggle("budget-cell-dirty", changed);
+        if (changed) dirtyCells.add(cell);
+        else dirtyCells.delete(cell);
+      };
+      return { cell, day, update };
+    });
+
+    for (const { cell, day, update } of cells) {
+      update();
+      cell.addEventListener("input", () => {
+        for (const matching of cells.filter(item => item.day === day)) matching.update();
+        button.disabled = fields.disabled || !dirtyCells.size;
+        status.className = "save-status";
+        status.textContent = "";
+      });
+    }
+  });
+
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (fields.disabled || !dirtyCells.size || !form.reportValidity()) return;
+    saveBudgetEditor({ ...saved, budgetSettings: draft }, fields, button, status);
+  };
+}
+
+async function saveBudgetEditor(config, fields, button, status) {
+  fields.disabled = true;
+  button.disabled = true;
+  button.textContent = "保存中…";
   status.className = "save-status pending";
   status.textContent = "正在同步云端预算配置。";
   try {
     const response = await fetch(PROMO_BUDGET_OVERRIDES_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(collectBudgetEditorPayload()),
+      body: JSON.stringify(config),
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.detail || "保存失败");
-    applyBudgetOverrides(payload, new Date().toLocaleString("zh-CN", { hour12: false }));
+    applyBudgetOverrides(payload, new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }));
     renderBudget();
     status.className = "save-status success";
-    status.textContent = "已保存云端，等待 Mac mini 接收；此提示不代表平台预算已修改。";
-    button.textContent = "已保存";
+    status.textContent = "已保存到云端。平台预算按午晚餐任务执行结果更新。";
   } catch (error) {
     status.className = "save-status error";
     status.textContent = `保存失败：${error.message || "请稍后重试"}`;
-    button.textContent = "重新保存";
-  } finally {
+    fields.disabled = false;
     button.disabled = false;
+  } finally {
+    button.textContent = "保存并同步";
   }
 }
 
@@ -1455,10 +1549,8 @@ function renderBudget() {
   const retryText = retry.status === "ready" ? `门店级重试：${retrySummary.safe_retry_count || 0} 项可重试，${retrySummary.manual_count || 0} 项需人工${affectedByLatestRun ? `，最近执行影响 ${affectedByLatestRun} 项` : ""}${retryGuide.title ? `，修复向导 ${retrySummary.repair_guide_count || (retry.repair_guides || []).length} 个` : ""}。` : "门店级重试策略待生成。";
   const configReadAt = budget.overrides_refreshed_at || budget.generated_at || "-";
   const loadErrorText = budget.overrides_load_error ? `云端预算实时读取失败：${budget.overrides_load_error}。` : "";
-  text("budgetSummary", `云端预算配置读取时间：${configReadAt}。${loadErrorText}只展示已保存的预算配置；如果执行失败，不显示为已设置成功。${retryText}`);
+  text("budgetSummary", `云端预算配置读取时间：${configReadAt}。${loadErrorText}${retryText}`);
   renderBudgetEditor(budget, saved);
-  const budgetSaveButton = document.querySelector("#budgetSaveButton");
-  if (budgetSaveButton) budgetSaveButton.onclick = saveBudgetEditor;
   hydrateBudgetOverrides();
   rows(
     "budgetRows",
