@@ -4,88 +4,269 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>熊小小AI管理系统</title>
-    <link rel="stylesheet" href="./workbench.css?v=20261211-budget-table" />
+    <link rel="stylesheet" href="./workbench.css?v=20261211-ui-redesign" />
   </head>
   <body>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
     <main class="app">
-      <aside class="side">
+      <aside class="side" id="appSidebar" aria-label="主导航侧边栏">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true"><span class="brand-emoji">🐻</span></span>
-          <div>
-            <strong>熊小小AI管理系统</strong>
+          <div class="brand-text">
+            <strong>熊小小 AI 管理</strong>
             <span>运营 · 推广 · 货流 · 工具</span>
           </div>
+          <button class="side-close" id="sideCloseBtn" type="button" aria-label="收起导航">✕</button>
         </div>
+
         <nav class="nav" aria-label="业务中心导航">
-          <section class="nav-section" aria-labelledby="nav-direct-ops">
-            <h2 id="nav-direct-ops">直营店运营数据中心</h2>
+          <div class="nav-primary-wrap">
+            <a class="nav-home active" href="#home" data-center="总览">
+              <span class="nav-icon" aria-hidden="true">◉</span>
+              <span class="nav-label">经营总览</span>
+              <span class="nav-badge" data-nav-badge="home" hidden></span>
+            </a>
+          </div>
+
+          <section class="nav-section" data-nav-group="direct-ops" aria-labelledby="nav-direct-ops">
+            <h2 id="nav-direct-ops">
+              <button class="nav-group-toggle" type="button" aria-expanded="true">
+                <span>直营店运营数据中心</span>
+                <span class="nav-group-meta">
+                  <span class="nav-badge" data-nav-group-badge="direct-ops" hidden></span>
+                  <span class="nav-chevron" aria-hidden="true">▾</span>
+                </span>
+              </button>
+            </h2>
             <div class="nav-subgroup">
               <a href="#direct-daily">直营店日报看板</a>
-              <a href="#direct-reviews">直营店评价看板</a>
+              <a href="#direct-reviews">直营店评价看板<span class="nav-badge" data-nav-badge="direct-reviews" hidden></span></a>
               <a href="#direct-messages">直营门店消息复盘</a>
               <a href="#direct-order-margin">直营店当日毛利率分析</a>
               <a href="#direct-dish-sales">直营店菜品销售分析</a>
             </div>
           </section>
 
-          <section class="nav-section" aria-labelledby="nav-ops">
-            <h2 id="nav-ops">门店运营数据中心</h2>
+          <section class="nav-section" data-nav-group="store-ops" aria-labelledby="nav-ops">
+            <h2 id="nav-ops">
+              <button class="nav-group-toggle" type="button" aria-expanded="true">
+                <span>门店运营数据中心</span>
+                <span class="nav-group-meta">
+                  <span class="nav-badge" data-nav-group-badge="store-ops" hidden></span>
+                  <span class="nav-chevron" aria-hidden="true">▾</span>
+                </span>
+              </button>
+            </h2>
             <div class="nav-subgroup">
-              <a class="nav-home active" href="#overview">门店实时数据看板</a>
+              <a href="#overview">门店实时数据看板<span class="nav-badge" data-nav-badge="overview" hidden></span></a>
               <a href="#daily">门店日报看板</a>
-              <a href="#reviews">门店评价看板</a>
+              <a href="#reviews">门店评价看板<span class="nav-badge" data-nav-badge="reviews" hidden></span></a>
               <a href="#store-order-margin">门店毛利率分析</a>
               <a href="#store-dish-sales">门店菜品销售分析</a>
             </div>
           </section>
 
-          <section class="nav-section" aria-labelledby="nav-growth">
-            <h2 id="nav-growth">全品牌推广中心</h2>
+          <section class="nav-section" data-nav-group="growth" aria-labelledby="nav-growth">
+            <h2 id="nav-growth">
+              <button class="nav-group-toggle" type="button" aria-expanded="true">
+                <span>全品牌推广中心</span>
+                <span class="nav-group-meta">
+                  <span class="nav-badge" data-nav-group-badge="growth" hidden></span>
+                  <span class="nav-chevron" aria-hidden="true">▾</span>
+                </span>
+              </button>
+            </h2>
             <div class="nav-subgroup">
-              <a href="#bidding">美团龙虾调价预览</a>
-              <a href="#eleme-bidding">淘宝闪购调价预览</a>
+              <a href="#bidding">美团龙虾调价预览<span class="nav-badge" data-nav-badge="bidding" hidden></span></a>
+              <a href="#eleme-bidding">淘宝闪购调价预览<span class="nav-badge" data-nav-badge="eleme-bidding" hidden></span></a>
               <a href="#budget">推广预算设置</a>
-              <a href="#balances">推广余额预警</a>
+              <a href="#balances">推广余额预警<span class="nav-badge" data-nav-badge="balances" hidden></span></a>
               <a href="#promo-roi">推广 ROI 复盘</a>
             </div>
           </section>
 
-          <section class="nav-section" aria-labelledby="nav-flow">
-            <h2 id="nav-flow">直营店货流中心</h2>
+          <section class="nav-section" data-nav-group="flow" aria-labelledby="nav-flow">
+            <h2 id="nav-flow">
+              <button class="nav-group-toggle" type="button" aria-expanded="true">
+                <span>直营店货流中心</span>
+                <span class="nav-group-meta">
+                  <span class="nav-badge" data-nav-group-badge="flow" hidden></span>
+                  <span class="nav-chevron" aria-hidden="true">▾</span>
+                </span>
+              </button>
+            </h2>
             <div class="nav-subgroup">
-              <a href="#ordering">直营店订货管理</a>
-              <a href="#inventory">成都仓库存管理</a>
+              <a href="#ordering">直营店订货管理<span class="nav-badge" data-nav-badge="ordering" hidden></span></a>
+              <a href="#inventory">成都仓库存管理<span class="nav-badge" data-nav-badge="inventory" hidden></span></a>
             </div>
           </section>
 
-          <section class="nav-section" aria-labelledby="nav-tools">
-            <h2 id="nav-tools">小工具仓库</h2>
+          <section class="nav-section" data-nav-group="tools" aria-labelledby="nav-tools">
+            <h2 id="nav-tools">
+              <button class="nav-group-toggle" type="button" aria-expanded="false">
+                <span>小工具仓库</span>
+                <span class="nav-group-meta">
+                  <span class="nav-chevron" aria-hidden="true">▾</span>
+                </span>
+              </button>
+            </h2>
             <div class="nav-subgroup">
               <a href="#floor-plan">门店平面图设计</a>
               <a href="#sales-receipts">销售单生成器</a>
             </div>
           </section>
 
-          <section class="nav-section" aria-labelledby="nav-access">
-            <h2 id="nav-access">系统管理</h2>
+          <section class="nav-section" data-nav-group="access" aria-labelledby="nav-access">
+            <h2 id="nav-access">
+              <button class="nav-group-toggle" type="button" aria-expanded="false">
+                <span>系统管理</span>
+                <span class="nav-group-meta">
+                  <span class="nav-chevron" aria-hidden="true">▾</span>
+                </span>
+              </button>
+            </h2>
             <div class="nav-subgroup">
               <a href="./account-permissions/">账号与权限</a>
             </div>
           </section>
         </nav>
-        <button id="accountLogout" type="button" style="margin:16px;padding:10px 18px;cursor:pointer">退出账号</button>
-        <p id="logoutError" role="alert" hidden></p>
+
+        <div class="side-footer">
+          <button id="accountLogout" class="logout-btn" type="button">退出账号</button>
+          <p id="logoutError" class="logout-error" role="alert" hidden></p>
+        </div>
       </aside>
 
       <section class="main">
-        <header class="topbar" id="overview">
-          <div>
-            <p class="kicker" id="generatedAt">等待数据</p>
-            <h1>熊小小AI管理系统</h1>
+        <header class="topbar" id="topbar">
+          <div class="topbar-main">
+            <button class="menu-toggle" id="menuToggleBtn" type="button" aria-label="打开导航菜单">☰</button>
+            <div class="topbar-title-wrap">
+              <div class="topbar-breadcrumb" id="topbarBreadcrumb">熊小小 AI 管理系统</div>
+              <h1 id="topbarTitle">经营总览</h1>
+            </div>
+          </div>
+          <div class="topbar-meta">
+            <span class="sync-pill" id="generatedAt">等待数据</span>
+            <a class="topbar-home-btn" id="backToHomeBtn" href="#home" hidden>← 返回总览</a>
           </div>
         </header>
 
-        <section class="command-board" aria-label="门店实时数据看板">
+        <nav class="subnav-bar" id="subNavBar" aria-label="当前业务中心分页" hidden></nav>
+
+        <!-- 全新经营总览首页 -->
+        <section class="home-dashboard" id="home" aria-label="经营总览">
+          <section class="home-action-strip" id="homeActionStrip" aria-label="今日优先待办与预警">
+            <div class="home-strip-head">
+              <div>
+                <span class="eyebrow">今日优先关注</span>
+                <h2>需要先处理的异常与待办</h2>
+              </div>
+              <span class="tag testing" id="homeAlertSummaryTag">检测中</span>
+            </div>
+            <div class="home-alert-grid" id="homeAlertCards"></div>
+          </section>
+
+          <section class="home-kpi-grid" id="homeKpiGrid" aria-label="核心经营指标">
+            <a class="kpi-card kpi-primary" href="#overview">
+              <div class="kpi-top">
+                <span>今日实时营业额</span>
+                <span class="kpi-link-hint">查看实时明细 →</span>
+              </div>
+              <strong class="kpi-value" id="homeRealtimeIncome">-</strong>
+              <div class="kpi-sub">
+                <span id="homeRealtimeOrders">- 单</span>
+                <em class="delta-pill" id="homeRealtimeCompare">较昨 -</em>
+              </div>
+              <p class="kpi-foot" id="homeRealtimeFoot">等待实时快照</p>
+            </a>
+
+            <a class="kpi-card" href="#daily">
+              <div class="kpi-top">
+                <span>昨日全店营业额</span>
+                <span class="kpi-link-hint">查看门店日报 →</span>
+              </div>
+              <strong class="kpi-value" id="homeDailyIncome">-</strong>
+              <div class="kpi-sub">
+                <span id="homeDailyOrders">- 单</span>
+                <em class="delta-pill" id="homeDailyCompare">较前日 -</em>
+              </div>
+              <p class="kpi-foot" id="homeDailyFoot">等待日报数据</p>
+            </a>
+
+            <a class="kpi-card" href="#bidding">
+              <div class="kpi-top">
+                <span>推广调价与消耗</span>
+                <span class="kpi-link-hint">进入推广中心 →</span>
+              </div>
+              <strong class="kpi-value" id="homePromoSpend">-</strong>
+              <div class="kpi-sub">
+                <span id="homePromoStatusText">等待回传</span>
+                <em class="delta-pill neutral" id="homePromoIssues">-</em>
+              </div>
+              <p class="kpi-foot" id="homePromoFoot">美团龙虾店长 + 淘宝闪购</p>
+            </a>
+
+            <a class="kpi-card" href="#balances">
+              <div class="kpi-top">
+                <span>风控与异常巡检</span>
+                <span class="kpi-link-hint">查看预警详情 →</span>
+              </div>
+              <strong class="kpi-value" id="homeRiskCount">-</strong>
+              <div class="kpi-sub">
+                <span id="homeRiskBreakdown">余额 / 库存 / 订货</span>
+                <em class="delta-pill" id="homeReviewSummaryTag">评价待同步</em>
+              </div>
+              <p class="kpi-foot" id="homeRiskFoot">自动汇总余额、库存、订货、差评</p>
+            </a>
+          </section>
+
+          <div class="home-main-grid">
+            <article class="surface-card home-focus-panel">
+              <div class="card-head">
+                <div>
+                  <span class="eyebrow">异常与波动聚焦</span>
+                  <h2>重点关注门店</h2>
+                </div>
+                <div class="card-head-actions">
+                  <div class="seg-tabs" id="homeFocusTabs" role="tablist" aria-label="总览门店筛选">
+                    <button type="button" class="seg-tab active" data-home-focus="attention">优先关注</button>
+                    <button type="button" class="seg-tab" data-home-focus="top">营收排行</button>
+                    <button type="button" class="seg-tab" data-home-focus="yesterday">昨日双平台</button>
+                  </div>
+                  <a class="text-link" href="#overview">全部实时门店 →</a>
+                </div>
+              </div>
+              <div class="home-focus-body" id="homeFocusBody"></div>
+            </article>
+
+            <aside class="home-side-col">
+              <article class="surface-card">
+                <div class="card-head">
+                  <div>
+                    <span class="eyebrow">一键直达</span>
+                    <h2>业务中心入口</h2>
+                  </div>
+                </div>
+                <div class="quick-centers" id="homeQuickCenters"></div>
+              </article>
+
+              <article class="surface-card">
+                <div class="card-head">
+                  <div>
+                    <span class="eyebrow">近 7 天趋势</span>
+                    <h2>AI 周波动摘要</h2>
+                  </div>
+                  <a class="text-link" href="#daily">完整日报 →</a>
+                </div>
+                <div class="home-week-brief" id="homeWeekBrief"></div>
+              </article>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 门店实时数据看板 (#overview，保持全部原有 DOM ID 与测试契约) -->
+        <section class="command-board" id="overview" aria-label="门店实时数据看板" hidden>
           <article class="hero-card hero-realtime" id="realtime">
             <div class="module-head">
               <div>
@@ -102,6 +283,26 @@
             </div>
             <div class="realtime-snapshot-comparison" id="realtimeSnapshotComparison" hidden></div>
             <p class="realtime-meta" id="realtimeMeta">等待实时数据。</p>
+            <div class="realtime-toolbar" id="realtimeToolbar">
+              <div class="seg-tabs" role="tablist" aria-label="实时门店筛选">
+                <button type="button" class="seg-tab active" data-rt-filter="all">全部门店</button>
+                <button type="button" class="seg-tab" data-rt-filter="alert">下滑 / 异常</button>
+                <button type="button" class="seg-tab" data-rt-filter="up">较昨上涨</button>
+              </div>
+              <div class="toolbar-right">
+                <input type="search" id="realtimeSearch" class="search-input" placeholder="搜索门店名…" aria-label="搜索门店" />
+                <select id="realtimeSort" class="select-input" aria-label="实时门店排序">
+                  <option value="income">按营业额降序</option>
+                  <option value="orders">按单量降序</option>
+                  <option value="drop">按较昨跌幅优先</option>
+                  <option value="gain">按较昨涨幅优先</option>
+                </select>
+                <div class="seg-tabs" role="tablist" aria-label="视图切换">
+                  <button type="button" class="seg-tab active" data-rt-view="cards">卡片</button>
+                  <button type="button" class="seg-tab" data-rt-view="compact">紧凑表</button>
+                </div>
+              </div>
+            </div>
             <div class="realtime-store-grid" id="realtimeStoreRows"></div>
           </article>
 
@@ -112,7 +313,7 @@
                   <p>昨日日报简报</p>
                   <h2>只看关键数字</h2>
                 </div>
-                <span class="tag ready">日报</span>
+                <a class="tag ready" href="#daily">看完整日报 →</a>
               </div>
               <div class="brief-strip">
                 <div>
@@ -135,7 +336,7 @@
           </aside>
         </section>
 
-        <section class="summary-card alert-card overview-alert">
+        <section class="summary-card alert-card overview-alert" hidden>
           <div class="module-head">
             <div>
               <p>重点预警</p>
@@ -146,10 +347,15 @@
           <div class="priority-list" id="priorityRows"></div>
         </section>
 
-        <section class="center-section report-section" id="daily">
+        <section class="center-section report-section" id="daily" hidden>
           <div class="section-head">
             <p>门店运营数据中心</p>
             <h2>门店日报看板</h2>
+            <div class="section-head-links">
+              <a class="chip-link" href="#overview">实时数据 →</a>
+              <a class="chip-link" href="#reviews">门店评价 →</a>
+              <a class="chip-link" href="#store-order-margin">毛利率分析 →</a>
+            </div>
           </div>
           <iframe
             class="daily-report-frame"
@@ -159,11 +365,15 @@
           ></iframe>
         </section>
 
-        <section class="center-section report-section" id="direct-daily">
+        <section class="center-section report-section" id="direct-daily" hidden>
           <div class="section-head">
             <p>直营店运营数据中心</p>
             <h2>直营店日报看板</h2>
-            <a href="#direct-messages">查看直营门店消息复盘 →</a>
+            <div class="section-head-links">
+              <a class="chip-link" href="#direct-messages">查看直营门店消息复盘 →</a>
+              <a class="chip-link" href="#direct-reviews">直营评价 →</a>
+              <a class="chip-link" href="#direct-order-margin">直营毛利 →</a>
+            </div>
           </div>
           <iframe
             class="daily-report-frame"
@@ -173,7 +383,7 @@
           ></iframe>
         </section>
 
-        <section class="center-section" id="reviews">
+        <section class="center-section" id="reviews" hidden>
           <div class="section-head">
             <p>门店运营数据中心</p>
             <h2>门店评价看板</h2>
@@ -199,7 +409,7 @@
           </article>
         </section>
 
-        <section class="center-section" id="direct-reviews">
+        <section class="center-section" id="direct-reviews" hidden>
           <div class="section-head">
             <p>直营店运营数据中心</p>
             <h2>直营店评价看板</h2>
@@ -221,33 +431,48 @@
           </article>
         </section>
 
-        <section class="center-section report-section" id="direct-messages">
+        <section class="center-section report-section" id="direct-messages" hidden>
           <div class="section-head"><p>直营店运营数据中心</p><h2>直营门店消息复盘</h2></div>
           <iframe class="daily-report-frame" data-report-src="business-report-dashboard/direct-dashboard/customer-messages/" sandbox="allow-same-origin allow-scripts allow-forms allow-popups" title="直营门店消息复盘"></iframe>
         </section>
 
-
         <section class="center-section" id="direct-order-margin" hidden>
-          <div class="section-head"><p>直营店运营数据中心</p><h2>直营店当日毛利率分析</h2></div>
+          <div class="section-head">
+            <p>直营店运营数据中心</p>
+            <h2>直营店当日毛利率分析</h2>
+            <div class="section-head-links"><a class="chip-link" href="#direct-dish-sales">查看直营菜品销售分析 →</a></div>
+          </div>
           <article class="module wide-module" data-order-margin="direct"></article>
         </section>
 
         <section class="center-section" id="store-order-margin" hidden>
-          <div class="section-head"><p>门店运营数据中心</p><h2>门店毛利率分析</h2></div>
+          <div class="section-head">
+            <p>门店运营数据中心</p>
+            <h2>门店毛利率分析</h2>
+            <div class="section-head-links"><a class="chip-link" href="#store-dish-sales">查看门店菜品销售分析 →</a></div>
+          </div>
           <article class="module wide-module" data-order-margin="other"></article>
         </section>
 
         <section class="center-section" id="direct-dish-sales" hidden>
-          <div class="section-head"><p>直营店运营数据中心</p><h2>直营店菜品销售分析</h2></div>
+          <div class="section-head">
+            <p>直营店运营数据中心</p>
+            <h2>直营店菜品销售分析</h2>
+            <div class="section-head-links"><a class="chip-link" href="#direct-order-margin">返回直营毛利率 →</a></div>
+          </div>
           <article class="module wide-module" data-dish-sales="direct"></article>
         </section>
 
         <section class="center-section" id="store-dish-sales" hidden>
-          <div class="section-head"><p>门店运营数据中心</p><h2>门店菜品销售分析</h2></div>
+          <div class="section-head">
+            <p>门店运营数据中心</p>
+            <h2>门店菜品销售分析</h2>
+            <div class="section-head-links"><a class="chip-link" href="#store-order-margin">返回门店毛利率 →</a></div>
+          </div>
           <article class="module wide-module" data-dish-sales="other"></article>
         </section>
 
-        <section class="center-section" id="promo-roi">
+        <section class="center-section" id="promo-roi" hidden>
           <div class="section-head"><p>全品牌推广中心</p><h2>推广 ROI 复盘</h2></div>
           <article class="module wide-module">
             <div class="module-head"><div><p>美团 · 每日21:00开始采集</p><h2>推广花费与估算收入回报</h2></div><span class="tag testing" id="roiStatus">待采集</span></div>
@@ -262,10 +487,15 @@
           </article>
         </section>
 
-        <section class="center-section" id="budget">
+        <section class="center-section" id="budget" hidden>
           <div class="section-head">
             <p>全品牌推广中心</p>
             <h2>推广预算设置</h2>
+            <div class="section-head-links">
+              <a class="chip-link" href="#bidding">美团龙虾调价 →</a>
+              <a class="chip-link" href="#eleme-bidding">淘宝闪购调价 →</a>
+              <a class="chip-link" href="#balances">余额预警 →</a>
+            </div>
           </div>
           <div class="center-grid">
             <article class="module module-budget">
@@ -289,33 +519,48 @@
                     <div class="save-status" id="budgetSaveStatus" role="status"></div>
                   </div>
                 </form>
-                <details><summary>预算执行配置明细</summary><div class="budget-current-list" id="budgetRows"></div></details>
+                <details class="budget-details"><summary>预算执行配置明细</summary><div class="budget-current-list" id="budgetRows"></div></details>
                 <div class="mini-table" id="budgetRetryRows"></div>
               </div>
             </article>
           </div>
         </section>
 
-        <section class="center-section" id="bidding">
-          <div class="section-head"><p>全品牌推广中心</p><h2>美团龙虾调价预览</h2></div>
+        <section class="center-section" id="bidding" hidden>
+          <div class="section-head">
+            <p>全品牌推广中心</p>
+            <h2>美团龙虾调价预览</h2>
+            <div class="section-head-links">
+              <a class="chip-link" href="#eleme-bidding">切到淘宝闪购调价 →</a>
+              <a class="chip-link" href="#budget">修改预算/模板 →</a>
+            </div>
+          </div>
           <article class="module wide-module remote-fleet-module">
             <div class="module-head"><div><p>龙虾店长 · Mac mini 实时回传</p><h2>门店总览</h2></div><span class="tag planning" id="biddingStatus">等待回传</span></div>
             <div class="module-body"><div class="big-number" id="biddingCount">龙虾店长 · 门店总览</div><p id="biddingSummary">正在连接 Mac mini…</p><div id="biddingRows"></div></div>
           </article>
         </section>
 
-        <section class="center-section" id="eleme-bidding">
-          <div class="section-head"><p>全品牌推广中心</p><h2>淘宝闪购调价预览</h2></div>
+        <section class="center-section" id="eleme-bidding" hidden>
+          <div class="section-head">
+            <p>全品牌推广中心</p>
+            <h2>淘宝闪购调价预览</h2>
+            <div class="section-head-links">
+              <a class="chip-link" href="#bidding">切到美团龙虾调价 →</a>
+              <a class="chip-link" href="#budget">修改预算/模板 →</a>
+            </div>
+          </div>
           <article class="module wide-module remote-fleet-module">
             <div class="module-head"><div><p>淘宝闪购 · 只读调价记录</p><h2>门店总览</h2></div><span class="tag planning" id="elemeBiddingStatus">等待数据</span></div>
             <div class="module-body"><p id="elemeBiddingSummary" aria-live="polite">等待调价数据。</p><p id="elemeBiddingPeriod"></p><div id="elemeBiddingRows"></div></div>
           </article>
         </section>
 
-        <section class="center-section" id="balances">
+        <section class="center-section" id="balances" hidden>
           <div class="section-head">
             <p>全品牌推广中心</p>
             <h2>推广余额预警</h2>
+            <div class="section-head-links"><a class="chip-link" href="#budget">调整推广预算 →</a></div>
           </div>
           <article class="module module-balance wide-module">
             <div class="module-head">
@@ -336,10 +581,11 @@
           </article>
         </section>
 
-        <section class="center-section" id="ordering">
+        <section class="center-section" id="ordering" hidden>
           <div class="section-head">
             <p>直营店货流中心</p>
             <h2>直营店订货管理</h2>
+            <div class="section-head-links"><a class="chip-link" href="#inventory">查看成都仓库存 →</a></div>
           </div>
           <div class="embedded-board-shell ordering-admin-shell">
             <div class="embedded-board-bar">
@@ -347,7 +593,7 @@
                 <span>日常订货处理看板</span>
                 <strong>门店订单 · 渠道处理 · 已处理/未处理</strong>
               </div>
-              <a href="/daily-order/admin?token=daily-order-admin" target="_blank" rel="noreferrer">独立打开</a>
+              <a href="/daily-order/admin?token=daily-order-admin" target="_blank" rel="noreferrer">独立打开 ↗</a>
             </div>
             <iframe
               class="ordering-admin-frame"
@@ -357,10 +603,11 @@
           </div>
         </section>
 
-        <section class="center-section inventory-section" id="inventory">
+        <section class="center-section inventory-section" id="inventory" hidden>
           <div class="section-head">
             <p>直营店货流中心</p>
             <h2>成都仓库存管理</h2>
+            <div class="section-head-links"><a class="chip-link" href="#ordering">返回订货管理 →</a></div>
           </div>
           <iframe
             class="inventory-board-frame"
@@ -370,26 +617,26 @@
           ></iframe>
         </section>
 
-        <section class="center-section" id="floor-plan">
+        <section class="center-section" id="floor-plan" hidden>
           <div class="section-head">
             <p>小工具仓库</p>
             <h2>门店平面图设计</h2>
           </div>
           <iframe
             class="tool-page-frame floor-plan-tool-frame"
-            src="./floor-plan-designer/index.html"
+            data-tool-src="./floor-plan-designer/index.html"
             title="门店平面图设计工具"
           ></iframe>
         </section>
 
-        <section class="center-section" id="sales-receipts">
+        <section class="center-section" id="sales-receipts" hidden>
           <div class="section-head">
             <p>小工具仓库</p>
             <h2>销售单生成器</h2>
           </div>
           <iframe
             class="tool-page-frame"
-            src="./sales-receipt-generator/index.html"
+            data-tool-src="./sales-receipt-generator/index.html"
             title="销售单生成器"
           ></iframe>
           <div class="center-grid tool-status-grid">
@@ -417,8 +664,8 @@
     </main>
     <script src="./account-session.js?v=20261120"></script>
     <script src="./workbench-data.js?v=20260615-fresh-alerts"></script>
-    <script src="./workbench.js?v=20261211-budget-table"></script>
-    <script src="./eleme-bidding.js?v=20261126-1"></script>
-    <script src="./order-margin.js?v=20261211"></script>
+    <script src="./workbench.js?v=20261211-ui-redesign"></script>
+    <script src="./eleme-bidding.js?v=20261211-ui-redesign"></script>
+    <script src="./order-margin.js?v=20261211-ui-redesign"></script>
   </body>
 </html>

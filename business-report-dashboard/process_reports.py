@@ -950,146 +950,147 @@ def write_dashboard(payload: dict) -> Path:
   <title>经营日报看板</title>
   <style>
     :root {{
-      --bg: #f3f6f8;
+      --bg: #f5f6f8;
       --panel: #ffffff;
-      --line: #dfe5ee;
-      --text: #172033;
-      --muted: #667085;
-      --accent: #0f766e;
-      --accent-2: #2563eb;
-      --soft: #e0f2fe;
-      --warn: #b45309;
-      --good: #0f766e;
-      --bad: #b42318;
+      --line: #e5e7eb;
+      --line-soft: #f1f5f9;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-2: #059669;
+      --soft: #eff6ff;
+      --warn: #d97706;
+      --good: #059669;
+      --bad: #dc2626;
     }}
     * {{ box-sizing: border-box; }}
+    html {{ scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }}
     body {{
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
-      background:
-        linear-gradient(180deg, #e8f1f0 0, rgba(232, 241, 240, 0) 260px),
-        var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+      background: var(--bg);
       color: var(--text);
+      font-size: 14px;
     }}
-    main {{ max-width: 1320px; margin: 0 auto; padding: 22px 26px 26px; }}
-    header {{ display: flex; justify-content: space-between; gap: 18px; align-items: flex-end; margin-bottom: 14px; }}
-    h1 {{ margin: 0 0 8px; font-size: 30px; letter-spacing: 0; }}
-    .muted {{ color: var(--muted); font-size: 14px; }}
+    main {{ max-width: 1460px; margin: 0 auto; padding: 20px 24px 32px; }}
+    header {{ display: flex; justify-content: space-between; gap: 18px; align-items: center; margin-bottom: 14px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }}
+    h1 {{ margin: 0 0 4px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }}
+    .muted {{ color: var(--muted); font-size: 12.5px; }}
     .toolbar {{ display: flex; align-items: center; gap: 10px; }}
-    .toolbar label {{ color: var(--muted); font-size: 13px; }}
-    .toolbar select {{ height: 36px; min-width: 150px; padding: 0 34px 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: var(--text); font-size: 14px; }}
-    .kpis {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }}
-    .ai-week-panel {{ margin-bottom: 12px; }}
+    .toolbar label {{ color: var(--muted); font-size: 13px; font-weight: 500; }}
+    .toolbar select {{ height: 34px; min-width: 148px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); font-size: 13.5px; font-weight: 500; }}
+    .kpis {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }}
+    .ai-week-panel {{ margin-bottom: 14px; }}
     .week-analysis-body {{ display: grid; gap: 12px; }}
     .week-summary-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }}
-    .week-summary-card {{ min-width: 0; min-height: 78px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfe; display: grid; gap: 7px; }}
-    .week-summary-card span {{ color: var(--muted); font-size: 12px; font-weight: 650; }}
-    .week-summary-card strong {{ font-size: 20px; line-height: 1; }}
-    .week-summary-card:first-child strong {{ font-size: 14px; line-height: 1.35; }}
+    .week-summary-card {{ min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; display: grid; gap: 6px; }}
+    .week-summary-card span {{ color: var(--muted); font-size: 12px; font-weight: 600; }}
+    .week-summary-card strong {{ font-size: 20px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }}
+    .week-summary-card:first-child strong {{ font-size: 14px; line-height: 1.4; }}
     .week-summary-card em {{ color: var(--muted); font-size: 12px; font-style: normal; }}
     .week-store-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }}
-    .week-store-card {{ min-width: 0; min-height: 128px; padding: 13px 14px; border: 1px solid var(--line); border-left: 4px solid #98a2b3; border-radius: 8px; background: #fff; display: grid; gap: 7px; }}
-    .week-store-card.up {{ border-left-color: var(--bad); background: #fff8f7; }}
-    .week-store-card.down {{ border-left-color: var(--good); background: #f0fdf4; }}
-    .week-store-card b {{ font-size: 15px; }}
-    .week-store-card strong {{ font-size: 14px; }}
+    .week-store-card {{ min-width: 0; padding: 13px 14px; border: 1px solid var(--line); border-left: 3px solid #94a3b8; border-radius: 10px; background: #fff; display: grid; gap: 6px; }}
+    .week-store-card.up {{ border-left-color: var(--bad); background: #fef2f2; border-color: #fecaca; }}
+    .week-store-card.down {{ border-left-color: var(--good); background: #ecfdf5; border-color: #a7f3d0; }}
+    .week-store-card b {{ font-size: 14px; font-weight: 650; }}
+    .week-store-card strong {{ font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }}
     .week-store-card p {{ margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }}
-    .week-store-card em {{ color: var(--text); font-size: 12px; font-style: normal; font-weight: 650; line-height: 1.45; }}
-    .focus-panel {{ margin-bottom: 12px; }}
+    .week-store-card em {{ color: var(--text); font-size: 12px; font-style: normal; font-weight: 500; line-height: 1.45; }}
+    .focus-panel {{ margin-bottom: 14px; }}
     .focus-list {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }}
-    .focus-item {{ display: grid; gap: 5px; min-height: 74px; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid #98a2b3; border-radius: 8px; background: #fff; color: inherit; text-decoration: none; }}
-    .focus-item.high {{ border-left-color: var(--bad); background: #fff8f7; }}
+    .focus-item {{ display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid #94a3b8; border-radius: 10px; background: #fff; color: inherit; text-decoration: none; }}
+    .focus-item.high {{ border-left-color: var(--bad); background: #fef2f2; }}
     .focus-item.medium {{ border-left-color: var(--warn); background: #fffbeb; }}
-    .focus-item.good {{ border-left-color: var(--good); background: #f0fdfa; }}
-    .focus-item b {{ font-size: 14px; }}
-    .focus-item span {{ color: var(--muted); font-size: 13px; line-height: 1.45; }}
+    .focus-item.good {{ border-left-color: var(--good); background: #ecfdf5; }}
+    .focus-item b {{ font-size: 13.5px; }}
+    .focus-item span {{ color: var(--muted); font-size: 12.5px; line-height: 1.45; }}
     .card, .panel, .table-wrap {{
       background: var(--panel);
       border: 1px solid var(--line);
-      border-radius: 8px;
-      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+      border-radius: 12px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     }}
-    .card {{ padding: 12px 14px; min-height: 82px; display: grid; gap: 8px; }}
-    .label {{ color: var(--muted); font-size: 13px; }}
-    .value {{ font-size: 24px; font-weight: 780; line-height: 1; }}
-    .hint {{ color: var(--muted); font-size: 12px; }}
-    .delta {{ display: inline-flex; align-items: center; width: fit-content; padding: 3px 7px; border-radius: 999px; font-size: 12px; font-weight: 650; background: #eef2f6; color: #475467; }}
-    .delta.up {{ background: #fee4e2; color: #b42318; }}
-    .delta.down {{ background: #dcfae6; color: #067647; }}
-    .panel {{ padding: 18px; }}
-    .compare-grid {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 14px; }}
-    .chart-box {{ min-height: 318px; padding: 18px; }}
+    .card {{ padding: 14px 16px; display: grid; gap: 8px; }}
+    .label {{ color: var(--muted); font-size: 12.5px; font-weight: 600; }}
+    .value {{ font-size: 24px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }}
+    .hint {{ color: var(--muted); font-size: 12px; margin: 0 0 8px; }}
+    .delta {{ display: inline-flex; align-items: center; width: fit-content; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #f1f5f9; color: #475569; }}
+    .delta.up {{ background: #fef2f2; color: #dc2626; }}
+    .delta.down {{ background: #ecfdf5; color: #059669; }}
+    .panel {{ padding: 18px 20px; }}
+    .compare-grid {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-bottom: 14px; }}
+    .chart-box {{ min-height: 290px; padding: 18px 20px; }}
     .wide {{ grid-column: 1 / -1; }}
-    h2 {{ font-size: 18px; margin: 0 0 12px; }}
+    h2 {{ font-size: 16px; font-weight: 650; margin: 0 0 12px; color: var(--text); }}
     .table-wrap {{ overflow-x: auto; }}
-    table {{ width: 100%; border-collapse: collapse; min-width: 1460px; }}
-    th, td {{ padding: 12px 11px; border-bottom: 1px solid #edf1f6; text-align: right; white-space: nowrap; }}
-    th {{ color: var(--muted); font-size: 13px; background: #fbfcfe; font-weight: 650; }}
-    td.store, th:first-child {{ text-align: left; font-weight: 650; }}
+    table {{ width: 100%; border-collapse: collapse; min-width: 1460px; font-size: 13px; }}
+    th, td {{ padding: 11px 12px; border-bottom: 1px solid var(--line-soft); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }}
+    th {{ color: var(--muted); font-size: 12px; background: #f8fafc; font-weight: 600; }}
+    td.store, th:first-child {{ text-align: left; font-weight: 600; }}
     td.store a {{ color: var(--text); text-decoration: none; }}
-    td.store a:hover {{ color: var(--accent-2); text-decoration: underline; }}
+    td.store a:hover {{ color: var(--accent); text-decoration: underline; }}
     tbody tr:hover td {{ background: #f8fafc; }}
-    .strong {{ font-weight: 760; }}
-    .money {{ font-weight: 650; }}
-    .eleme-text {{ color: var(--accent); }}
-    .meituan-text {{ color: var(--accent-2); }}
-    .status {{ display: inline-block; min-width: 58px; margin-right: 8px; padding: 3px 7px; border-radius: 999px; font-size: 12px; text-align: center; font-weight: 650; }}
-    .status.good {{ color: #067647; background: #dcfae6; }}
-    .status.ok {{ color: #344054; background: #eef2f6; }}
-    .status.warn {{ color: #b54708; background: #fef0c7; }}
-    .status.bad {{ color: #b42318; background: #fee4e2; }}
+    .strong {{ font-weight: 700; }}
+    .money {{ font-weight: 600; }}
+    .eleme-text {{ color: #1d4ed8; }}
+    .meituan-text {{ color: #b45309; }}
+    .status {{ display: inline-block; min-width: 54px; margin-right: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; text-align: center; font-weight: 600; }}
+    .status.good {{ color: #059669; background: #ecfdf5; }}
+    .status.ok {{ color: #475569; background: #f1f5f9; }}
+    .status.warn {{ color: #d97706; background: #fffbeb; }}
+    .status.bad {{ color: #dc2626; background: #fef2f2; }}
     .metric-row {{
       display: grid;
-      grid-template-columns: 88px 1fr 108px;
+      grid-template-columns: 92px 1fr 104px;
       gap: 10px;
       align-items: center;
-      margin: 12px 0;
+      margin: 10px 0;
       font-size: 13px;
     }}
-    .metric-row b {{ text-align: right; }}
+    .metric-row span {{ color: #334155; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+    .metric-row b {{ text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; color: #0f172a; }}
     .metric-track {{
-      height: 16px;
-      background: #edf2f7;
+      height: 12px;
+      background: #f1f5f9;
       border-radius: 999px;
       overflow: hidden;
     }}
-    .metric-track i {{ display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }}
-    .metric-track i.up {{ background: linear-gradient(90deg, #fda29b, #d92d20); }}
-    .metric-track i.down {{ margin-left: auto; background: linear-gradient(90deg, #12b76a, #067647); }}
-    .customer-chart {{ display: grid; grid-template-columns: repeat(8, minmax(90px, 1fr)); gap: 14px; align-items: end; min-height: 250px; }}
-    .customer-col {{ display: grid; grid-template-rows: 190px auto; gap: 8px; justify-items: center; min-width: 0; }}
-    .stack-bar {{ width: 44px; height: 190px; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: 7px; background: #eef2f6; border: 1px solid #d0d5dd; }}
-    .stack-new {{ display: grid; place-items: center; min-height: 20px; background: #2563eb; color: #fff; font-size: 11px; font-weight: 700; }}
-    .stack-old {{ display: grid; place-items: center; min-height: 20px; background: #cbd5e1; color: #344054; font-size: 11px; font-weight: 700; }}
+    .metric-track i {{ display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3b82f6, #2563eb); }}
+    .metric-track i.up {{ background: linear-gradient(90deg, #f87171, #dc2626); }}
+    .metric-track i.down {{ margin-left: auto; background: linear-gradient(90deg, #34d399, #059669); }}
+    .customer-chart {{ display: grid; grid-template-columns: repeat(8, minmax(90px, 1fr)); gap: 14px; align-items: end; min-height: 240px; }}
+    .customer-col {{ display: grid; grid-template-rows: 184px auto; gap: 8px; justify-items: center; min-width: 0; }}
+    .stack-bar {{ width: 42px; height: 184px; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: 8px; background: #f1f5f9; border: 1px solid var(--line); }}
+    .stack-new {{ display: grid; place-items: center; min-height: 20px; background: #2563eb; color: #fff; font-size: 11px; font-weight: 650; }}
+    .stack-old {{ display: grid; place-items: center; min-height: 20px; background: #cbd5e1; color: #334155; font-size: 11px; font-weight: 650; }}
     .customer-name {{ font-size: 12px; color: var(--muted); text-align: center; white-space: nowrap; }}
     .legend {{ display: flex; gap: 14px; align-items: center; margin-top: 8px; color: var(--muted); font-size: 12px; }}
-    .legend i {{ display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }}
+    .legend i {{ display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }}
     .legend .new {{ background: #2563eb; }}
     .legend .old {{ background: #cbd5e1; }}
-    .section-title {{ display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 14px; }}
+    .section-title {{ display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }}
     .section-title h2 {{ margin: 0; }}
     .section-title span {{ color: var(--muted); font-size: 12px; }}
+    .section-title select {{ height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--text); font-size: 12.5px; }}
     .analysis-panel {{ margin-bottom: 14px; }}
     .analysis-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }}
-    .diagnosis-card {{ display: grid; gap: 8px; min-height: 178px; padding: 14px; border: 1px solid var(--line); border-left: 4px solid #98a2b3; border-radius: 8px; background: #fff; color: inherit; text-decoration: none; }}
-    .diagnosis-card.high {{ border-left-color: var(--bad); background: #fff8f7; }}
+    .diagnosis-card {{ display: grid; gap: 7px; padding: 14px; border: 1px solid var(--line); border-left: 3px solid #94a3b8; border-radius: 10px; background: #fff; color: inherit; text-decoration: none; }}
+    .diagnosis-card.high {{ border-left-color: var(--bad); background: #fef2f2; }}
     .diagnosis-card.medium {{ border-left-color: var(--warn); background: #fffbeb; }}
-    .diagnosis-card.good {{ border-left-color: var(--good); background: #f0fdfa; }}
+    .diagnosis-card.good {{ border-left-color: var(--good); background: #ecfdf5; }}
     .diagnosis-head {{ display: flex; justify-content: space-between; gap: 10px; align-items: center; }}
-    .diagnosis-head b {{ font-size: 15px; }}
-    .diagnosis-head span {{ padding: 3px 7px; border-radius: 999px; background: #eef2f6; color: #475467; font-size: 12px; font-weight: 650; }}
-    .diagnosis-card strong {{ font-size: 14px; }}
-    .diagnosis-card p {{ margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }}
-    .diagnosis-card em {{ font-style: normal; color: var(--text); font-size: 13px; font-weight: 650; line-height: 1.45; }}
-    .diagnosis-card small {{ color: #7a5b13; font-size: 12px; line-height: 1.45; }}
-    .empty {{ padding: 28px; color: var(--muted); text-align: center; }}
+    .diagnosis-head b {{ font-size: 14.5px; }}
+    .diagnosis-head span {{ padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 12px; font-weight: 600; }}
+    .diagnosis-card strong {{ font-size: 13.5px; }}
+    .diagnosis-card p {{ margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }}
+    .diagnosis-card em {{ font-style: normal; color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.45; }}
+    .diagnosis-card small {{ color: #92400e; font-size: 12px; line-height: 1.45; }}
+    .empty {{ padding: 28px; color: var(--muted); text-align: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; }}
     @media (max-width: 900px) {{
-      main {{ padding: 18px; }}
-      header {{ display: block; }}
-      .toolbar {{ margin-top: 12px; }}
+      main {{ padding: 14px; }}
+      header {{ flex-direction: column; align-items: flex-start; }}
       .kpis, .compare-grid {{ grid-template-columns: 1fr; }}
       .focus-list, .analysis-grid, .week-summary-grid, .week-store-grid {{ grid-template-columns: 1fr; }}
-      .chart-box {{ height: 280px; }}
       .customer-chart {{ overflow-x: auto; grid-template-columns: repeat(8, 92px); }}
     }}
   </style>
@@ -1736,80 +1737,83 @@ def write_store_reports(payload: dict) -> list[Path]:
   <title>{html_lib.escape(store)}日报</title>
   <style>
     :root {{
-      --bg: #f5f7fa;
+      --bg: #f5f6f8;
       --panel: #ffffff;
-      --line: #dfe5ee;
-      --text: #172033;
-      --muted: #667085;
-      --accent: #0f766e;
+      --line: #e5e7eb;
+      --line-soft: #f1f5f9;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
       --blue: #2563eb;
-      --warn: #b45309;
-      --bad: #b42318;
-      --good: #0f766e;
+      --warn: #d97706;
+      --bad: #dc2626;
+      --good: #059669;
     }}
     * {{ box-sizing: border-box; }}
     body {{
       margin: 0;
       color: var(--text);
-      background: linear-gradient(180deg, #e8f1f0 0, rgba(232, 241, 240, 0) 260px), var(--bg);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      background: var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+      font-size: 14px;
     }}
-    main {{ max-width: 1180px; margin: 0 auto; padding: 22px 24px 28px; }}
-    header {{ display: flex; justify-content: space-between; gap: 18px; align-items: flex-end; margin-bottom: 14px; }}
-    h1 {{ margin: 0 0 8px; font-size: 30px; letter-spacing: 0; }}
-    h2 {{ margin: 0 0 12px; font-size: 18px; }}
-    a {{ color: var(--blue); text-decoration: none; }}
+    main {{ max-width: 1220px; margin: 0 auto; padding: 20px 24px 30px; }}
+    header {{ display: flex; justify-content: space-between; gap: 18px; align-items: center; margin-bottom: 14px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }}
+    h1 {{ margin: 0 0 4px; font-size: 20px; font-weight: 700; }}
+    h2 {{ margin: 0 0 12px; font-size: 16px; font-weight: 650; }}
+    a {{ color: var(--blue); text-decoration: none; font-weight: 600; }}
     a:hover {{ text-decoration: underline; }}
-    .muted {{ color: var(--muted); font-size: 14px; }}
+    .muted {{ color: var(--muted); font-size: 12.5px; }}
     .panel, .card, .table-wrap {{
       background: var(--panel);
       border: 1px solid var(--line);
-      border-radius: 8px;
-      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+      border-radius: 12px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     }}
-	    .kpis {{ display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }}
-    .card {{ min-height: 92px; padding: 13px 14px; display: grid; gap: 8px; }}
-    .label {{ color: var(--muted); font-size: 13px; }}
-    .value {{ font-size: 25px; font-weight: 780; line-height: 1; }}
-    .delta {{ width: fit-content; padding: 3px 7px; border-radius: 999px; font-size: 12px; font-weight: 650; background: #eef2f6; color: #475467; }}
-    .delta.up {{ background: #fee4e2; color: #b42318; }}
-    .delta.down {{ background: #dcfae6; color: #067647; }}
-    .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }}
-    .panel {{ padding: 18px; }}
-    .platform-cards {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }}
-    .platform-card {{ padding: 15px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }}
-    .platform-card-head {{ display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 12px; }}
-    .platform-card-head strong {{ font-size: 17px; }}
-    .platform-card-head span {{ color: var(--muted); font-size: 13px; }}
+    .kpis {{ display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }}
+    .card {{ padding: 14px 16px; display: grid; gap: 7px; }}
+    .label {{ color: var(--muted); font-size: 12px; font-weight: 600; }}
+    .value {{ font-size: 22px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }}
+    .delta {{ width: fit-content; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: #f1f5f9; color: #475569; }}
+    .delta.up {{ background: #fef2f2; color: #dc2626; }}
+    .delta.down {{ background: #ecfdf5; color: #059669; }}
+    .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }}
+    .panel {{ padding: 18px 20px; }}
+    .platform-cards {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }}
+    .platform-card {{ padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }}
+    .platform-card-head {{ display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); }}
+    .platform-card-head strong {{ font-size: 15.5px; font-weight: 650; }}
+    .platform-card-head span {{ color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }}
     .platform-metrics {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }}
-    .platform-metrics div {{ display: grid; gap: 7px; min-width: 0; }}
-    .platform-metrics span {{ color: var(--muted); font-size: 12px; }}
-    .platform-metrics b {{ font-size: 20px; line-height: 1; }}
+    .platform-metrics div {{ display: grid; gap: 5px; min-width: 0; padding: 10px; border-radius: 9px; background: #f8fafc; border: 1px solid var(--line-soft); }}
+    .platform-metrics span {{ color: var(--muted); font-size: 11.5px; font-weight: 600; }}
+    .platform-metrics b {{ font-size: 18px; line-height: 1.1; font-variant-numeric: tabular-nums; }}
     .platform-metrics em {{ font-style: normal; }}
-    .alert {{ display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid #98a2b3; border-radius: 8px; background: #fff; margin-bottom: 10px; }}
-    .alert.high {{ border-left-color: var(--bad); background: #fff8f7; }}
-    .alert.medium {{ border-left-color: var(--warn); background: #fffbeb; }}
-    .alert.good {{ border-left-color: var(--good); background: #f0fdfa; }}
-    .alert span {{ color: var(--muted); font-size: 13px; line-height: 1.45; }}
+    .alert {{ display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid #94a3b8; border-radius: 10px; background: #fff; margin-bottom: 10px; }}
+    .alert.high {{ border-left-color: var(--bad); background: #fef2f2; border-color: #fecaca; }}
+    .alert.medium {{ border-left-color: var(--warn); background: #fffbeb; border-color: #fde68a; }}
+    .alert.good {{ border-left-color: var(--good); background: #ecfdf5; border-color: #a7f3d0; }}
+    .alert span {{ color: var(--muted); font-size: 12.5px; line-height: 1.45; }}
     .summary-list {{ display: grid; gap: 10px; }}
-    .summary-row {{ display: flex; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid #edf1f6; }}
+    .summary-row {{ display: flex; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; }}
     .summary-row:last-child {{ border-bottom: 0; padding-bottom: 0; }}
     .summary-row span {{ color: var(--muted); }}
-    .summary-row b {{ text-align: right; }}
-    .review-note {{ margin-top: 12px; padding: 12px 14px; border: 1px solid #fde68a; border-radius: 8px; background: #fffbeb; color: #7a5b13; font-size: 13px; line-height: 1.5; }}
-    .review-details {{ margin-bottom: 12px; }}
-    .review-details h3 {{ font-size: 15px; margin: 14px 0 8px; }}
-    .review-entry {{ padding: 12px 14px; border-left: 3px solid var(--bad); background: #fff8f7; margin-bottom: 10px; }}
+    .summary-row b {{ text-align: right; font-variant-numeric: tabular-nums; }}
+    .review-note {{ margin-top: 12px; padding: 12px 14px; border: 1px solid #fde68a; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 13px; line-height: 1.5; }}
+    .review-details {{ margin-bottom: 14px; }}
+    .review-details h3 {{ font-size: 14.5px; margin: 14px 0 8px; }}
+    .review-entry {{ padding: 12px 14px; border: 1px solid #fecaca; border-left: 3px solid var(--bad); border-radius: 10px; background: #fef2f2; margin-bottom: 10px; }}
     .review-entry p {{ margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }}
-    .table-wrap {{ overflow-x: auto; margin-bottom: 12px; }}
-	    table {{ width: 100%; border-collapse: collapse; min-width: 980px; }}
-    th, td {{ padding: 11px 10px; border-bottom: 1px solid #edf1f6; text-align: right; white-space: nowrap; }}
-    th {{ color: var(--muted); font-size: 13px; background: #fbfcfe; font-weight: 650; }}
-    th:first-child, td:first-child {{ text-align: left; font-weight: 650; }}
+    .table-wrap {{ overflow-x: auto; margin-bottom: 14px; }}
+    table {{ width: 100%; border-collapse: collapse; min-width: 960px; font-size: 13px; }}
+    th, td {{ padding: 11px 12px; border-bottom: 1px solid var(--line-soft); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }}
+    th {{ color: var(--muted); font-size: 12px; background: #f8fafc; font-weight: 600; }}
+    th:first-child, td:first-child {{ text-align: left; font-weight: 600; }}
+    tbody tr:hover td {{ background: #f8fafc; }}
     .empty-cell {{ text-align: center !important; color: var(--muted); padding: 24px; }}
     @media (max-width: 820px) {{
-      main {{ padding: 18px; }}
-      header {{ display: block; }}
+      main {{ padding: 14px; }}
+      header {{ flex-direction: column; align-items: flex-start; }}
       .kpis, .grid, .platform-cards, .platform-metrics {{ grid-template-columns: 1fr; }}
     }}
   </style>

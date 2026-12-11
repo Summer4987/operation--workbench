@@ -19,9 +19,25 @@
     return {profit: profit / 100, income: income / 100, margin: income === 0 ? null : profit / income};
   };
 
-  function cell(row, value, detail) {
+  function marginTone(row) {
+    if (!row || (row.status && row.status !== "ok")) return "muted";
+    const m = Number(row.margin);
+    if (!Number.isFinite(m)) return "muted";
+    if (m < 0.45) return "bad";
+    if (m < 0.55) return "warn";
+    return "good";
+  }
+
+  function cell(row, value, detail, tone = "") {
     const element = document.createElement("td");
-    element.textContent = value;
+    if (tone) {
+      const badge = document.createElement("span");
+      badge.className = `margin-pill tone-${tone}`;
+      badge.textContent = value;
+      element.append(badge);
+    } else {
+      element.textContent = value;
+    }
     if (detail) {
       const caption = document.createElement("small");
       caption.textContent = detail;
@@ -66,12 +82,14 @@
       const parts = platforms.map(platform => rows.find(row => row.store === store && row.platform === platform));
       const all = combined(parts.filter(Boolean));
       const tr = document.createElement("tr");
+      const anyMissing = parts.some(r => !r || (r.status && r.status !== "ok"));
+      if (anyMissing || (all && all.margin !== null && all.margin < 0.45)) tr.className = "row-highlight-drop";
       cell(tr, store);
       for (const row of parts) {
         const details = row?.captured_at ? `${row.order_count ?? "—"} 单 · ${time(row.captured_at)}` : "";
-        cell(tr, metricText(row), details);
+        cell(tr, metricText(row), details, marginTone(row));
       }
-      cell(tr, all ? metricText(all) : "—", all ? `预计收入 ${money(all.income)} 元` : "");
+      cell(tr, all ? metricText(all) : "—", all ? `预计收入 ${money(all.income)} 元` : "", all ? marginTone({ status: "ok", margin: all.margin }) : "muted");
       body.append(tr);
     }
   }
@@ -113,10 +131,12 @@
       const source = parts.map(row => row.platform).join("、");
       for (const row of storeRows) {
         const tr = document.createElement("tr");
+        const mTone = row.status && row.status !== "ok" ? "muted" : row.margin == null ? "muted" : row.margin < 0.45 ? "bad" : row.margin < 0.55 ? "warn" : "good";
+        if (mTone === "bad") tr.className = "row-highlight-drop";
         cell(tr, store, parts.length < platforms.length ? `仅 ${source}` : "");
         cell(tr, row.dish);
         cell(tr, count.format(row.quantity));
-        cell(tr, percent(row.margin), {missing_cost: "待补成本", missing_income: "收入无法核算"}[row.status]);
+        cell(tr, percent(row.margin), {missing_cost: "待补成本", missing_income: "收入无法核算"}[row.status], mTone);
         body.append(tr);
       }
       if (!storeRows.length) {
