@@ -140,10 +140,10 @@
     .dr-toggle-cust:hover{border-color:#ea580c;color:#ffffff;background:#ea580c}
     .dr-total{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}
     .dr-total article{background:#fff;border:1px solid var(--dr-line);border-radius:12px;padding:15px 18px;box-shadow:0 1px 3px rgba(28,25,23,.06)}
-    .dr-total article:first-child{background:linear-gradient(135deg,#292524 0%,#1c1917 100%);border-color:#1c1917;color:#ffffff}
-    .dr-total article:first-child h3{color:#fed7aa}
-    .dr-total article:first-child strong{color:#ffffff}
-    .dr-total article:first-child small{color:#d6d3d1}
+    .dr-total article:first-child{background:#fffaf5;border:1.5px solid #fb923c;border-top:4px solid #ea580c;color:#1c1917}
+    .dr-total article:first-child h3{color:#9a3412}
+    .dr-total article:first-child strong{color:#1c1917}
+    .dr-total article:first-child small{color:#57534e}
     .dr-total h3{font-size:12px;font-weight:700;color:var(--dr-muted);margin:0}
     .dr-total strong{font-size:26px;font-weight:800;display:block;margin:6px 0 6px;color:#1c1917;font-variant-numeric:tabular-nums}
     .dr-total small{font-size:12px;line-height:1.7;display:block;color:var(--dr-muted);font-weight:500}
