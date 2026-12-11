@@ -193,7 +193,7 @@ def test_chengdu_order_catalog_moves_packaging_bag_to_songli_packaging():
     catalog = json.loads((root / "daily-order" / "app" / "catalog.json").read_text(encoding="utf-8"))
     by_name = {item["name"]: item for item in catalog["items"]}
 
-    songli_names = {"小塑料碗", "酱料盒", "玉米淀粉盒", "餐具", "餐盒", "打包袋"}
+    songli_names = {"小塑料碗", "玉米淀粉盒", "餐具", "餐盒", "打包袋"}
     for name in songli_names:
         assert by_name[name]["category"] == "包材"
         assert by_name[name]["source"] == "厂家配送（2日内）"
@@ -203,6 +203,20 @@ def test_chengdu_order_catalog_moves_packaging_bag_to_songli_packaging():
 
     item = by_name["打包袋"]
     assert item["sku"] == "CJ-044"
+
+
+def test_sauce_cups_are_shipped_to_stores_and_purchased_from_taobao():
+    root = Path(__file__).resolve().parents[1]
+    for filename in ("catalog.json", "catalog-beijing.json"):
+        catalog_path = root / "daily-order" / "app" / filename
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        item = next(item for item in catalog["items"] if item["sku"] == "CJ-041")
+
+        assert item["name"] == "酱料盒"
+        assert item["source"] == "快递到店"
+        assert item["purchase_channel"] == "淘宝"
+        assert item["force_purchase_channel"] is True
+        assert item["vendor_group"] == ""
 
 
 def test_beijing_order_catalog_keeps_only_current_wechat_groups():

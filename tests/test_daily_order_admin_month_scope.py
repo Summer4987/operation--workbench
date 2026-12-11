@@ -115,6 +115,34 @@ def test_admin_summary_filters_orders_to_requested_month(tmp_path, monkeypatch):
     assert payload["channels"][0]["totals"][0]["quantity"] == 10
 
 
+def test_chengdu_sauce_cup_order_appears_in_taobao(tmp_path, monkeypatch):
+    module = load_daily_order_module()
+    monkeypatch.setattr(module, "SUBMISSION_DIR", tmp_path / "submissions")
+    monkeypatch.setattr(module, "ORDER_LINES_PATH", tmp_path / "order-lines.csv")
+    monkeypatch.setattr(module, "_require_store_order_auth", lambda request: None)
+    monkeypatch.setattr(module, "_notify_order", lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, "_notify_wechat_addon", lambda order: None)
+    client = TestClient(module.app)
+
+    catalog = client.get("/daily-order/api/catalog").json()
+    sauce_cup = next(item for item in catalog["items"] if item["sku"] == "CJ-041")
+    assert sauce_cup["source"] == "快递到店"
+    assert sauce_cup["vendor_group"] == ""
+
+    response = client.post(
+        "/daily-order/api/orders",
+        json={"store_name": "银泰城店", "items": [{"sku": "CJ-041", "quantity": 2}]},
+    )
+    assert response.status_code == 200
+
+    summary = client.get("/daily-order/api/admin/summary?status=pending&token=daily-order-admin")
+    assert summary.status_code == 200
+    channel, = summary.json()["channels"]
+    assert channel["channel"] == "淘宝"
+    assert channel["totals"][0]["name"] == "酱料盒"
+    assert channel["totals"][0]["quantity"] == 2
+
+
 def test_admin_summary_keeps_custom_meal_notes_separate(tmp_path, monkeypatch):
     module = load_daily_order_module()
     submission_dir = tmp_path / "submissions"

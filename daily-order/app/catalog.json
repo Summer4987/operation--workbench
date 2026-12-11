@@ -290,16 +290,16 @@
     },
     {
       "sku": "CJ-041",
-      "source": "厂家配送（2日内）",
+      "source": "快递到店",
       "category": "包材",
       "name": "酱料盒",
       "spec": "1000个/箱",
       "unit": "箱",
       "note": "",
       "image": "/daily-order/static/images/CJ-041.svg",
-      "purchase_channel": "颂李包装群",
+      "purchase_channel": "淘宝",
       "force_purchase_channel": true,
-      "vendor_group": "颂李"
+      "vendor_group": ""
     },
     {
       "sku": "CJ-027",
