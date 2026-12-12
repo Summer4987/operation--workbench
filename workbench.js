@@ -2245,6 +2245,11 @@ function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFa
     return;
   }
 
+  function platformCell({income, orders}) {
+    const amount = Number.isFinite(income) ? yuan(income) : "—";
+    const count = Number.isInteger(orders) ? num(orders)+" 单" : "—";
+    return `<td class="num"><span class="channel-pair">${amount}<small>${count}</small></span></td>`;
+  }
   const enriched = rtStores.map(item => {
     const name = item.store || item.store_name || item.name || "未命名门店";
     const income = realtimeStoreIncome(item);
@@ -2253,9 +2258,11 @@ function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFa
     const cmpDelta = previous?.orders?.delta ?? previous?.orders_delta ??
       (Number.isFinite(previous?.orders) ? orders - previous.orders : null);
     const platforms = item.platforms || {};
-    const mt = item.meituan_income ?? platforms["美团"]?.income ?? item.meituan?.income;
-    const el = item.eleme_income ?? platforms["饿了么"]?.income ?? platforms["淘宝闪购"]?.income ?? item.eleme?.income;
-    return { name, income, orders, cmpDelta, mt, el, direct:item.source==="pospal" };
+    const mt = platforms["美团"] || item.meituan || {};
+    const el = platforms["饿了么"] || platforms["淘宝闪购"] || item.eleme || {};
+    return { name, income, orders, cmpDelta, direct:item.source==="pospal",
+      mt: {income:item.meituan_income ?? mt.income, orders:item.meituan_orders ?? mt.orders},
+      el: {income:item.eleme_income ?? el.income, orders:item.eleme_orders ?? el.orders} };
   });
   const drops = enriched.filter(s => s.cmpDelta < 0 || s.orders === 0)
     .sort((a,b) => (a.cmpDelta ?? 0) - (b.cmpDelta ?? 0));
@@ -2275,7 +2282,7 @@ function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFa
 
   container.innerHTML = `
     ${failBanner}
-    <p class="focus-hint">${escapeHtml(hint)} · 直营取银豹实收，缺少同期数据时显示 —</p>
+    <p class="focus-hint">${escapeHtml(hint)} · 直营总数含京东、堂食等渠道，双平台明细取银豹外卖汇总</p>
     <div class="clean-table-wrap">
       <table class="clean-table live-focus">
         <thead>
@@ -2292,13 +2299,12 @@ function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFa
           ${displayList
             .map((s) => {
               return `<tr class="${s.direct ? 'brand-direct' : ''}">
-                <td><strong>${escapeHtml(shortStore(s.name))}</strong></td>
+                <td><strong>${escapeHtml(shortStore(s.name))}</strong>${s.direct ? '<small class="direct-mark">直营</small>' : ""}</td>
                 <td class="num"><strong>${yuan(s.income)}</strong></td>
                 <td class="num">${num(s.orders)} 单</td>
                 <td class="num ${trendClass(s.cmpDelta)}">${s.cmpDelta == null ? "—" : signedNumber(s.cmpDelta) + " 单"}</td>
-                ${s.direct ? '<td colspan="2" class="pospal-cell"><span>银豹 · 全渠道</span></td>' :
-                  `<td class="num">${s.mt == null ? "—" : yuan(s.mt)}</td>
-                  <td class="num">${s.el == null ? "—" : yuan(s.el)}</td>`}
+                ${platformCell(s.mt)}
+                ${platformCell(s.el)}
               </tr>`;
             })
             .join("")}

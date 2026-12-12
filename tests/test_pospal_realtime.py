@@ -18,3 +18,12 @@ def test_pospal_valid_zero_is_not_missing():
     for bad in [(DIRECT[-1], "", "0"), (DIRECT[-1], "25", None), rows[0]]:
         with pytest.raises(ValueError):
             parse_rows(rows[:-1]+[bad])
+
+
+def test_delivery_sources_are_separate_from_total():
+    from scripts.pospal_realtime import channel_metrics
+    assert channel_metrics([["美团外卖", "7", "147.45"], ["京东秒送", "2", "32.00"],
+                            ["饿了么", "0", "0.00"]]) == {
+        "美团": {"orders": 7, "income": 147.45}, "饿了么": {"orders": 0, "income": 0}}
+    assert channel_metrics([["淘宝闪购", "3", "-"]]) == {"饿了么": {"orders": 3}}
+    assert channel_metrics([["美团外卖", "7", "100"], ["美团", "7", "100"]]) == {}

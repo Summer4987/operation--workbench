@@ -1797,8 +1797,6 @@ h1, h2, h3, p {
 .brand-change-row { display: grid; grid-template-columns: 62px 1fr 66px; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line-soft); font-size: 13px; }
 .brand-change-row span { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .brand-change-row .movement { grid-column: auto; border-radius: 3px; }
-#home .pospal-cell { text-align: center; }
-.pospal-cell span { display: inline-block; padding: 2px 9px; border-radius: 5px; background: #edf6f3; color: #276b5c; font-size: 12px; }
 @media(max-width:1100px) {
   #home .home-alert-grid, #home .home-kpi-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
@@ -1806,9 +1804,6 @@ h1, h2, h3, p {
   #home .kpi-card { padding: 11px; gap: 8px; }
   #home .kpi-value { font-size: clamp(17px,5.3vw,25px); }
   #home .kpi-top small, .brand-parts > * { font-size: 11px; }
-  #home .brand-direct td::before { content:none; }
-  #home .brand-direct .pospal-cell { grid-column: 1 / -1; text-align: left; }
-  #home .brand-direct td:nth-child(4) { grid-column: auto; text-align: right; padding-top: 6px; }
   #home .home-alert-card { padding: 3px 6px; font-size: 12px; }
 }
 #home { scroll-margin-top: 100px; }
@@ -1821,3 +1816,15 @@ h1, h2, h3, p {
 .yesterday-summary { display: grid; gap: 5px; }
 .yesterday-summary span { color: var(--muted); font-size: 12px; }
 .yesterday-summary b { color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; margin-left: 4px; }
+.channel-pair { display: inline-flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.channel-pair small { color: var(--muted); font-size: 12px; }
+.direct-mark { margin-left: 5px; color: #27745c; font-size: 11px; font-weight: 600; }
+@media (min-width: 761px) and (max-width: 1460px) {
+  .channel-pair { display: inline-grid; justify-items: end; gap: 2px; }
+  #home .live-focus :is(td,th) { padding: 8px 6px; }
+}
+@media (max-width: 760px) {
+  .direct-mark { display: block; margin-left: 0; }
+  .channel-pair { gap: 4px; }
+  .channel-pair small { font-size: 11px; }
+}

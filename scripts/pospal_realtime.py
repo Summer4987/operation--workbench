@@ -62,6 +62,52 @@ def parse_rows(rows):
     return result
 
 
+# External channel breakdown comes from 外卖汇总, not the all-channel card.
+CHANNEL_QUERY = """async ({shops, date}) => {
+  const read = async ([store, id]) => {
+    const response = await fetch('/Eshop/LoadOrderSourceSummary', {
+      method:'POST', signal:AbortSignal.timeout(6500), redirect:'error',
+      headers:{'X-Requested-With':'XMLHttpRequest'},
+      body:new URLSearchParams({'userIds[]':id,beginDateTime:date+' 00:00:00',endDateTime:date+' 23:59:59'})
+    });
+    if (!response.ok) throw Error('channel');
+    const data = await response.json();
+    if (!data.successed || !data.contentView) throw Error('channel');
+    const doc = new DOMParser().parseFromString(data.contentView, 'text/html');
+    const channels = Array.from(doc.querySelectorAll('.part.money'), section=>{
+      const fields = {};
+      for (const row of section.querySelectorAll('tbody tr')) {
+        const [label, count, amount] = Array.from(row.cells, cell=>cell.textContent.trim().replaceAll(',', ''));
+        if (label === '商品销售') fields.orders = count;
+        if (label === '商家实收') fields.income = amount;
+      }
+      return [section.querySelector('.title strong').textContent.trim(), fields.orders, fields.income];
+    });
+    return [store, channels];
+  };
+  const results = await Promise.allSettled(Object.entries(shops).map(read));
+  return results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+}"""
+
+
+def channel_metrics(rows):
+    names = {"美团外卖": "美团", "美团": "美团", "饿了么": "饿了么", "淘宝闪购": "饿了么"}
+    result = {}
+    for label, orders, income in rows:
+        key = names.get(label)
+        if not key:
+            continue
+        if key in result:
+            result[key] = None  # ambiguous source, do not double-count
+            continue
+        result[key] = {}
+        if (orders or "").isdigit():
+            result[key]["orders"] = int(orders)
+        if re.fullmatch(r"-?\d+(?:\.\d{1,2})?", income or ""):
+            result[key]["income"] = float(income)
+    return {key: value for key, value in result.items() if value}
+
+
 def dashboard(page):
     url = urlsplit(page.url)
     return (url.scheme == 'https' and re.fullmatch(r'beta\d+\.pospal\.cn', url.hostname or '')
@@ -99,6 +145,12 @@ def collect():
             rows = page.evaluate(QUERY, {"shops": shops, "date": day, "range": str(10 + offset)})
             return {"date": day, "stores": parse_rows(rows)}
         result = dict(status="ok", today=read(0), generated_at=datetime.now(SHANGHAI).strftime("%Y-%m-%d %H:%M:%S"))
+        try:
+            channels = dict(page.evaluate(CHANNEL_QUERY, {"shops": shops, "date": today.strftime("%Y.%m.%d")}))
+            for row in result["today"]["stores"]:
+                row["platforms"] = channel_metrics(channels.get(row["store"], []))
+        except Exception:
+            print("银豹外卖汇总暂缺，保留全渠道实收与单量")
         try:
             result["yesterday"] = read(1)
         except Exception:
