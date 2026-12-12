@@ -598,11 +598,11 @@ function renderRealtimeCard(daily, stores, totalIncome, totalOrders) {
       const store = item._storeName;
       const compareDelta = item._compareDelta;
       const lastWeekCompareDelta = item._lastWeekDelta;
-      const dropFlag = compareDelta !== null && compareDelta <= -5 ? " realtime-store-drop" : "";
+      const dropLabel = compareDelta <= -5 ? `<small class="order-drop">较昨少 ${num(-compareDelta)} 单</small>` : "";
       return `
-        <div class="realtime-store${dropFlag}">
+        <div class="realtime-store">
           <div class="realtime-store-head">
-            <span>${escapeHtml(store)}</span>
+            <span>${escapeHtml(store)}${dropLabel}</span>
             <div class="realtime-compare-stack">
               <em class="realtime-compare ${trendClass(compareDelta)}">${escapeHtml(realtimeStoreCompare(item, compareMap))}</em>
               <em class="realtime-compare ${trendClass(lastWeekCompareDelta)}">${escapeHtml(realtimeStoreLastWeekCompare(item, lastWeekCompareMap))}</em>
@@ -1462,6 +1462,7 @@ function renderBudgetEditor(budget, saved) {
     `<option value="${escapeHtml(template.id)}">${escapeHtml(template.name)}</option>`).join("");
   const managedStores = new Set(saved.longxia.stores.map(row => row.sourceStore));
   const columns = budgetPlatforms.flatMap(platform => Object.entries(budgetDays).map(([day, label]) => ({ platform, day, label })));
+  const columnTone = platform => platform === "美团" ? "budget-mt" : "budget-el";
   const dirtyCells = new Set();
 
   fields.innerHTML = `
@@ -1469,14 +1470,14 @@ function renderBudgetEditor(budget, saved) {
       <table>
         <colgroup><col></colgroup><colgroup span="2"></colgroup><colgroup span="2"></colgroup>
         <thead>
-          <tr><th scope="col" rowspan="2">门店</th>${budgetPlatforms.map(platform => `<th scope="colgroup" colspan="2">${platform}</th>`).join("")}</tr>
-          <tr>${columns.map(({ label }) => `<th scope="col">${label}</th>`).join("")}</tr>
+          <tr><th scope="col" rowspan="2">门店</th>${budgetPlatforms.map(platform => `<th scope="colgroup" class="${columnTone(platform)}" colspan="2">${platform}</th>`).join("")}</tr>
+          <tr>${columns.map(({ platform, day, label }) => `<th scope="col" class="${columnTone(platform)} ${day}">${label}</th>`).join("")}</tr>
         </thead>
         <tbody>${draft.entries.map(row => `
-          <tr><th scope="row">${escapeHtml(row.name)}</th>${columns.map(({ platform, label }) => {
+          <tr><th scope="row">${escapeHtml(row.name)}</th>${columns.map(({ platform, day, label }) => {
             const context = escapeHtml(`${row.name} · ${platform} · ${label}`);
             const fallback = platform === "美团" && managedStores.has(row.sourceStore) ? "" : '<option value="">沿用原午晚比例</option>';
-            return `<td>
+            return `<td class="${columnTone(platform)} ${day}" data-period="${platform} · ${label}">
               <div class="budget-cell-fields">
                 <input type="number" required min="2" max="9999" step="1" inputmode="numeric" aria-label="${context}预算（元）">
                 <select aria-label="${context}分时模板">${fallback}${templateChoices}</select>

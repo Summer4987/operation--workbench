@@ -125,7 +125,7 @@ if ui_root.resolve() != root.resolve():
         cm_mod.ROOT = root
         cm_mod.OUT = root / "outputs" / "customer_messages"
         cm_mod.WEB = stage / "business-report-dashboard" / "direct-dashboard" / "customer-messages"
-        cm_mod.build()
+        cm_mod.build(generate=True)
 copy_tree_if_exists(root / "franchise-contract-generator", stage / "franchise-contract-generator")
 copy_tree_if_exists(root / "floor-plan-designer", stage / "floor-plan-designer")
 copy_tree_if_exists(ui_root / "account-permissions", stage / "account-permissions")

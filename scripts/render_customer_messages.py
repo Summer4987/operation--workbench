@@ -35,7 +35,34 @@ def status_meta(status_text):
     return 'system', '系统 / 卡片', 3
 
 
-def page(data, dates):
+def complaint_panel(data, stores, issues):
+    if issues is None:
+        return '<p class="basis">本日 AI 客诉摘要暂不可用，请查看下方会话。</p>'
+    rows = []
+    for config in stores:
+        store = config['store']
+        findings, notes = [], []
+        for platform in ('美团', '淘宝闪购'):
+            key = store + '|' + platform
+            scope = data['scopes'].get(key, {})
+            if scope.get('status') != 'ready':
+                notes.append(platform + '采集不完整')
+            if scope.get('skipped_group_chats'):
+                notes.append(platform + '有群聊跳过')
+            for index, session in enumerate(scope.get('sessions', [])):
+                issue = issues.get((key, index))
+                if issue:
+                    tone = 'plat-mt' if platform == '美团' else 'plat-el'
+                    findings.append(f'<button type="button" data-case="{index}" data-shop="{esc(store)}" data-channel="{platform}">'
+                                    f'<span class="plat-pill {tone}">{platform}</span>{esc(issue)} ↗</button>')
+        description = ''.join(findings) or '已采集文字中未见明确客诉'
+        notice = f'<small>{esc(" · ".join(notes))}</small>' if notes else ''
+        rows.append(f'<div class="complaint-row"><b>{esc(store)}</b><div>{description}{notice}</div></div>')
+    return (f'<section class="complaints"><h2>AI 客诉摘要 · {esc(data["target_date"])}</h2>'
+            + ''.join(rows) + '<p class="basis">仅分析当日顾客文字，图片、语音和视频不计入。点击问题核对原文。</p></section>')
+
+
+def page(data, dates, issues=None):
     stores = json.loads((ROOT / 'config/customer_messages.json').read_text())['stores']
     cards = []
     coverage = []
@@ -61,7 +88,7 @@ def page(data, dates):
             )
             session_entries = []
             scope_followups = 0
-            for session in s['sessions']:
+            for case_index, session in enumerate(s['sessions']):
                 selected = [m for m in session['messages'] if m['on_target_date']]
                 total += 1
                 messages += len(selected)
@@ -109,7 +136,7 @@ def page(data, dates):
                 cust_text = ' / '.join(customer) or '仅有系统/订单等卡片记录'
                 reply_text = ' / '.join(replies) or '未见人工回复'
                 card_html = (
-                    f'<article class="session-card tone-{st_key}" data-status="{st_key}">'
+                    f'<article class="session-card tone-{st_key}" data-case-index="{case_index}" data-status="{st_key}">'
                     f'<div class="card-top"><h3>{esc(title_text)}</h3><span class="st-pill st-{st_key}" title="{esc(status_text)}">{esc(st_short)}</span></div>'
                     f'<p class="status-desc">{esc(status_text)}</p>'
                     f'<div class="qa-list">'
@@ -251,7 +278,16 @@ footer{font-size:11.5px;color:#94a3b8;margin:20px 0 0;padding-top:12px;border-to
 .hidden{display:none !important}
 @media(max-width:1080px){.session-grid{grid-template-columns:1fr}.coveragegrid{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){main{padding:12px}.scope{padding:12px}.msg{max-width:96%}}
-</style><main><div class="page-header"><div class="header-top"><div>''' + f'''<h1>直营门店消息复盘</h1><p class="subtitle">消息日期：{esc(data['target_date'])} · 最近采集：{esc(data['generated_at'])} · 需跟进会话已自动置顶</p></div></div><div class="kpi-strip"><div class="kpi-box"><span>核验范围</span><strong>{good}/10</strong></div><div class="kpi-box"><span>当日会话 / 消息</span><strong>{total} <small style="font-size:12px;font-weight:600;color:#64748b">/ {messages}条</small></strong></div><div class="kpi-box {"is-alert" if followup_count else ""}"><span>需跟进核实</span><strong>{followup_count}</strong></div><div class="kpi-box {"is-warn" if noreply_count else ""}"><span>未见人工回复</span><strong>{noreply_count}</strong></div></div><details class="info-note"><summary>▸ 采集口径与注意事项（电脑版未展示正文的系统卡 {unavailable} 条）</summary><p>门店、AI、自动回复、系统及三方群聊记录分别保留；处理是否成功以实际业务记录为准。“已核验”表示当前平台可见范围检查通过；平台已删除、撤回正文或不可访问的历史无法恢复。语音和视频仅保留消息标记，如需收听或查看请到门店平台后台；音视频文件不保存，不影响采集状态。三方群聊为可选项，读取、归属或完整性异常时跳过并记录，不影响任务完成；普通顾客单聊的未解析或附件失败仍标为待复查。淘宝历史起点按滚动复核，美团按平台末尾提示核对。</p></details></div>{restore_warning}<div class="coveragegrid">{''.join(coverage)}</div><div class="toolbar-wrap"><div class="toolbar"><div class="toolbar-group"><div class="seg-pills" id="statusFilter"><button type="button" class="seg-pill active" data-st="all">全部会话 ({total})</button><button type="button" class="seg-pill tone-followup" data-st="followup">仅看需跟进 ({followup_count})</button><button type="button" class="seg-pill" data-st="noreply">未见人工回复 ({noreply_count})</button></div><select id="store" aria-label="筛选门店"><option value="">全部门店</option>{options}</select><select id="platform" aria-label="筛选平台"><option value="">全部平台</option><option>美团</option><option>淘宝闪购</option></select></div><div class="toolbar-group"><button type="button" class="action-btn" id="expand">展开当前原文</button><button type="button" class="action-btn" id="collapse">收起原文</button></div></div></div><div class="archive"><span>历史日期：</span>{links}</div>{''.join(cards)}<footer>原始数据及附件由 Mac mini 每日留档，不上传 GitHub；展示范围为目标日，跨日上下文单独折叠。打开平台会话可能更新已读状态；采集不发送回复、不处理退款或开票。规则提示仅辅助复核。</footer><script>
+.complaints{padding:16px 18px;margin:14px 0;background:white;border:1px solid #dce3ec;border-radius:12px;color:#334155}
+.complaints h2{font-size:16px;margin:0 0 8px;color:#0f172a}
+.complaint-row{display:grid;grid-template-columns:7em 1fr;gap:8px;border-top:1px solid #edf1f6;padding:9px 0;font-size:13px;line-height:1.6;color:#64748b}
+.complaint-row b{color:#1e293b}
+.complaint-row button{display:block;text-align:left;background:transparent;padding:1px;border:none;font:inherit;font-weight:600;color:#1e293b;cursor:pointer}
+.complaint-row button:hover{color:#1d4ed8}
+.complaint-row span{margin-right:8px}
+.complaint-row small{display:block;color:#92400e}
+@media(max-width:520px){.complaint-row{grid-template-columns:6em 1fr}.complaints{padding:12px}}
+</style><main><div class="page-header"><div class="header-top"><div>''' + f'''<h1>直营门店消息复盘</h1><p class="subtitle">消息日期：{esc(data['target_date'])} · 最近采集：{esc(data['generated_at'])} · 需跟进会话已自动置顶</p></div></div><div class="kpi-strip"><div class="kpi-box"><span>核验范围</span><strong>{good}/10</strong></div><div class="kpi-box"><span>当日会话 / 消息</span><strong>{total} <small style="font-size:12px;font-weight:600;color:#64748b">/ {messages}条</small></strong></div><div class="kpi-box {"is-alert" if followup_count else ""}"><span>需跟进核实</span><strong>{followup_count}</strong></div><div class="kpi-box {"is-warn" if noreply_count else ""}"><span>未见人工回复</span><strong>{noreply_count}</strong></div></div><details class="info-note"><summary>▸ 采集口径与注意事项（电脑版未展示正文的系统卡 {unavailable} 条）</summary><p>门店、AI、自动回复、系统及三方群聊记录分别保留；处理是否成功以实际业务记录为准。“已核验”表示当前平台可见范围检查通过；平台已删除、撤回正文或不可访问的历史无法恢复。语音和视频仅保留消息标记，如需收听或查看请到门店平台后台；音视频文件不保存，不影响采集状态。三方群聊为可选项，读取、归属或完整性异常时跳过并记录，不影响任务完成；普通顾客单聊的未解析或附件失败仍标为待复查。淘宝历史起点按滚动复核，美团按平台末尾提示核对。</p></details></div>{restore_warning}{complaint_panel(data, stores, issues)}<div class="coveragegrid">{''.join(coverage)}</div><div class="toolbar-wrap"><div class="toolbar"><div class="toolbar-group"><div class="seg-pills" id="statusFilter"><button type="button" class="seg-pill active" data-st="all">全部会话 ({total})</button><button type="button" class="seg-pill tone-followup" data-st="followup">仅看需跟进 ({followup_count})</button><button type="button" class="seg-pill" data-st="noreply">未见人工回复 ({noreply_count})</button></div><select id="store" aria-label="筛选门店"><option value="">全部门店</option>{options}</select><select id="platform" aria-label="筛选平台"><option value="">全部平台</option><option>美团</option><option>淘宝闪购</option></select></div><div class="toolbar-group"><button type="button" class="action-btn" id="expand">展开当前原文</button><button type="button" class="action-btn" id="collapse">收起原文</button></div></div></div><div class="archive"><span>历史日期：</span>{links}</div>{''.join(cards)}<footer>原始数据及附件由 Mac mini 每日留档，不上传 GitHub；展示范围为目标日，跨日上下文单独折叠。打开平台会话可能更新已读状态；采集不发送回复、不处理退款或开票。规则提示仅辅助复核。</footer><script>
 let activeStatus='all';
 function filter(){{
   const s=document.querySelector('#store').value,p=document.querySelector('#platform').value;
@@ -282,25 +318,42 @@ document.querySelectorAll('.coverage').forEach(btn=>btn.addEventListener('click'
   pl.value=same?'':btn.dataset.jumpPlatform;
   filter();
 }}));
+document.querySelectorAll('[data-case]').forEach(btn=>btn.onclick=()=>{{
+  document.querySelector('#store').value=btn.dataset.shop;
+  document.querySelector('#platform').value=btn.dataset.channel;
+  document.querySelector('[data-st="all"]').click();
+  const card=document.querySelector('.scope:not(.hidden) [data-case-index="'+btn.dataset.case+'"]');
+  if(card){{card.querySelector('.thread-details').open=true;card.scrollIntoView({{block:'center'}});}}
+}});
 document.querySelector('#expand').onclick=()=>document.querySelectorAll('.scope:not(.hidden) .session-card:not(.hidden) > .thread-details').forEach(x=>x.open=true);
 document.querySelector('#collapse').onclick=()=>document.querySelectorAll('details.thread-details,details.context').forEach(x=>x.open=false);
 </script></main></html>'''
 
 
-def build():
+def with_analysis(data, dates, generate=False):
+    try:
+        from customer_complaints import analysis
+        issues = analysis(data, OUT / data['target_date'], generate)
+    except Exception as error:
+        print('客诉摘要读取失败', type(error).__name__)
+        issues = None
+    return page(data, dates, issues)
+
+
+def build(generate=False):
     WEB.mkdir(parents=True, exist_ok=True)
     snapshots = sorted(OUT.glob('????-??-??/snapshot.json'), reverse=True)
     if not snapshots:
         return
     dates = [p.parent.name for p in snapshots]
+    latest = json.loads((OUT / 'latest.json').read_text())
+    (WEB / 'index.html').write_text(with_analysis(latest, dates, generate), encoding='utf-8')
     for source in snapshots:
         data = json.loads(source.read_text())
         attachments = source.parent / 'attachments'
         if attachments.exists():
             shutil.copytree(attachments, WEB / 'attachments', dirs_exist_ok=True)
-        (WEB / f'{data["target_date"]}.html').write_text(page(data, dates), encoding='utf-8')
-    latest = json.loads((OUT / 'latest.json').read_text())
-    (WEB / 'index.html').write_text(page(latest, dates), encoding='utf-8')
+        (WEB / f'{data["target_date"]}.html').write_text(with_analysis(data, dates), encoding='utf-8')
     print(f'客服消息网页：{WEB}/index.html')
 
 

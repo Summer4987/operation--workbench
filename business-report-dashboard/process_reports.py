@@ -1217,7 +1217,7 @@ def write_dashboard(payload: dict) -> Path:
   <script type="application/json" id="dashboard-data">{json_script(payload)}</script>
   <script>
     const payload = JSON.parse(document.getElementById('dashboard-data').textContent);
-    const records = payload.records || [];
+    let records = payload.records || [];
     const targetStores = payload.target_stores || [...new Set(records.map((item) => item.store))];
     const storeReportFiles = payload.store_report_files || {{}};
     const dates = [...new Set(records.map((item) => item.date).filter(Boolean))].sort().reverse();
