@@ -90,7 +90,7 @@ copy_if_exists(root / "PROJECT_TREE.md", stage / "PROJECT_TREE.md")
 copy_if_exists(root / "outputs/eleme_bid_dashboard/latest.json", stage / "outputs/eleme_bid_dashboard/latest.json")
 copy_tree_if_exists(root / "business-report-dashboard" / "dashboard", stage / "business-report-dashboard" / "dashboard")
 copy_tree_if_exists(root / "business-report-dashboard" / "direct-dashboard", stage / "business-report-dashboard" / "direct-dashboard")
-if "$DEPLOY_MODE" != "data-only" and ui_root.resolve() != root.resolve():
+if ui_root.resolve() != root.resolve():
     import importlib.util
     import json
     import sys
@@ -99,10 +99,10 @@ if "$DEPLOY_MODE" != "data-only" and ui_root.resolve() != root.resolve():
         spec = importlib.util.spec_from_file_location("ui_process_reports", pr_path)
         pr_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pr_mod)
-        for data_name, target_sub in (
-            ("latest.json", "dashboard"),
-            ("direct-latest.json", "direct-dashboard"),
-        ):
+        targets = [("direct-latest.json", "direct-dashboard")]
+        if "$DEPLOY_MODE" != "data-only":
+            targets.insert(0, ("latest.json", "dashboard"))
+        for data_name, target_sub in targets:
             payload_file = root / "business-report-dashboard" / "data" / data_name
             if payload_file.exists():
                 payload = json.loads(payload_file.read_text(encoding="utf-8"))

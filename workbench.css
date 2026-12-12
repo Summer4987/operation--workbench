@@ -1687,8 +1687,7 @@ h1, h2, h3, p {
 .embedded-board-bar strong { color: var(--ink); font-size: 14px; font-weight: 700; }
 .embedded-board-bar a { padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--brand); background: var(--surface); font-size: 12.5px; font-weight: 600; }
 .embedded-board-bar a:hover { border-color: var(--brand); background: var(--brand-soft); }
-.ordering-admin-frame, .inventory-board-frame, .tool-page-frame { display: block; width: 100%; min-height: calc(100vh - 165px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.ordering-admin-frame { border: 0; border-radius: 0; }
+.ordering-admin-frame, .inventory-board-frame, .tool-page-frame { display: block; width: 100%; min-height: calc(100vh - 150px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow-xs); }
 .tool-page-frame { margin-bottom: 16px; }
 .floor-plan-tool-frame { min-height: 820px; }
 

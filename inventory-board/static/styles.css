@@ -632,49 +632,49 @@ select {
   margin-top: 10px;
 }
 
-/* Clean Quiet White Cards for Healthy Stock; Sharp Semantic Alerts for Warn/Danger */
+/* Distinct Per-SKU Color Coding (Refined Clean Wash + Crisp 5px Left Bar) */
 .sku-card {
   position: relative;
   min-height: 138px;
   border-radius: 11px;
-  border: 1px solid var(--line);
-  background: #ffffff;
-  padding: 13px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, #dce3ec);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 9%, #ffffff) 0%, #ffffff 72%);
+  padding: 13px 14px 13px 16px;
   overflow: hidden;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
 .sku-card:hover {
-  border-color: #b6c4d6;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+  border-color: color-mix(in srgb, var(--accent) 60%, #94a3b8);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.07);
 }
 
 .sku-card::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
-  width: 3px;
-  background: #cbd5e1;
+  width: 5px;
+  background: var(--accent);
 }
 
 .sku-card.warn {
-  background: #fffdf7;
-  border-color: #fde68a;
+  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 76%);
+  border-color: #f59e0b;
 }
 
 .sku-card.warn::before {
-  width: 4px;
+  width: 5px;
   background: var(--warn);
 }
 
 .sku-card.danger {
-  background: #fffafa;
-  border-color: #fecaca;
+  background: linear-gradient(180deg, #fef2f2 0%, #ffffff 76%);
+  border-color: #ef4444;
 }
 
 .sku-card.danger::before {
-  width: 4px;
+  width: 5px;
   background: var(--danger);
 }
 
@@ -687,9 +687,14 @@ select {
 }
 
 .sku-code {
-  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 12%, #ffffff);
+  color: color-mix(in srgb, var(--accent) 88%, #0f172a);
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
 
@@ -697,16 +702,16 @@ select {
   min-height: 22px;
   border-radius: 6px;
   padding: 2px 8px;
-  color: #047857;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
+  color: #ffffff;
+  background: var(--accent);
+  border: 1px solid transparent;
   font-size: 11.5px;
   font-weight: 650;
 }
 
 .sku-card.warn .status-dot {
   background: #fffbeb;
-  border-color: #fde68a;
+  border-color: #fcd34d;
   color: #b45309;
   box-shadow: none;
 }
@@ -765,7 +770,7 @@ select {
   height: 6px;
   margin-top: 9px;
   border-radius: 999px;
-  background: #eef2f6;
+  background: color-mix(in srgb, var(--accent) 14%, #eef2f6);
   overflow: hidden;
 }
 
@@ -774,7 +779,7 @@ select {
   height: 100%;
   min-width: 3px;
   border-radius: inherit;
-  background: #2563eb;
+  background: var(--accent);
 }
 
 .sku-card.warn .meter span {
@@ -811,18 +816,18 @@ select {
   font-size: 13px;
 }
 
-.color-0 { --accent: #2d72d9; }
-.color-1 { --accent: #208a78; }
-.color-2 { --accent: #a15cbd; }
-.color-3 { --accent: #cb6b22; }
-.color-4 { --accent: #48752c; }
-.color-5 { --accent: #c0446c; }
-.color-6 { --accent: #5d6bd4; }
-.color-7 { --accent: #b58a12; }
-.color-8 { --accent: #0f7f9a; }
-.color-9 { --accent: #9a5b32; }
-.color-10 { --accent: #57702c; }
-.color-11 { --accent: #b34b42; }
+.color-0 { --accent: #2563eb; }
+.color-1 { --accent: #0d9488; }
+.color-2 { --accent: #7c3aed; }
+.color-3 { --accent: #ea580c; }
+.color-4 { --accent: #16a34a; }
+.color-5 { --accent: #e11d48; }
+.color-6 { --accent: #4f46e5; }
+.color-7 { --accent: #ca8a04; }
+.color-8 { --accent: #0891b2; }
+.color-9 { --accent: #c2410c; }
+.color-10 { --accent: #65a30d; }
+.color-11 { --accent: #c026d3; }
 
 .tag {
   display: inline-flex;
