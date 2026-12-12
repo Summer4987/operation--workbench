@@ -18,6 +18,7 @@ const state = {
   ...readInventoryLayout(),
   reordering: false,
   draggedSku: null,
+  movingSku: null,
   deliveryMonth: "",
   inboundTemplate: null,
 };
@@ -69,16 +70,18 @@ els.form.addEventListener("submit", async (event) => {
 });
 
 els.reorder.addEventListener("click", () => {
+  state.movingSku = null;
   state.reordering = !state.reordering;
   els.reorder.textContent = state.reordering ? "完成布局" : "调整布局";
   els.reorder.setAttribute("aria-pressed", String(state.reordering));
   els.orderMessage.textContent = state.reordering
-    ? "拖动或前后移动，点「另起一行」在此商品前换行。布局自动保存在当前浏览器。"
+    ? "可拖到行尾空位，或点「移动」再选「放在后面」。"
     : "布局自动保存在当前浏览器";
   renderInventory();
 });
 
 els.resetOrder.addEventListener("click", () => {
+  state.movingSku = null;
   state.cardOrder = [];
   state.rowStarts.clear();
   saveInventoryOrder("已恢复默认布局");
@@ -105,19 +108,36 @@ function saveInventoryOrder(message = "布局已保存到当前浏览器") {
 
 function moveInventoryCard(sku, targetSku, after = false) {
   if (!state.reordering || sku === targetSku) return;
-  const order = orderedInventory().map((item) => item.sku);
-  if (!order.includes(sku) || !order.includes(targetSku)) return;
-  // Keep manual row lengths stable when cards move across a boundary.
-  const breaks = order.map((key, index) => state.rowStarts.has(key) ? index : -1).filter(index => index > 0);
-  order.splice(order.indexOf(sku), 1);
-  order.splice(order.indexOf(targetSku) + (after ? 1 : 0), 0, sku);
-  state.cardOrder = order;
-  state.rowStarts = new Set(breaks.map(index => order[index]));
+  // Manual breaks separate groups. Only the browser decides where a full group wraps.
+  const groups = [];
+  for (const item of orderedInventory()) {
+    if (!groups.length || state.rowStarts.has(item.sku)) groups.push([]);
+    groups[groups.length - 1].push(item.sku);
+  }
+  const source = groups.find(group => group.includes(sku));
+  const target = groups.find(group => group.includes(targetSku));
+  if (!source || !target) return;
+  source.splice(source.indexOf(sku), 1);
+  target.splice(target.indexOf(targetSku) + (after ? 1 : 0), 0, sku);
+  state.cardOrder = groups.flat();
+  state.rowStarts = new Set(groups.filter(group => group.length).slice(1).map(group => group[0]));
+  state.movingSku = null;
   saveInventoryOrder();
   renderInventory();
 }
 
 els.grid.addEventListener("click", (event) => {
+  const move = event.target.closest("[data-place]");
+  if (state.reordering && move) {
+    const sku = move.closest(".sku-card").dataset.sku;
+    if (state.movingSku && state.movingSku !== sku) {
+      moveInventoryCard(state.movingSku, sku, true);
+    } else {
+      state.movingSku = state.movingSku ? null : sku;
+      renderInventory();
+    }
+    return;
+  }
   const split = event.target.closest("[data-row-break]");
   if (state.reordering && split) {
     const sku = split.closest(".sku-card").dataset.sku;
@@ -137,7 +157,9 @@ els.grid.addEventListener("click", (event) => {
   const direction = Number(button.dataset.orderMove);
   const target = cards[cards.indexOf(card) + direction];
   if (target) {
-    moveInventoryCard(card.dataset.sku, target.dataset.sku, direction > 0);
+    // At a break, step across it before passing the adjacent item.
+    const crossesBreak = (direction > 0 ? target : card).classList.contains("starts-row");
+    moveInventoryCard(card.dataset.sku, target.dataset.sku, crossesBreak ? direction < 0 : direction > 0);
     const moved = [...els.grid.querySelectorAll(".sku-card")].find((item) => item.dataset.sku === card.dataset.sku);
     const focus = moved?.querySelector(`[data-order-move="${direction}"]:not(:disabled)`) || moved?.querySelector("[data-order-move]:not(:disabled)");
     focus?.focus();
@@ -153,26 +175,41 @@ els.grid.addEventListener("dragstart", (event) => {
 });
 
 function clearDropTargets() {
-  els.grid.querySelectorAll(".order-drop-target").forEach((card) => card.classList.remove("order-drop-target"));
+  els.grid.querySelectorAll("[data-drop-side]").forEach(card => delete card.dataset.dropSide);
 }
-els.grid.addEventListener("dragover", (event) => {
+
+function dropPosition(event) {
   const card = event.target.closest(".sku-card");
-  if (!state.reordering || !state.draggedSku || !card) return;
+  if (card) {
+    const rect = card.getBoundingClientRect();
+    return {card, after: event.clientX >= rect.left + rect.width / 2};
+  }
+  // The unused columns after a short row belong to the grid itself.
+  let last;
+  for (const item of els.grid.querySelectorAll(".sku-card")) {
+    const rect = item.getBoundingClientRect();
+    if (event.clientY >= rect.top && event.clientY < rect.bottom && event.clientX >= rect.right) last = item;
+  }
+  return last && {card: last, after: true};
+}
+
+els.grid.addEventListener("dragover", (event) => {
+  if (!state.reordering || !state.draggedSku) return;
+  clearDropTargets();
+  const position = dropPosition(event);
+  if (!position || position.card.dataset.sku === state.draggedSku) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = "move";
-  clearDropTargets();
-  card.classList.add("order-drop-target");
+  position.card.dataset.dropSide = position.after ? "after" : "before";
 });
 els.grid.addEventListener("drop", (event) => {
-  const card = event.target.closest(".sku-card");
-  if (!state.reordering || !state.draggedSku || !card) return;
+  if (!state.reordering || !state.draggedSku) return;
   event.preventDefault();
+  const position = dropPosition(event);
   const from = state.draggedSku;
-  const to = card.dataset.sku;
-  const order = orderedInventory().map((item) => item.sku);
   state.draggedSku = null;
   clearDropTargets();
-  moveInventoryCard(from, to, order.indexOf(from) < order.indexOf(to));
+  if (position) moveInventoryCard(from, position.card.dataset.sku, position.after);
 });
 els.grid.addEventListener("dragend", () => { state.draggedSku = null; clearDropTargets(); });
 
@@ -273,6 +310,7 @@ function renderInventory() {
             <span class="order-drag-handle" draggable="true" title="拖动调整顺序">⠿ 拖动</span>
             <button type="button" data-order-move="-1" aria-label="${shortName(item.name)}前移" ${index === 0 ? "disabled" : ""}>前移</button>
             <button type="button" data-order-move="1" aria-label="${shortName(item.name)}后移" ${index === rows.length - 1 ? "disabled" : ""}>后移</button>
+            <button type="button" data-place aria-pressed="${state.movingSku === item.sku}">${!state.movingSku ? "移动" : state.movingSku === item.sku ? "取消移动" : "放在后面"}</button>
             <button type="button" data-row-break aria-pressed="${startsRow}" ${index === 0 && !startsRow ? "disabled" : ""}>${startsRow ? "取消换行" : "另起一行"}</button>
           </div>` : ""}
           <div class="sku-top">

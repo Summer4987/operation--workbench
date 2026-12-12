@@ -1040,7 +1040,9 @@ select {
 .order-drag-handle:active { cursor: grabbing; }
 .card-order-controls button { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); cursor: pointer; }
 .card-order-controls button:disabled { opacity: .35; cursor: default; }
-.sku-card.order-drop-target { outline: 3px solid var(--brand); outline-offset: 2px; }
+.stock-board .sku-card[data-drop-side="before"] { box-shadow: -4px 0 #2563eb; }
+.stock-board .sku-card[data-drop-side="after"] { box-shadow: 4px 0 #2563eb; }
+.stock-board .sku-card:has([data-place][aria-pressed="true"]) { outline: 2px solid #2563eb; }
 @media (max-width: 600px) { .inventory-order-toolbar #orderMessage { flex-basis: 100%; } }
 
 /* Compact stock view. Keep the shared order form at its original size. */
@@ -1085,14 +1087,14 @@ select {
 }
 
 .stock-board .sku-card.starts-row { grid-column-start: 1; }
-.stock-board .card-order-controls [data-row-break] {
-  flex: 1 0 100%;
+.stock-board .card-order-controls :is([data-row-break], [data-place]) {
+  flex: 1 0 45%;
   font-size: 12px;
   font-weight: 600;
   color: #315c80;
   border-color: #c2d4e1;
 }
-.stock-board .card-order-controls [data-row-break][aria-pressed="true"] {
+.stock-board .card-order-controls :is([data-row-break], [data-place])[aria-pressed="true"] {
   background: #e6eff7;
   border-color: #7294ad;
 }
