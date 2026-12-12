@@ -15,8 +15,15 @@ class Opening(unittest.TestCase):
         self.assertEqual(o.history(state,self.now,"dinner"),[[1,50,0.5,60,1]])
         self.assertFalse(o.history(state,self.now,"lunch"))
 
+    def test_observed_bid_is_not_simulated_target(self):
+        row=dict(type="decision",at=int(datetime(2026,12,12,11).timestamp()*1000),
+                 before=70,after=100,actual=500,expected=1000,simulation=True)
+        state={"logs":[row]}
+        self.assertEqual(o.history(state,self.now,"lunch"),[])
+        self.assertEqual(o.history(state,self.now,"lunch",True),[[1,None,0.5,70,1]])
+
     def test_limits(self):
-        def sample(n,s):return ['mt',50,None,n,s,[],[],[]]
+        def sample(n,s):return ['mt',50,None,n,s,[],[],[],n]
         inputs=dict(a=sample(3,.7),b=sample(1,.5),c=sample(3,1.4),d=sample(0,None))
         with patch.object(o.ai,'invoke',return_value='{"0":1,"1":1,"2":-1,"3":-1}'):
             d=o.plan(self.now,'lunch',inputs,False)

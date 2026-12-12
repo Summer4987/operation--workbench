@@ -11,7 +11,7 @@ else:
     import longxia_advisor as ai
 
 
-def history(state, now, meal):
+def history(state, now, meal, observations=False):
     start = 630 if meal=="lunch" else 1020
     dates = [(now.date()-timedelta(days=n)) for n in range(1,29)]
     days = {d.isoformat():[] for d in dates}
@@ -24,19 +24,19 @@ def history(state, now, meal):
         if row.get("at") and type(bid) is int and 30<=bid<=110 and bid%10==0:
             opened[parts[-2]] = bid
     for r in state.get("logs",[]):
-        if r.get("type")!="decision" or r.get("simulation") is not False:
+        if r.get("type")!="decision" or (not observations and r.get("simulation") is not False):
             continue
         dt = datetime.fromtimestamp(r["at"]/1000)
         minute = dt.hour*60+dt.minute-start
         day = dt.date().isoformat()
-        if day not in opened or not 0<=minute<=40:
+        if day not in days or (not observations and day not in opened) or not 0<=minute<=40:
             continue
         if all(type(r.get(k)) is int for k in ("expected","actual","before")):
             days[day].append((minute,r["expected"],r["actual"],r["before"]))
     records = []
     for n,d in enumerate(dates,1):
         key = d.isoformat()
-        if key not in opened:
+        if key not in opened and not (observations and days[key]):
             continue
         points = sorted(days[key])
         pace = None
@@ -48,7 +48,7 @@ def history(state, now, meal):
             first = points[0] if meal=="dinner" else (0,0,0,0)
             if last[0]-first[0]>=12 and first[0]<=12 and last[1]>first[1] and last[2]>=first[2]:
                 pace = round((last[2]-first[2])/(last[1]-first[1]),2)
-        records.append([n,opened[key],pace,typical, int((d.weekday()<5)==(now.weekday()<5))])
+        records.append([n,opened.get(key),pace,typical, int((d.weekday()<5)==(now.weekday()<5))])
     return records
 
 
@@ -59,8 +59,15 @@ def prepare(now,meal,data):
         if not re.fullmatch(r"[a-zA-Z0-9-]+",ident):
             raise ValueError("invalid shop")
         folder = ai.FLEET if tag=="mt" else ai.BASE/"xiong-eleme-fleet"
-        records = history(ai.meal.load(folder/f"state-{ident}.json"),now,meal)
+        state=ai.meal.load(folder/f"state-{ident}.json")
+        records = history(state,now,meal)
+        # The observed bid before an edit and reported consumption are real even in
+        # preview rounds. Never use the simulated "after" field as an opening price.
+        observed = history(state,now,meal,observations=True)
+        confirmed = sum(r[2] is not None for r in records)
         base = records[0][1] if records else 50
+        if confirmed<3:
+            records=observed
         matched = [r for r in records if r[4] and r[2] is not None]
         usable = [r for r in records if r[2] is not None]
         recent = (matched if len(matched)>=3 else usable)[:7]
@@ -68,7 +75,7 @@ def prepare(now,meal,data):
         # Incomplete days may contribute the last confirmed price, never a fake zero.
         inputs[key] = [tag,base,records[0] if records and records[0][0]==1 else None,
                        len(speeds),round(median(speeds),2) if speeds else None,
-                       [r[3] for r in recent],value[2],value[3]]
+                       [r[3] for r in recent],value[2],value[3],confirmed]
     return inputs
 
 
@@ -82,7 +89,7 @@ def plan(now,meal,inputs,live):
               "目标按分时计划均匀花费，留足高峰预算。以近期同餐段实际速度为主，昨日及转化为辅。"
               "速度显著快于1优先降，持续慢且转化稳才加；相互矛盾或不足则维持。"
               "输入[平台,上次开场分,昨日[距今天数,开场分,前40分钟内实际与计划消耗比,期间典型出价分,是否同类日],"
-              "近期样本数,近期速度中位数,对应典型出价分列表,昨日全天指标,过去五周同星期均值]。"
+              "近期样本数,近期速度中位数,对应典型出价分列表,昨日全天指标,过去五周同星期均值,有完整实盘开场记录的天数]。实盘不足3天时速度包含平台观察值，不推断因果。"
               "指标是订单、曝光、进店率、下单率、新客单量。空值意味着未知。"
               +json.dumps(dict(enumerate(inputs.values())),allow_nan=False))
     choices = {}
@@ -97,13 +104,13 @@ def plan(now,meal,inputs,live):
         except (ValueError,OSError,RuntimeError,subprocess.SubprocessError) as exc:
             doc["errors"][provider]=type(exc).__name__
             choices={}
-    for i,(key,(_,base,yesterday,n,speed,_,_,_)) in enumerate(inputs.items()):
+    for i,(key,(_,base,yesterday,n,speed,_,_,_,confirmed)) in enumerate(inputs.items()):
         delta = choices.get(str(i),0)
         # A single slow day is insufficient evidence to increase. Never chase an overspent opening.
-        if speed is None or (delta>0 and (n<2 or speed>=0.95 or
+        if speed is None or (confirmed<3 and n<3) or (delta>0 and (n<2 or speed>=0.95 or
                 (yesterday and yesterday[2] is not None and yesterday[2]>1.1))):
             delta=0
         if delta<0 and speed<=1 and not (yesterday and yesterday[2] is not None and yesterday[2]>1.1):
             delta=0
-        doc["rows"][key]=dict(base=base,bid=max(30,min(110,base+delta*10)),samples=n,speed=speed)
+        doc["rows"][key]=dict(base=base,bid=max(30,min(110,base+delta*10)),samples=n,speed=speed,confirmed=confirmed)
     return doc
