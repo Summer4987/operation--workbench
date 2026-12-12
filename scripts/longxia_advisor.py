@@ -96,7 +96,7 @@ def invoke(provider, prompt):
             run([agy,"login","--status"], tmp, timeout=10)
         except RuntimeError:
             raise RuntimeError("需登录")
-        return run([agy,"--sandbox","--mode","plan","--disable-slash-commands",
+        return run([agy,"--model","gemini-4-neon-low","--sandbox","--mode","plan","--disable-slash-commands",
                     "--print-timeout","90s","-p",prompt], tmp)
 
 

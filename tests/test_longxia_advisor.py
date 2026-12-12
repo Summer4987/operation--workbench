@@ -32,6 +32,14 @@ class Advisor(unittest.TestCase):
             self.data["0"]["today"] = dict(bid=1.1,maxBid=1.1,spend=20,expected=40)
             self.assertEqual(a.advise(self.data,True)[1]["0"],3)
 
+    def test_backup_uses_verified_model(self):
+        with patch.object(a,"run",return_value='{"0":0}') as run:
+            a.invoke("Antigravity","test")
+            args = run.call_args.args[0]
+            self.assertEqual(args[args.index("--model")+1],"gemini-4-neon-low")
+            self.assertIn("--sandbox",args)
+            self.assertEqual(args[args.index("--mode")+1],"plan")
+
     def test_timeout(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(subprocess.TimeoutExpired):
             a.run([sys.executable,"-c","import time; time.sleep(10)"],tmp,timeout=.1)
