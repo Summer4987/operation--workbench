@@ -12,7 +12,8 @@ from datetime import datetime
 from pathlib import Path
 
 from atomic_io import atomic_write_text
-from business_recap import ACTIONS, FIELDS, advise, build, daily, load, realtime, shift
+from recap_language import narrate, change
+from business_recap import add_complaints, ACTIONS, FIELDS, advise, build, daily, load, realtime, shift
 from longxia_advisor import ROOT, invoke
 
 CODE = Path(__file__).resolve().parents[1]
@@ -58,20 +59,29 @@ def refresh():
     reports.sort(key=lambda r:(r['day'],SLOTS[r['period']]),reverse=True)
     if not reports:
         raise ValueError('无复盘')
+    lunches={r['day']:r for r in reports if r['period']=='午间'}
+    for r in reports[:22]:
+        if r['period']=='全天':
+            rows={(r['day'],s['store'],p['platform']):p['now'] for s in r['stores'] for p in s['parts']}
+            if any('complaints' in x and 'topics' not in x for x in rows.values()):
+                add_complaints(ROOT,r['day'],rows)
+        narrate(r,lunches.get(r['day']) if r['period']=='晚间' else None)
     raw = json.dumps(dict(reports=reports[:22],fields=FIELDS,actions=ACTIONS),ensure_ascii=False)
     atomic_write_text(OUT/'latest.json',raw)
     publish('business-recap.json',raw.encode())
 
 
 def brief(report):
-    changes = '，'.join(f'{k}{v:+.0f}单' for k,v in report['platforms'].items())
-    n,delta,_ = report['metrics']['orders']
-    text = [f"【经营复盘｜{report['period']}】{report['day']} {report['stamp']}",
-            f"{report['count']}家可比门店共{n:.0f}单，较上周同期{delta:+.0f}单。{changes}。"]
-    for sign,label in [(-1,'优先排查'),(1,'值得复盘')]:
+    lunch=load(OUT/(report['day']+'-13.json')) if report['period']=='晚间' else None
+    narrate(report,lunch)
+    text = [f"【经营复盘｜{report['period']}】{report['day']} {report['stamp']}",report['headline']]
+    for sign in (-1,1):
         r = next((s for s in report['stores'] if (s['diff'] or 0)*sign>0),None)
         if r:
-            text.append(f"{label} · {r['store']}{r['diff']:+.0f}单，{r['summary']}。{r.get('tip') or ACTIONS[r['action']]}")
+            story=r['story']
+            text.append(f"{r['store']}{change(r['diff'])}。{story['short']}。{story['why']}")
+            if not report['stamp']:
+                text.append(story['next'])
     text.append('详情见看板左侧的 AI 经营复盘。')
     return '\n'.join(text)
 

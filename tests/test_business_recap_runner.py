@@ -16,7 +16,7 @@ class TestRunner(unittest.TestCase):
     def test_notice(self):
         rows={(day,'甲',p):{'orders':orders} for day,orders in
               [('2026-12-11',30),('2026-12-04',40)] for p in rec.PLATFORMS}
-        self.assertIn('甲-20单',brief(rec.build(rows,'2026-12-11')))
+        self.assertIn('甲少了20单',brief(rec.build(rows,'2026-12-11')))
 
 
 if __name__ == '__main__':

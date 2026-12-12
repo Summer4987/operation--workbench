@@ -84,17 +84,32 @@ def daily(root, day):
                 key = d, name(r['store']), platform(r['platform'])
                 if key in rows and r.get('status') == 'ok' and r.get('date') == d:
                     rows[key].update({k:number(r.get(k)) for k in metrics if number(r.get(k)) is not None})
-        folder = out / 'customer_messages' / d
-        snap = load(folder / 'snapshot.json')
-        if snap.get('target_date') == d:
-            from customer_complaints import analysis
-            issues = analysis(snap, folder, generate=False)
-            if issues is not None:
-                for ident, scope in snap['scopes'].items():
-                    key = d, name(scope['store']), platform(scope['platform'])
-                    if key in rows and scope.get('status') == 'ready' and scope.get('list_complete'):
-                        rows[key]['complaints'] = sum(1 for (s,_),v in issues.items() if s == ident and v)
+        add_complaints(root,d,rows)
     return rows
+
+
+def add_complaints(root,d,rows):
+    # Match the cached classification to its original snapshot. Only export fixed labels.
+    topics = {'漏送或错送':('漏送','少送','错送','漏餐','少餐','错餐'),
+              '餐具':('餐具','筷子'), '送达时间':('超时','迟到','送晚'),
+              '餐品温度':('凉','冷','未加热'), '异物':('异物','头发'),
+              '包装':('包装','洒了','撒了','漏汤'), '口味':('口味','太咸','太辣')}
+    folder = root / 'outputs/customer_messages' / d
+    snap = load(folder / 'snapshot.json')
+    if snap.get('target_date') != d:
+        return
+    from customer_complaints import analysis
+    issues = analysis(snap,folder,generate=False)
+    if issues is None:
+        return
+    for ident,scope in snap['scopes'].items():
+        key = d,name(scope['store']),platform(scope['platform'])
+        if key in rows and scope.get('status')=='ready' and scope.get('list_complete'):
+            notes=[v for (sid,_),v in issues.items() if sid==ident and v]
+            rows[key]['complaints']=len(notes)
+            rows[key]['topics']=[label for label,words in topics.items()
+                                 if any(w in note for note in notes for w in words)]
+
 
 
 def realtime(root, day, hour):
@@ -213,10 +228,12 @@ def advise(report, invoke):
     facts = {}
     for i,r in enumerate(report['stores']):
         facts[str(i)] = {k:r[k] for k in ('diff','parts','choices','median','week','lastWeek')}
-    prompt = """你是外卖经营分析师。逐店对照上周同日、近两周、曝光进店下单估算贡献、客群、推广回报、毛利及评价样本。
-每店从 choices 选最值得核查的一项，增长优先挑可验证经验，下降优先定位薄弱环节。
-样本评分非门店分，客诉非因果，缺值未知。只返回 JSON 对象，键为全部编号，值为数组 [所选项,一句具体可执行的核查或对照试验建议]。
-建议限四十个汉字，不写任何数字，不下因果结论，不改预算或出价，不编造活动。""" + json.dumps(facts,ensure_ascii=False)
+    prompt = """你是给餐饮老板汇报的店长。每家店选一个最值得做的事，用日常口语说清具体要看哪样菜、哪项优惠或哪类顾客。
+系统已算好上周同日的单量变化、新老客、进店和下单、毛利、推广和客诉。先读这些结果，别再叫老板自己算。
+增长时给一个其他店能试的小做法。下降时只指出一个还缺证据的问题。只有快报时，说清下一步最值得等哪个数据。
+不能编造活动、断言因果、改预算出价。缺数据不等于零，评价样本不是门店总评分。
+不要写核查、复测、漏斗、口径、拆解、对标、维度、验证、复盘、掉单环节等术语。不要写数字。
+只返回 JSON 对象，每个编号对应数组 [从 choices 原样选的一项,一句不超过三十五个汉字的建议]。""" + json.dumps(facts,ensure_ascii=False)
     result = json.loads(invoke('Codex',prompt,timeout=150))
     picks = []
     for i,r in enumerate(report['stores']):
@@ -225,5 +242,6 @@ def advise(report, invoke):
             raise ValueError('不符合复盘格式')
         picks.append((key,tip))
     for r,(key,tip) in zip(report['stores'],picks):
-        r.update(action=key,tip=tip)
+        jargon=('核查','复测','漏斗','口径','拆解','对标','维度','验证','复盘','归因','触达','环节','同期','对照','转化','基准','拉通','预算','出价')
+        r.update(action=key,tip=tip,plainTip=not any(word in tip for word in jargon))
     report['provider']='Codex'
