@@ -22,7 +22,7 @@ SLOTS = {'全天':'daily','午间':'13','晚间':'20'}
 
 
 def publish(filename, raw):
-    assert filename in ('business-recap.json','business-recap.js','business-recap.css')
+    assert filename in ('business-recap.json','business-recap.js','business-recap.css','index.html')
     command = (f'set -e; cd {REMOTE}; tmp=$(mktemp .recap.XXXXXX); '
                'trap \'rm -f "$tmp"\' EXIT; cat > "$tmp"; '
                f'echo "{hashlib.sha256(raw).hexdigest()}  $tmp" | sha256sum -c - >/dev/null; '
@@ -30,6 +30,25 @@ def publish(filename, raw):
     subprocess.run(['/usr/bin/ssh','-o','BatchMode=yes','-o','ConnectTimeout=10',
                     '-i',str(Path.home()/'.ssh/xiong_operation_cloud_ed25519'),
                     'ubuntu@139.155.148.169',command],input=raw,timeout=35,check=True)
+
+
+def publish_home():
+    # Preserve the active dashboard asset versions. Refuse unrelated HTML drift.
+    import re
+    remote = subprocess.check_output(['/usr/bin/ssh','-o','BatchMode=yes','-i',
+        str(Path.home()/'.ssh/xiong_operation_cloud_ed25519'),'ubuntu@139.155.148.169',
+        f'cat {REMOTE}/index.html'],timeout=25).decode()
+    template = (CODE/'index.html').read_text()
+    def without_module(html):
+        return ''.join(line for line in html.splitlines(True)
+                       if 'business-recap.' not in line and 'id="businessRecap"' not in line)
+    versions = dict(re.findall(r'\./([a-z.-]+)\?v=([a-zA-Z0-9-]+)"',remote))
+    for asset,version in versions.items():
+        if not asset.startswith('business-recap'):
+            template = re.sub(r'\./'+re.escape(asset)+r'\?v=[^"]+',f'./{asset}?v={version}',template)
+    if without_module(template)!=without_module(remote):
+        raise RuntimeError('首页存在其他变更，停止发布')
+    publish('index.html',template.encode())
 
 
 def refresh():
@@ -130,5 +149,6 @@ if __name__=='__main__':
             elif args.assets:
                 for file in ('business-recap.css','business-recap.js'):
                     publish(file,(CODE/file).read_bytes())
+                publish_home()
             else:
                 run(args)
