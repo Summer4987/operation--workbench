@@ -19,7 +19,7 @@ class BidAI(unittest.TestCase):
     def test_bad_outputs_fall_back_to_rules(self):
         with patch.object(b.ai,'invoke',side_effect=['{"0":[0,0,3],"1":[10,10,1]}',RuntimeError()]):
             self.assertEqual(b.build(self.now,self.data,True)['rows'],{})
-        self.assertIn(625,b.SLOTS)
+        self.assertEqual(b.SLOTS,list(range(628,750,3))+list(range(1018,1200,3)))
         self.assertNotIn(750,b.SLOTS)
 
     def test_manual_pause_is_platform_specific(self):

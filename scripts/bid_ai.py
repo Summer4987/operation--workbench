@@ -14,7 +14,7 @@ else:
     import longxia_advisor as ai
 
 OUT = ai.ROOT / "outputs/bid_ai"
-SLOTS = [*range(625, 675, 5), *range(675, 750, 15), *range(1015, 1200, 15)]
+SLOTS = [*range(628, 750, 3), *range(1018, 1200, 3)]
 
 
 def short(name):
@@ -53,7 +53,7 @@ def collect(now):
                 avg.append(round(mean(known),4) if len(known)>=3 else None)
             timestamp = (s.get("snapshotAt") if tag=="mt" else doc.get("generatedAt")) or 0
             live = None
-            if (doc.get("day")==today and -5<=now.timestamp()-timestamp/1000<=600
+            if (doc.get("day")==today and -5<=now.timestamp()-timestamp/1000<=300
                     and not doc.get('error') and not s.get("pending")
                     and all(type(s.get(k)) is int for k in ("spend","expected","bid"))):
                 live = [s[k] for k in ("spend","expected","bid")]
@@ -107,7 +107,7 @@ def build(now,data,live):
               + now.strftime("%H:%M")+json.dumps(dict(enumerate(inputs)),allow_nan=False))
     for provider in ("Codex","Antigravity"):
         try:
-            rows = parse(ai.invoke(provider,prompt),data)
+            rows = parse(ai.invoke(provider,prompt,timeout=75),data)
             for key,row in rows.items():
                 if row[3]==3 and (not data[key][4] or not 630<=now.hour*60+now.minute<675):
                     row[3]=5
@@ -123,7 +123,7 @@ def build(now,data,live):
 def main():
     now = datetime.now()
     live = sys.argv[1:]==["--scheduled"]
-    if live and not any(0<=now.hour*60+now.minute-t<4 for t in SLOTS):
+    if live and not any(0<=now.hour*60+now.minute-t<2 for t in SLOTS):
         return
     os.umask(0o077)
     OUT.mkdir(parents=True,exist_ok=True)

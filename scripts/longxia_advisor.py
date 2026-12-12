@@ -79,7 +79,7 @@ def run(args, cwd, stdin="", timeout=100):
         return out.strip()
 
 
-def invoke(provider, prompt):
+def invoke(provider, prompt, timeout=100):
     with tempfile.TemporaryDirectory() as tmp:
         if provider == "Codex":
             try:
@@ -91,7 +91,7 @@ def invoke(provider, prompt):
             output = Path(tmp)/"reply"
             run([BASE/"xiong-operation/codex-cli/codex", "exec", "--ignore-user-config",
                  "--ephemeral", "--skip-git-repo-check", "--disable", "shell_tool",
-                 "-s","read-only","-c",'model_reasoning_effort="low"',"-o",output,"-"], tmp, prompt)
+                 "-s","read-only","-c",'model_reasoning_effort="low"',"-o",output,"-"], tmp, prompt, timeout=timeout)
             return output.read_text()
         agy = Path.home()/".local/bin/agy"
         try:
@@ -99,7 +99,7 @@ def invoke(provider, prompt):
         except RuntimeError:
             raise RuntimeError("需登录")
         return run([agy,"--model","gemini-4-neon-low","--sandbox","--mode","plan","--disable-slash-commands",
-                    "--print-timeout","90s","-p",prompt], tmp)
+                    "--print-timeout",f"{timeout-5}s","-p",prompt], tmp, timeout=timeout)
 
 
 def advise(data, live, providers=("Codex","Antigravity")):
