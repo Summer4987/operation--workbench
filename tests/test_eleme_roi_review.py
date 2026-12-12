@@ -30,3 +30,11 @@ class ReviewTests(unittest.TestCase):
                             ("万松园", self.text.replace("12-12", "12-11")), ("万松园", self.text.replace("60次", "-"))]:
             with self.assertRaises(ValueError):
                 roi.promotion(text, store, self.at)
+
+    def test_stale_modal(self):
+        values = roi.promotion(self.text, "万松园", self.at)
+        reports = {"2026-12-12": {"cost": 75.47, "click": 60}, "2026-12-11": {"cost": 162.67, "click": 135}}
+        self.assertTrue(roi.matches(values, reports, self.at.date()))
+        reports["2026-12-11"]["click"] = 107
+        self.assertFalse(roi.matches(values, reports, self.at.date()))
+        self.assertFalse(roi.matches(values, {}, self.at.date()))

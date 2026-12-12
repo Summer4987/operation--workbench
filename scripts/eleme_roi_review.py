@@ -85,6 +85,25 @@ def business(page, rt, day):
     return result
 
 
+def report_key(response, sid):
+    if "method=findTotalReport" not in response.url or response.request.method != "POST":
+        return None
+    q = response.request.post_data_json["params"]["params"][1]
+    day = q.get("reportStartDate")
+    if (q.get("shopIds") == [int(sid)] and q.get("reportEndDate") == day
+            and q.get("reportTypeEnum") == "ALL"):
+        return day
+    return None
+
+
+def matches(values, reports, day):
+    for i, value in enumerate(values):
+        data = reports.get(str(day-timedelta(days=i)), {})
+        if data.get("cost") != value["spend"] or data.get("click") != value["promo_visits"]:
+            return False
+    return True
+
+
 def ads(page, stores):
     page.goto(PROMO, wait_until="commit")
     page.get_by_text("熊小小牛排饭pokebear（全国）", exact=True).first.wait_for()
@@ -96,17 +115,33 @@ def ads(page, stores):
             sid = re.search(r"ID[：:]\s*(\d+)", row.inner_text())[1]
             if sid not in stores or sid in result:
                 raise RuntimeError("推广门店清单不符")
+            reports = {}
+            def capture(response):
+                key = report_key(response, sid)
+                if key:
+                    reports[key] = response
+            page.on("response", capture)
             row.get_by_text("查看数据", exact=True).click()
             modal = page.locator(".ant-modal:visible")
             modal.wait_for()
             try:
-                for _ in range(24):
-                    try:
-                        result[sid] = promotion(modal.inner_text(), stores[sid], now())
+                for _ in range(50):
+                    if len(reports) >= 2:
                         break
+                    page.wait_for_timeout(180)
+                data = {key: res.json().get("result", {}).get("data") or {}
+                        for key, res in reports.items() if res.ok}
+                for _ in range(12):
+                    try:
+                        values = promotion(modal.inner_text(), stores[sid], now())
+                        if matches(values, data, now().date()):
+                            result[sid] = values
+                            break
+                        page.wait_for_timeout(250)
                     except (ValueError, IndexError):
                         page.wait_for_timeout(250)
             finally:
+                page.remove_listener("response", capture)
                 modal.locator(".ant-modal-close").click()
                 modal.wait_for(state="hidden")
         if not advance(page, page, rows.first.inner_text()):
