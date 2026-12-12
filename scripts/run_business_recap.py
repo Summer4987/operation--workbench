@@ -1,0 +1,134 @@
+"""Scheduled Mac mini runner. Preview is the default, backfills never notify."""
+from __future__ import annotations
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from atomic_io import atomic_write_text
+from business_recap import ACTIONS, FIELDS, advise, build, daily, load, realtime, shift
+from longxia_advisor import ROOT, invoke
+
+CODE = Path(__file__).resolve().parents[1]
+OUT = ROOT / 'outputs/business_recap'
+REMOTE = '/var/www/html/operation-workbench'
+SLOTS = {'全天':'daily','午间':'13','晚间':'20'}
+
+
+def publish(filename, raw):
+    assert filename in ('business-recap.json','business-recap.js','business-recap.css')
+    command = (f'set -e; cd {REMOTE}; tmp=$(mktemp .recap.XXXXXX); '
+               'trap \'rm -f "$tmp"\' EXIT; cat > "$tmp"; '
+               f'echo "{hashlib.sha256(raw).hexdigest()}  $tmp" | sha256sum -c - >/dev/null; '
+               f'chmod 644 "$tmp"; mv "$tmp" {filename}')
+    subprocess.run(['/usr/bin/ssh','-o','BatchMode=yes','-o','ConnectTimeout=10',
+                    '-i',str(Path.home()/'.ssh/xiong_operation_cloud_ed25519'),
+                    'ubuntu@139.155.148.169',command],input=raw,timeout=35,check=True)
+
+
+def refresh():
+    reports = [load(f) for f in sorted(OUT.glob('????-??-??-*.json'),reverse=True)]
+    reports = [r for r in reports if r.get('stores')]
+    reports.sort(key=lambda r:(r['day'],SLOTS[r['period']]),reverse=True)
+    if not reports:
+        raise ValueError('无复盘')
+    raw = json.dumps(dict(reports=reports[:22],fields=FIELDS,actions=ACTIONS),ensure_ascii=False)
+    atomic_write_text(OUT/'latest.json',raw)
+    publish('business-recap.json',raw.encode())
+
+
+def brief(report):
+    changes = '，'.join(f'{k}{v:+.0f}单' for k,v in report['platforms'].items())
+    n,delta,_ = report['metrics']['orders']
+    text = [f"【经营复盘｜{report['period']}】{report['day']} {report['stamp']}",
+            f"{report['count']}家可比门店共{n:.0f}单，较上周同期{delta:+.0f}单。{changes}。"]
+    for sign,label in [(-1,'优先排查'),(1,'值得复盘')]:
+        r = next((s for s in report['stores'] if (s['diff'] or 0)*sign>0),None)
+        if r:
+            text.append(f"{label} · {r['store']}{r['diff']:+.0f}单，{r['summary']}。{r.get('tip') or ACTIONS[r['action']]}")
+    text.append('详情见品牌经营总览的经营复盘。')
+    return '\n'.join(text)
+
+
+def scheduled(now):
+    t = now.hour*60+now.minute
+    day = now.date().isoformat()
+    if 8*60+15 <= t <= 12*60+45:
+        return shift(day,1),'全天'
+    if 13*60+15 <= t <= 14*60+15:
+        return day,'午间'
+    if 20*60+30 <= t <= 21*60+30:
+        return day,'晚间'
+
+
+def run(args):
+    slot = scheduled(datetime.now()) if args.scheduled else (args.day,args.period)
+    if not slot:
+        return
+    day,period = slot
+    path = OUT / f'{day}-{SLOTS[period]}.json'
+    done = path.with_suffix('.published')
+    if args.scheduled and done.exists():
+        return
+    report = load(path) if args.scheduled else {}
+    if not report:
+        if period == '全天':
+            rows,stamps = daily(ROOT,day),{}
+        else:
+            rows,stamps = realtime(ROOT,day,SLOTS[period])
+        last = {'全天':765,'午间':855,'晚间':1290}[period]
+        now = datetime.now()
+        if args.scheduled and now.hour*60+now.minute < last and sum(d==day and 'orders' in row for (d,_,_),row in rows.items()) < 32:
+            print(day,period,'等待双平台门店数据')
+            return
+        report = build(rows,day,period,stamps)
+        if not args.rules:
+            try:
+                advise(report,invoke)
+            except Exception as exc:
+                print('采用规则分析',type(exc).__name__,file=sys.stderr)
+        print(report['provider'],brief(report))
+        if not (args.save or args.scheduled):
+            return
+        atomic_write_text(path,json.dumps(report,ensure_ascii=False))
+    if args.scheduled:
+        refresh()
+        if period!='午间' or any((r['diff'] or 0)<=-15 and r['orders']<=-4*r['diff'] for r in report['stores']):
+            sys.path.insert(0,str(ROOT/'scripts'))
+            from ops_notify import notify
+            if not notify(brief(report)):
+                raise RuntimeError('通知未送达')
+        atomic_write_text(done,datetime.now().isoformat())
+
+
+if __name__=='__main__':
+    p = argparse.ArgumentParser()
+    mode = p.add_mutually_exclusive_group(required=True)
+    for flag in ('scheduled','publish','assets'):
+        mode.add_argument('--'+flag,action='store_true')
+    mode.add_argument('--day')
+    p.add_argument('--period',choices=SLOTS,default='全天')
+    p.add_argument('--rules',action='store_true')
+    p.add_argument('--save',action='store_true')
+    args=p.parse_args()
+    if args.day and not args.save:
+        run(args)
+    else:
+        if 'mini' not in socket.gethostname().lower() or ROOT.name!='production':
+            raise SystemExit('仅生产主机可写入')
+        OUT.mkdir(parents=True,exist_ok=True)
+        with (OUT/'lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            if args.publish:
+                refresh()
+            elif args.assets:
+                for file in ('business-recap.css','business-recap.js'):
+                    publish(file,(CODE/file).read_bytes())
+            else:
+                run(args)
