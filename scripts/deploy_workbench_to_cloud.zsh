@@ -311,6 +311,12 @@ if [[ "$DEPLOY_MODE" == "full" ]]; then
   rsync -az -e "ssh ${SSH_OPTS[*]}" "$STAGE_DIR/outputs/realtime_order_income/" "$SERVER:$REMOTE_DIR/outputs/realtime_order_income/"
 elif [[ "$DEPLOY_MODE" == "data-only" ]]; then
   ssh "${SSH_OPTS[@]}" "$SERVER" "mkdir -p '$REMOTE_DIR/data' '$REMOTE_DIR/business-report-dashboard/data' '$REMOTE_DIR/business-report-dashboard/direct-dashboard' '$REMOTE_DIR/outputs/agent_mobile' '$REMOTE_DIR/outputs/realtime_order_income' '$REMOTE_DIR/outputs/promo_budget_preview'"
+  # The installed publisher uses the verified UI checkout. Ship the scripts
+  # matching its index before updating that index, even on scheduled refreshes.
+  if [[ "$UI_SOURCE_ROOT" != "$ROOT" ]]; then
+    rsync -az --checksum --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r -e "ssh ${SSH_OPTS[*]}" \
+      "$STAGE_DIR/workbench.css" "$STAGE_DIR/workbench.js" "$SERVER:$REMOTE_DIR/"
+  fi
   rsync -az --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
     -e "ssh ${SSH_OPTS[*]}" \
     "$STAGE_DIR/index.html" "$STAGE_DIR/account-session.js" "$STAGE_DIR/order-margin.js" "$STAGE_DIR/agent.html" \
@@ -437,6 +443,10 @@ if [[ "$ELEME_FEED_MANAGED" == 0 ]]; then
 fi
 
 if [[ "$DEPLOY_MODE" == "data-only" ]]; then
+  if [[ "$UI_SOURCE_ROOT" != "$ROOT" ]]; then
+    verify_remote_file "workbench.css" "$STAGE_DIR/workbench.css"
+    verify_remote_file "workbench.js" "$STAGE_DIR/workbench.js"
+  fi
   verify_remote_file "index.html" "$STAGE_DIR/index.html"
   verify_remote_file "agent.html" "$STAGE_DIR/agent.html"
   verify_remote_file "outputs/agent_mobile/latest.json" "$STAGE_DIR/outputs/agent_mobile/latest.json"
