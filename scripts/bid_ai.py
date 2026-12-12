@@ -9,11 +9,12 @@ from datetime import datetime, timedelta
 from statistics import mean
 
 if __package__:
-    from . import longxia_advisor as ai
+    from . import longxia_advisor as ai, opening_ai
 else:
-    import longxia_advisor as ai
+    import longxia_advisor as ai, opening_ai
 
 OUT = ai.ROOT / "outputs/bid_ai"
+OPENINGS = {588:"lunch",978:"dinner"}
 SLOTS = [*range(628, 750, 3), *range(1018, 1200, 3)]
 
 
@@ -51,7 +52,7 @@ def collect(now):
             for column in zip(*values[1:]):
                 known = [x for x in column if x is not None]
                 avg.append(round(mean(known),4) if len(known)>=3 else None)
-            timestamp = (s.get("snapshotAt") if tag=="mt" else doc.get("generatedAt")) or 0
+            timestamp = (s.get("dataUpdatedAt",s.get("snapshotAt")) if tag=="mt" else doc.get("generatedAt")) or 0
             live = None
             if (doc.get("day")==today and -5<=now.timestamp()-timestamp/1000<=300
                     and not doc.get('error') and not s.get("pending")
@@ -123,12 +124,28 @@ def build(now,data,live):
 def main():
     now = datetime.now()
     live = sys.argv[1:]==["--scheduled"]
-    if live and not any(0<=now.hour*60+now.minute-t<2 for t in SLOTS):
+    opening = next((m for t,m in OPENINGS.items() if 0<=now.hour*60+now.minute-t<5),None) if live else None
+    if sys.argv[1:] in (["--opening-lunch"],["--opening-dinner"]):
+        opening = sys.argv[1].split("-")[-1]
+    if live and not opening and not any(0<=now.hour*60+now.minute-t<2 for t in SLOTS):
         return
     os.umask(0o077)
     OUT.mkdir(parents=True,exist_ok=True)
     with (OUT/("lock" if live else "test-lock")).open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_NB|fcntl.LOCK_EX)
+        if opening:
+            path = OUT/(("opening-" if live else "preview-opening-")+opening+".json")
+            if live and ai.meal.load(path).get("day")==now.date().isoformat():
+                return
+            inputs = opening_ai.prepare(now,opening,collect(now))
+            doc = opening_ai.plan(now,opening,inputs,live)
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(doc))
+            temp.replace(path)
+            if live:
+                (OUT/(doc["day"]+"-"+opening+".json")).write_text(json.dumps(dict(doc,inputs=inputs)))
+            print(opening,doc["provider"],len(doc["rows"]),doc["errors"])
+            return
         try:
             data = collect(now)
             doc = build(now,data,live)

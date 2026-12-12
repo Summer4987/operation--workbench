@@ -1,0 +1,28 @@
+import unittest
+from datetime import datetime
+from unittest.mock import patch
+from scripts import opening_ai as o
+
+class Opening(unittest.TestCase):
+    now=datetime(2026,12,13,9,48)
+
+    def test_increment_and_preview(self):
+        def row(minute,actual,expected,simulation=False):
+            return dict(type="decision",at=int(datetime(2026,12,12,17,minute).timestamp()*1000),
+                        before=60,expected=expected,actual=actual,simulation=simulation)
+        state={"openingBids":{"a|2026-12-12|dinner":dict(at=1,bid=50)},
+               "logs":[row(2,10000,12000),row(32,11000,14000),row(38,22000,15000,True)]}
+        self.assertEqual(o.history(state,self.now,"dinner"),[[1,50,0.5,60,1]])
+        self.assertFalse(o.history(state,self.now,"lunch"))
+
+    def test_limits(self):
+        def sample(n,s):return ['mt',50,None,n,s,[],[],[]]
+        inputs=dict(a=sample(3,.7),b=sample(1,.5),c=sample(3,1.4),d=sample(0,None))
+        with patch.object(o.ai,'invoke',return_value='{"0":1,"1":1,"2":-1,"3":-1}'):
+            d=o.plan(self.now,'lunch',inputs,False)
+            self.assertEqual([r['bid'] for r in d['rows'].values()],[60,50,40,50])
+            self.assertEqual(d['mode'],'preview')
+        with patch.object(o.ai,'invoke',side_effect=['{}','{"0":9}']):
+            d=o.plan(self.now,'lunch',inputs,True)
+            self.assertEqual(d['provider'],'history')
+            self.assertTrue(all(r['bid']==50 for r in d['rows'].values()))

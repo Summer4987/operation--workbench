@@ -78,8 +78,8 @@ def check(root, fleet, now):
             issues.append(f"计划{expected:g}、平台{actual:g}元")
         keys = state.get("openingBids") or {}
         row = next((v for k,v in keys.items() if k.endswith(f"|{day}|lunch")), None)
-        if not row or not row.get("at") or row.get("bid") != 50:
-            issues.append("未确认五角开场价")
+        if not row or not row.get("at") or row.get("bid") != row.get("target",50):
+            issues.append("开场价与本店目标未核对一致")
         elif datetime.fromtimestamp(row["at"]/1000).strftime("%H:%M") >= "10:30":
             issues.append("开场价确认偏晚")
         if issues:
