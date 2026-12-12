@@ -298,8 +298,13 @@ h1, h2, h3, p {
 }
 
 .nav-chevron {
-  font-size: 10px;
-  color: var(--side-muted);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--side-ink);
   transition: transform 160ms ease;
 }
 
@@ -316,36 +321,6 @@ h1, h2, h3, p {
   flex-direction: column;
   gap: 2px;
   padding: 2px 0 4px 4px;
-}
-
-/* Crisp Sidebar Exception Badges — Only alerts get color */
-.nav-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 19px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.nav-badge[hidden] {
-  display: none;
-}
-
-.nav-badge.danger {
-  background: #ef4444;
-  color: #ffffff;
-}
-
-.nav-badge.warn {
-  background: rgba(245, 158, 11, 0.22);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.35);
 }
 
 .side-footer {
@@ -537,19 +512,6 @@ h1, h2, h3, p {
   background: var(--brand-soft);
   color: var(--brand);
   font-weight: 650;
-}
-
-/* Badges inside light subnav */
-.subnav-bar .nav-badge.danger {
-  background: var(--red-soft);
-  color: var(--red-text);
-  border: 1px solid var(--red-line);
-}
-
-.subnav-bar .nav-badge.warn {
-  background: var(--amber-soft);
-  color: var(--amber-text);
-  border: 1px solid var(--amber-line);
 }
 
 /* Page Containers */
@@ -1797,4 +1759,12 @@ h1, h2, h3, p {
   }
   .budget-cell-fields { grid-template-columns: minmax(0,1fr); }
   .budget-cell-fields select { font-size: 12px; padding: 0 3px; }
+}
+
+.dish-share { display: inline-flex; gap: 8px; align-items: center; }
+.dish-share i { display: block; width: 56px; height: 5px; border-radius: 4px; background: linear-gradient(to right, var(--brand) var(--share), var(--surface-3) var(--share)); }
+@media (max-width:720px) {
+  .dish-share i { display: none; }
+  [data-dish-sales] .roi-table :is(th,td) { white-space: normal; font-size: 12px; padding: 9px 4px; }
+  [data-dish-sales] .roi-table td:nth-last-child(-n+3) { white-space: nowrap; }
 }

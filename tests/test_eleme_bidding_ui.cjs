@@ -12,7 +12,7 @@ async function run(overrides={},failed=false){
  let {elements:e}=await run();assert.match(e.elemeBiddingRows.innerHTML,/¥0.30/);assert.match(e.elemeBiddingRows.innerHTML,/快 ¥0.10/);assert.match(e.elemeBiddingRows.innerHTML,/保持原因/);assert.match(e.elemeBiddingRows.innerHTML,/待核对/);assert.match(e.elemeBiddingRows.innerHTML,/¥0.30 至 ¥0.40/);assert.ok(!e.elemeBiddingRows.innerHTML.includes('<img'));assert.match(e.elemeBiddingPeriod.textContent,/^推广时段/);
  ({elements:e}=await run({generatedAt:now-900001}));assert.equal(e.elemeBiddingStatus.textContent,'数据过期');assert.match(e.elemeBiddingRows.innerHTML,/快照出价 \/ 快照花费/);assert.ok(!e.elemeBiddingRows.innerHTML.includes('今日花费'));
  ({elements:e}=await run({day:'2026-11-25',historyDay:'2026-11-25'}));assert.equal(e.elemeBiddingStatus.textContent,'数据过期');assert.ok(!e.elemeBiddingRows.innerHTML.includes('保持原因'));
- ({elements:e}=await run({simulation:true}));assert.equal(e.elemeBiddingStatus.textContent,'模拟数据');assert.match(e.elemeBiddingSummary.textContent,/不代表已执行/);
+ ({elements:e}=await run({simulation:true}));assert.equal(e.elemeBiddingStatus.textContent,'只读 · 已同步');assert.match(e.elemeBiddingSummary.textContent,/不修改出价/);assert.match(e.elemeBiddingRows.innerHTML,/1 次/);
  ({elements:e}=await run({},true));assert.equal(e.elemeBiddingStatus.textContent,'读取失败');assert.match(e.elemeBiddingRows.innerHTML,/历史快照/);
  console.log('Eleme UI: money, gaps, history, escaping, stale/day rollover, simulation and fetch failure passed');
 })();

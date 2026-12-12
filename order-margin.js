@@ -145,7 +145,9 @@
 
     for (const store of selectedStores) {
       const parts = coverage.filter(row => row.store === store && row.captured_at);
-      const storeRows = (day.dishes[store] || []).filter(row => !dishSelect.value || row.dish === dishSelect.value)
+      const allDishes = day.dishes[store] || [];
+      const quantity = allDishes.reduce((sum, dish) => sum + Number(dish.quantity), 0);
+      const storeRows = allDishes.filter(row => !dishSelect.value || row.dish === dishSelect.value)
         .sort((a, b) => b.quantity - a.quantity || a.dish.localeCompare(b.dish, "zh-CN"));
       const source = parts.map(row => row.platform).join("、");
       for (const row of storeRows) {
@@ -155,6 +157,17 @@
         cell(tr, store, parts.length < platforms.length ? `仅 ${source}` : "");
         cell(tr, row.dish);
         cell(tr, count.format(row.quantity));
+        const share = quantity > 0 ? row.quantity / quantity : null;
+        const td = tr.insertCell();
+        const label = document.createElement("span");
+        label.className = "dish-share";
+        label.textContent = percent(share);
+        if (share !== null) {
+          const bar = document.createElement("i");
+          bar.style.setProperty("--share", percent(share));
+          label.prepend(bar);
+        }
+        td.append(label);
         cell(tr, percent(row.margin), {missing_cost: "待补成本", missing_income: "收入无法核算"}[row.status], mTone);
         body.append(tr);
       }
@@ -162,6 +175,7 @@
         const tr = document.createElement("tr");
         cell(tr, store, parts.length && parts.length < platforms.length ? `仅 ${source}` : "");
         cell(tr, parts.length ? "已采集平台无销售记录" : "待采集");
+        cell(tr, "—");
         cell(tr, "—");
         cell(tr, "—");
         body.append(tr);
@@ -181,11 +195,11 @@
         <p class="margin-status" role="status">正在读取菜品数据。</p>
         <div class="roi-table-wrap">
           <table class="roi-table" aria-label="门店双平台主餐销量和毛利率">
-            <thead><tr><th scope="col">门店</th><th scope="col">主餐</th><th scope="col">销量（份）</th><th scope="col">平均毛利率</th></tr></thead>
+            <thead><tr><th scope="col">门店</th><th scope="col">主餐</th><th scope="col">销量（份）</th><th scope="col">销量占比</th><th scope="col">平均毛利率</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
-        <p class="roi-note">合并美团和淘宝闪购，按实际选择的主餐计份数，取消及退款订单剔除。预计收入按商品行金额分摊，套餐收入和成本归到所选主餐，多主餐按份数分摊。平均毛利率为总毛利除以总归属收入，按快照时点累计。</p>
+        <p class="roi-note">销量占比按所选日期本店已采集的全部主餐份数计算，筛选菜品不改变分母。合并美团和淘宝闪购，按实际选择的主餐计份数，取消及退款订单剔除。预计收入按商品行金额分摊，套餐收入和成本归到所选主餐，多主餐按份数分摊。平均毛利率为总毛利除以总归属收入，按快照时点累计。</p>
       </div>`;
     for (const select of panel.querySelectorAll("select")) {
       select.addEventListener("change", () => update(panel));

@@ -1983,7 +1983,7 @@ function navLinkLabel(link) {
   const labelEl = link.querySelector(".nav-label");
   if (labelEl) return labelEl.textContent.trim();
   const clone = link.cloneNode(true);
-  clone.querySelectorAll(".nav-badge, .nav-icon").forEach((el) => el.remove());
+  clone.querySelectorAll(".nav-icon").forEach((el) => el.remove());
   return clone.textContent.trim();
 }
 
@@ -1997,32 +1997,6 @@ function countReviewNegatives(reviewObj) {
     }, 0);
   }
   return Number(reviewObj.summary?.negative_count ?? (reviewObj.bad_reviews || []).length ?? 0);
-}
-
-function setNavBadge(key, count, tone = "danger") {
-  const el = document.querySelector(`[data-nav-badge="${key}"]`);
-  if (!el) return;
-  if (!count) {
-    el.hidden = true;
-    el.textContent = "";
-    return;
-  }
-  el.hidden = false;
-  el.textContent = count > 99 ? "99+" : String(count);
-  el.className = `nav-badge ${tone}`;
-}
-
-function setGroupBadge(group, count, tone = "danger") {
-  const el = document.querySelector(`[data-nav-group-badge="${group}"]`);
-  if (!el) return;
-  if (!count) {
-    el.hidden = true;
-    el.textContent = "";
-    return;
-  }
-  el.hidden = false;
-  el.textContent = count > 99 ? "99+" : String(count);
-  el.className = `nav-badge ${tone}`;
 }
 
 function renderHomeDashboard() {
@@ -2114,24 +2088,6 @@ function renderHomeDashboard() {
       </a>`).join("");
   }
 
-  // Update sidebar badges
-  const balCount = basePriority[0]?.level === "ok" ? 0 : (Number.parseInt(basePriority[0]?.title, 10) || 1);
-  const invCount = basePriority[1]?.level === "ok" ? 0 : (Number.parseInt(basePriority[1]?.title, 10) || 0);
-  const ordCount = basePriority[2]?.level === "danger" ? (Number.parseInt(basePriority[2]?.title, 10) || 0) : 0;
-  setNavBadge("home", activeAlerts.length, activeAlerts.some((a) => a.level === "danger") ? "danger" : "warn");
-  setNavBadge("overview", rtFailures.length, "danger");
-  setNavBadge("reviews", storeBadReviews, "warn");
-  setNavBadge("direct-reviews", directBadReviews, "warn");
-  setNavBadge("bidding", bidErrors, "warn");
-  setNavBadge("eleme-bidding", elemeErrors, "warn");
-  setNavBadge("balances", balCount, "danger");
-  setNavBadge("ordering", ordCount, "danger");
-  setNavBadge("inventory", invCount, "danger");
-  setGroupBadge("direct-ops", directBadReviews, "warn");
-  setGroupBadge("store-ops", rtFailures.length + storeBadReviews, rtFailures.length ? "danger" : "warn");
-  setGroupBadge("growth", balCount + bidErrors + elemeErrors, balCount ? "danger" : "warn");
-  setGroupBadge("flow", ordCount + invCount, "danger");
-
   // KPI 1: Realtime
   text("homeRealtimeIncome", rtIncome == null ? "—" : yuan(rtIncome));
   text("homeRealtimeOrders", rtOrders == null ? "—" : `${num(rtOrders)} 单`);
@@ -2182,12 +2138,12 @@ function renderHomeDashboard() {
   const quickCenters = document.getElementById("homeQuickCenters");
   if (quickCenters) {
     const centers = [
-      { title: "直营店运营", desc: "日报 · 评价 · 消息 · 毛利 · 菜品", href: "#direct-daily", badge: directBadReviews ? `${directBadReviews} 差评` : "正常", tone: directBadReviews ? "warn" : "ok" },
-      { title: "门店实时日报", desc: `${rtStores.length} 店实时单量 · 完整经营日报`, href: "#overview", badge: rtFailures.length ? `${rtFailures.length} 异常` : rtStores.length ? "已同步" : "待采集", tone: rtFailures.length ? "danger" : "ok" },
-      { title: "推广与预算", desc: "龙虾调价 · 淘宝闪购 · 预算 · ROI", href: "#budget", badge: balCount ? `${balCount} 余额预警` : "运行中", tone: balCount ? "danger" : "ok" },
-      { title: "毛利与菜品", desc: "当日毛利率 · 主餐销量分析", href: "#direct-order-margin", badge: "每日 21:30", tone: "neutral" },
-      { title: "订货与库存", desc: "直营订货处理 · 成都仓库存", href: "#ordering", badge: basePriority.slice(1).some(a => a.level === "warning") ? "待同步" : ordCount + invCount ? `${ordCount + invCount} 待处理` : "正常", tone: ordCount + invCount ? "danger" : "ok" },
-      { title: "小工具仓库", desc: "平面图设计 · 销售单据生成", href: "#floor-plan", badge: "随时可用", tone: "neutral" },
+      { title: "直营店运营", desc: "日报 · 评价 · 消息 · 毛利 · 菜品", href: "#direct-daily" },
+      { title: "门店实时日报", desc: `${rtStores.length} 店实时单量 · 完整经营日报`, href: "#overview" },
+      { title: "推广与预算", desc: "龙虾调价 · 淘宝闪购 · 预算 · ROI", href: "#budget" },
+      { title: "毛利与菜品", desc: "当日毛利率 · 主餐销量分析", href: "#direct-order-margin" },
+      { title: "订货与库存", desc: "直营订货处理 · 成都仓库存", href: "#ordering" },
+      { title: "小工具仓库", desc: "平面图设计 · 销售单据生成", href: "#floor-plan" },
     ];
     quickCenters.innerHTML = centers
       .map(
@@ -2195,7 +2151,6 @@ function renderHomeDashboard() {
       <a class="quick-center-card" href="${c.href}">
         <div class="quick-center-head">
           <strong>${escapeHtml(c.title)}</strong>
-          <span class="mini-pill tone-${c.tone}">${escapeHtml(c.badge)}</span>
         </div>
         <p>${escapeHtml(c.desc)}</p>
       </a>`
@@ -2415,9 +2370,7 @@ function renderSubNavForLink(activeLink, activeHash) {
       const href = a.getAttribute("href");
       const label = navLinkLabel(a);
       const isAct = href === `#${activeHash}`;
-      const badgeEl = a.querySelector(".nav-badge");
-      const badgeHtml = badgeEl && !badgeEl.hidden ? `<span class="${badgeEl.className}">${escapeHtml(badgeEl.textContent)}</span>` : "";
-      return `<a class="subnav-tab${isAct ? " active" : ""}" href="${href}">${escapeHtml(label)}${badgeHtml}</a>`;
+      return `<a class="subnav-tab${isAct ? " active" : ""}" href="${href}">${escapeHtml(label)}</a>`;
     })
     .join("");
 }

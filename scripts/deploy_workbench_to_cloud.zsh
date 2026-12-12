@@ -407,7 +407,14 @@ ssh "${SSH_OPTS[@]}" "$SERVER" "find '$REMOTE_DIR' -type d -exec chmod 755 {} + 
 # The read-only Eleme page is shipped in every mode, including data-only.
 ssh "${SSH_OPTS[@]}" "$SERVER" "mkdir -p '$REMOTE_DIR/outputs/eleme_bid_dashboard'"
 rsync -az --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r -e "ssh ${SSH_OPTS[*]}" "$STAGE_DIR/eleme-bidding.js" "$SERVER:$REMOTE_DIR/"
-rsync -az --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r -e "ssh ${SSH_OPTS[*]}" "$STAGE_DIR/outputs/eleme_bid_dashboard/latest.json" "$SERVER:$REMOTE_DIR/outputs/eleme_bid_dashboard/"
+# The dedicated readback publisher owns latest.json once installed. Avoid
+# overwriting a newer round with the earlier snapshot from this long build.
+ELEME_FEED_MANAGED=0
+if [[ -f "$ROOT/outputs/eleme_bid_dashboard/published.sha256" ]] && launchctl print "gui/$(id -u)/com.summer.operation.eleme-dashboard" >/dev/null 2>&1; then
+  ELEME_FEED_MANAGED=1
+else
+  rsync -az --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r -e "ssh ${SSH_OPTS[*]}" "$STAGE_DIR/outputs/eleme_bid_dashboard/latest.json" "$SERVER:$REMOTE_DIR/outputs/eleme_bid_dashboard/"
+fi
 
 verify_remote_file() {
   local file="$1"
@@ -425,7 +432,9 @@ verify_remote_file() {
 
 verify_remote_file "eleme-bidding.js" "$STAGE_DIR/eleme-bidding.js"
 verify_remote_file "order-margin.js" "$STAGE_DIR/order-margin.js"
-verify_remote_file "outputs/eleme_bid_dashboard/latest.json" "$STAGE_DIR/outputs/eleme_bid_dashboard/latest.json"
+if [[ "$ELEME_FEED_MANAGED" == 0 ]]; then
+  verify_remote_file "outputs/eleme_bid_dashboard/latest.json" "$STAGE_DIR/outputs/eleme_bid_dashboard/latest.json"
+fi
 
 if [[ "$DEPLOY_MODE" == "data-only" ]]; then
   verify_remote_file "index.html" "$STAGE_DIR/index.html"

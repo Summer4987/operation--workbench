@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>熊小小AI管理系统</title>
-    <link rel="stylesheet" href="./workbench.css?v=20261212-platform-v8" />
+    <link rel="stylesheet" href="./workbench.css?v=20261212-live-v9" />
   </head>
   <body>
     <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
@@ -24,7 +24,6 @@
             <a class="nav-home active" href="#home" data-center="总览">
               <span class="nav-icon" aria-hidden="true">◉</span>
               <span class="nav-label">经营总览</span>
-              <span class="nav-badge" data-nav-badge="home" hidden></span>
             </a>
           </div>
 
@@ -33,14 +32,13 @@
               <button class="nav-group-toggle" type="button" aria-expanded="true">
                 <span>直营店运营数据中心</span>
                 <span class="nav-group-meta">
-                  <span class="nav-badge" data-nav-group-badge="direct-ops" hidden></span>
                   <span class="nav-chevron" aria-hidden="true">▾</span>
                 </span>
               </button>
             </h2>
             <div class="nav-subgroup">
               <a href="#direct-daily">直营店日报看板</a>
-              <a href="#direct-reviews">直营店评价看板<span class="nav-badge" data-nav-badge="direct-reviews" hidden></span></a>
+              <a href="#direct-reviews">直营店评价看板</a>
               <a href="#direct-messages">直营门店消息复盘</a>
               <a href="#direct-order-margin">直营店当日毛利率分析</a>
               <a href="#direct-dish-sales">直营店菜品销售分析</a>
@@ -52,15 +50,14 @@
               <button class="nav-group-toggle" type="button" aria-expanded="true">
                 <span>门店运营数据中心</span>
                 <span class="nav-group-meta">
-                  <span class="nav-badge" data-nav-group-badge="store-ops" hidden></span>
                   <span class="nav-chevron" aria-hidden="true">▾</span>
                 </span>
               </button>
             </h2>
             <div class="nav-subgroup">
-              <a href="#overview">门店实时数据看板<span class="nav-badge" data-nav-badge="overview" hidden></span></a>
+              <a href="#overview">门店实时数据看板</a>
               <a href="#daily">门店日报看板</a>
-              <a href="#reviews">门店评价看板<span class="nav-badge" data-nav-badge="reviews" hidden></span></a>
+              <a href="#reviews">门店评价看板</a>
               <a href="#store-order-margin">门店毛利率分析</a>
               <a href="#store-dish-sales">门店菜品销售分析</a>
             </div>
@@ -71,16 +68,15 @@
               <button class="nav-group-toggle" type="button" aria-expanded="true">
                 <span>全品牌推广中心</span>
                 <span class="nav-group-meta">
-                  <span class="nav-badge" data-nav-group-badge="growth" hidden></span>
                   <span class="nav-chevron" aria-hidden="true">▾</span>
                 </span>
               </button>
             </h2>
             <div class="nav-subgroup">
-              <a href="#bidding">美团龙虾调价预览<span class="nav-badge" data-nav-badge="bidding" hidden></span></a>
-              <a href="#eleme-bidding">淘宝闪购调价预览<span class="nav-badge" data-nav-badge="eleme-bidding" hidden></span></a>
+              <a href="#bidding">美团龙虾调价预览</a>
+              <a href="#eleme-bidding">淘宝闪购调价看板</a>
               <a href="#budget">推广预算设置</a>
-              <a href="#balances">推广余额预警<span class="nav-badge" data-nav-badge="balances" hidden></span></a>
+              <a href="#balances">推广余额预警</a>
               <a href="#promo-roi">推广 ROI 复盘</a>
             </div>
           </section>
@@ -90,14 +86,13 @@
               <button class="nav-group-toggle" type="button" aria-expanded="true">
                 <span>直营店货流中心</span>
                 <span class="nav-group-meta">
-                  <span class="nav-badge" data-nav-group-badge="flow" hidden></span>
                   <span class="nav-chevron" aria-hidden="true">▾</span>
                 </span>
               </button>
             </h2>
             <div class="nav-subgroup">
-              <a href="#ordering">直营店订货管理<span class="nav-badge" data-nav-badge="ordering" hidden></span></a>
-              <a href="#inventory">成都仓库存管理<span class="nav-badge" data-nav-badge="inventory" hidden></span></a>
+              <a href="#ordering">直营店订货管理</a>
+              <a href="#inventory">成都仓库存管理</a>
             </div>
           </section>
 
@@ -519,7 +514,7 @@
         <section class="center-section" id="eleme-bidding" hidden>
           <div class="section-head">
             <p>全品牌推广中心</p>
-            <h2>淘宝闪购调价预览</h2>
+            <h2>淘宝闪购调价看板</h2>
             <div class="section-head-links">
               <a class="chip-link" href="#bidding">切到美团龙虾调价 →</a>
               <a class="chip-link" href="#budget">修改预算/模板 →</a>
@@ -648,8 +643,8 @@
     </main>
     <script src="./account-session.js?v=20261120"></script>
     <script src="./workbench-data.js?v=20260615-fresh-alerts"></script>
-    <script src="./workbench.js?v=20261212-platform-v8"></script>
-    <script src="./eleme-bidding.js?v=20261212-platform-v8"></script>
-    <script src="./order-margin.js?v=20261212-platform-v8"></script>
+    <script src="./workbench.js?v=20261212-live-v9"></script>
+    <script src="./eleme-bidding.js?v=20261212-live-v9"></script>
+    <script src="./order-margin.js?v=20261212-live-v9"></script>
   </body>
 </html>

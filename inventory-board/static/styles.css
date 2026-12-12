@@ -1113,3 +1113,45 @@ select {
 .card-order-controls button:disabled { opacity: .35; cursor: default; }
 .sku-card.order-drop-target { outline: 3px solid var(--brand); outline-offset: 2px; }
 @media (max-width: 600px) { .inventory-order-toolbar #orderMessage { flex-basis: 100%; } }
+
+/* Compact stock view. Keep the shared order form at its original size. */
+.stock-board { padding-top: 8px; }
+.stock-board .topbar { padding: 8px 12px; }
+.stock-board .topbar h1 { font-size: 17px; }
+.stock-board .sync-message:empty { display: none; }
+.stock-board .stats { margin-top: 6px; }
+.stock-board .stats div { display: flex; align-items: center; gap: 12px; padding: 6px 12px; }
+.stock-board .stats strong { margin: 0; font-size: 19px; }
+.stock-board .toolbar { grid-template-columns: minmax(0,1fr) minmax(90px,22%); margin-top: 6px; padding: 6px; gap: 6px; }
+.stock-board .toolbar input { min-width: 0; }
+.stock-board .inventory-order-toolbar { margin: 6px 0; }
+.stock-board .inventory-order-toolbar button { min-height: 30px; padding: 4px 9px; }
+.stock-board .dashboard-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,149px),1fr)); gap: 7px; margin-top: 6px; }
+.stock-board .sku-card { min-height: 0; padding: 7px 8px 7px 11px; border-radius: 8px; }
+.stock-board .sku-card::before { width: 3px; }
+.stock-board .sku-top, .stock-board .sku-meta { gap: 4px; }
+.stock-board .sku-code, .stock-board .status-dot { font-size: 10.5px; line-height: 15px; min-height: 0; padding: 1px 4px; }
+.stock-board .sku-card h3 { min-height: 0; margin-top: 4px; font-size: 13px; }
+.stock-board .sku-balance { margin-top: 4px; }
+.stock-board .sku-balance strong { font-size: 22px; }
+.stock-board .meter { margin-top: 5px; height: 4px; }
+.stock-board .sku-meta { margin-top: 5px; font-size: 11px; }
+.stock-board .warning-input { width: 48px; min-height: 25px; padding: 0 3px; font-size: 12px; }
+.stock-board .card-order-controls { flex-wrap: wrap; gap: 4px; margin-bottom: 5px; padding-bottom: 5px; }
+.stock-board .card-order-controls button { padding: 0 4px; min-height: 28px; font-size: 11px; }
+@media (max-width: 520px) {
+  .stock-board .topbar p { display: none; }
+  .stock-board .dashboard-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .stock-board .warning-input { min-height: 30px; }
+}
+@media (min-width: 800px) {
+  .stock-board .toolbar { display: inline-grid; vertical-align: middle; width: calc(100% - 365px); grid-template-columns: minmax(0,1fr) 115px; }
+  .stock-board .inventory-order-toolbar { display: inline-flex; width: 355px; vertical-align: middle; justify-content: flex-end; margin: 6px 0 0; }
+}
+@media (max-width: 520px) {
+  .stock-board .inventory-order-toolbar #orderMessage:empty { display: none; }
+  .stock-board .sku-card { padding: 5px 7px 5px 9px; }
+  .stock-board .sku-card h3, .stock-board .meter, .stock-board .sku-balance, .stock-board .sku-meta { margin-top: 3px; }
+  .stock-board .stats div { padding: 4px 8px; }
+  .stock-board .toolbar { padding: 4px; }
+}
