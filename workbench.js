@@ -1552,22 +1552,64 @@ function renderBudgetEditor(budget, saved) {
   form.onsubmit = event => {
     event.preventDefault();
     if (fields.disabled || !dirtyCells.size || !form.reportValidity()) return;
-    saveBudgetEditor({ ...saved, budgetSettings: draft }, fields, button, status);
+    saveBudgetEditor(saved, draft, fields, button, status);
   };
 }
 
-async function saveBudgetEditor(config, fields, button, status) {
+// Rebase only edited cells. Keep the server's bid limits, calendar and revisions.
+function mergeBudgetDraft(saved, draft, latest) {
+  if (!latest?.longxia?.revision || !latest.budgetSettings?.revision) {
+    throw new Error("无法确认最新配置，已保留输入，请稍后重试。");
+  }
+  const rows = new Map(latest.budgetSettings.entries.map(r => [r.sourceStore, r]));
+  const shares = (config, id) => JSON.stringify(config.longxia.templates.find(t => t.id === id)?.shares);
+  for (const row of draft.entries) {
+    const original = saved.budgetSettings.entries.find(r => r.sourceStore === row.sourceStore);
+    const remote = rows.get(row.sourceStore);
+    if (!remote || remote.name !== original.name) throw new Error("门店清单已变化，请核对后刷新。");
+    for (const day of Object.keys(budgetDays)) {
+      const before = budgetPlatforms.map(p => original.platforms[p][day]);
+      const edits = budgetPlatforms.map(p => row.platforms[p][day]);
+      const current = budgetPlatforms.map(p => remote.platforms[p][day]);
+      for (const [i, platform] of budgetPlatforms.entries()) {
+        const a = before[i], b = edits[i], c = current[i];
+        if (a.dailyBudget === b.dailyBudget && a.templateId === b.templateId) continue;
+        const label = row.name + " " + platform + " " + budgetDays[day];
+        if (c.dailyBudget !== a.dailyBudget || c.templateId !== a.templateId || c.lunchBudget !== a.lunchBudget) {
+          throw new Error(label + "已更新，云端 " + c.dailyBudget / 100 + " 元，输入 " + b.dailyBudget / 100 + " 元。请核对金额和模板后刷新重填。");
+        }
+        const id = b.templateId || edits[0].templateId;
+        if ((id && (!shares(latest,id) || shares(saved,id) !== shares(latest,id))) ||
+            (!b.templateId && current[0].templateId !== before[0].templateId)) {
+          throw new Error(label + "的分时比例已变化，请刷新核对后重填。");
+        }
+        remote.platforms[platform][day] = { ...c, dailyBudget:b.dailyBudget, templateId:b.templateId, lunchBudget:b.lunchBudget };
+      }
+    }
+  }
+  return latest;
+}
+
+async function saveBudgetEditor(saved, draft, fields, button, status) {
   fields.disabled = true;
   button.disabled = true;
   button.textContent = "保存中…";
   status.className = "save-status pending";
   status.textContent = "正在同步云端预算配置。";
   try {
-    const response = await fetch(PROMO_BUDGET_OVERRIDES_URL, {
+    const post = config => fetch(PROMO_BUDGET_OVERRIDES_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(config),
     });
+    let response = await post({ ...saved, budgetSettings:draft });
+    if (response.status === 409) {
+      status.textContent = "云端有更新，正在核对修改项…";
+      const fresh = await fetch(PROMO_BUDGET_OVERRIDES_URL, { cache:"no-store" });
+      if (!fresh.ok) throw new Error("读取最新配置失败，输入已保留。");
+      response = await post(mergeBudgetDraft(saved, draft, await fresh.json()));
+      if (response.status === 409) throw new Error("配置再次更新，输入已保留，请重新点击保存。");
+    }
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.detail || "保存失败");
     applyBudgetOverrides(payload, new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }));

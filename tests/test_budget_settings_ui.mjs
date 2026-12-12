@@ -104,3 +104,38 @@ assert.equal(document.querySelectorAll('.budget-cell-dirty').length, 0);
 assert.equal(button.disabled, true);
 assert.match(document.querySelector('#budgetSaveStatus').textContent, /已保存到云端/);
 console.log('门店表内批量编辑、分时预览、整元校验、保存失败重试及成功状态通过');
+
+// A stale tab must never restore the previous bid cap or another shop's budget.
+const remote = structuredClone(lastPost);
+remote.longxia.revision = 'latest';
+remote.longxia.templates[0].maxBid = 110;
+remote.budgetSettings.revision = 'latest-settings';
+remote.budgetSettings.entries[0].platforms['美团'].weekday.dailyBudget = 21000;
+const shuang = cfg => cfg.budgetSettings.entries.find(x => x.name === '双井店').platforms;
+const calls = [];
+window.fetch = async (_, options) => {
+  calls.push(options.method || 'GET');
+  if (!options.method) return {ok:true, json:async () => structuredClone(remote)};
+  if (calls.length === 1) return {ok:false, status:409};
+  lastPost = JSON.parse(options.body);
+  return {ok:true,json:async () => ({data:lastPost})};
+};
+for (const col of [1,3]) edit(rowFor('双井店').cells[col].querySelector('input'), '160');
+button.click();
+await new Promise(resolve => setImmediate(resolve));
+assert.deepEqual(calls,['POST','GET','POST']);
+assert.equal(lastPost.longxia.templates[0].maxBid,110);
+assert.equal(lastPost.longxia.revision,'latest');
+assert.equal(lastPost.budgetSettings.entries[0].platforms['美团'].weekday.dailyBudget,21000);
+for (const p of ['美团','饿了么']) assert.equal(shuang(lastPost)[p].weekday.dailyBudget,16000);
+calls.length = 0;
+shuang(remote)['美团'].weekday.dailyBudget = 17000;
+const field = rowFor('双井店').cells[1].querySelector('input');
+edit(field,'180');
+button.click();
+await new Promise(resolve => setImmediate(resolve));
+assert.deepEqual(calls,['POST','GET']);
+assert.equal(field.value,'180');
+assert.match(document.querySelector('#budgetSaveStatus').textContent,/双井店.*170.*180/);
+assert.equal(button.disabled,false);
+console.log('模板版本变更自动合并，同一项冲突保留草稿并阻止覆盖');
