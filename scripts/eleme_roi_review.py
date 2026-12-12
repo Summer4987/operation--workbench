@@ -9,7 +9,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from meituan_roi_review import TZ, estimate, now, numeric, publish, read_json, save_review
+from meituan_roi_review import TZ, atomic_json, estimate, now, numeric, publish, read_json, save_review, summarize
 
 URL = "http://127.0.0.1:9223"
 PROMO = "https://r.ele.me/doujin-isv-manage/index.html?__path__=eleCpcChain/oldBranch"
@@ -217,7 +217,9 @@ def main():
         output = output/"probe"
     previous, current = collect(args.runtime_root)
     if all(r["status"] != "failed" for r in previous["items"]):
-        save_review(output, previous)
+        previous["summary"] = summarize(previous["items"])
+        previous["status"] = "ok" if not previous["summary"]["excluded_count"] else "partial"
+        atomic_json(output / (previous["date"]+".json"), previous)
     save_review(output, current)
     for review in (previous, current):
         print(review["date"], review.get("summary"), [r["store"] for r in review["items"] if r["status"] == "failed"])

@@ -1828,3 +1828,15 @@ h1, h2, h3, p {
   .channel-pair { gap: 4px; }
   .channel-pair small { font-size: 11px; }
 }
+
+#promo-roi .roi-table :is(th,td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background-color: var(--surface);
+  box-shadow: 1px 0 var(--line);
+}
+#promo-roi summary { cursor: pointer; color: var(--brand); }
+#promo-roi details[open] { min-width: 245px; }
+#promo-roi details small { padding-block: 5px; line-height: 1.6; }
+#promo-roi .roi-summary strong { font-size: clamp(18px, 2vw, 26px); }

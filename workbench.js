@@ -2616,60 +2616,140 @@ loadDailyOrderPendingSummary();
 let roiHistory = [];
 const roiValue = (v, digits = 2) => v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : Number(v).toLocaleString("zh-CN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
+let roiWarnings = [];
+const roiKey = (r) => [r.date, r.platform, r.store.replace(/店$/, "")].join("|");
+const roiRatio = (x) => Number.isFinite(x) ? roiValue(x) + "倍" : "—";
+const roiMoney = (x) => Number.isFinite(x) ? "¥" + roiValue(x) : "—";
+
+function mergeRoiFeeds(mt, tb, margins) {
+  const rates = new Map();
+  for (const d of margins) for (const r of d.rows || []) {
+    if (r.status !== "ok" || !Number.isFinite(r.margin) || r.margin > 1 || !(+r.income > 0)) continue;
+    const key = roiKey({...r, date:d.date});
+    rates.set(key, rates.has(key) ? null : r.margin);
+  }
+  const dates = new Map();
+  for (const [platform, days] of [["美团", mt], ["淘宝闪购", tb]]) {
+    for (const day of days) {
+      if (!dates.has(day.date)) dates.set(day.date, {date:day.date, items:[]});
+      for (const item of day.items || []) {
+        const r = {...item, platform, date:day.date, period:day.period || "实时"};
+        dates.get(day.date).items.push({...r, margin:rates.get(roiKey(r))});
+      }
+    }
+  }
+  return [...dates.values()].sort((a,b)=>b.date.localeCompare(a.date));
+}
+
+function roiTotals(rows) {
+  const valid = rows.filter(r=>r.status === "ok" && r.spend > 0 && Number.isFinite(r.estimated_income));
+  const sum = (list, key) => list.reduce((n,r)=>n + (r[key] || 0), 0);
+  const matched = valid.filter(r=>Number.isFinite(r.margin));
+  const spend = sum(valid,"spend"), income = sum(valid,"estimated_income");
+  const cost = sum(matched,"spend"), base = sum(matched,"estimated_income");
+  const gross = matched.reduce((n,r)=>n + r.margin*r.estimated_income, 0);
+  return {n:valid.length, m:matched.length, spend, income, cost, roi:income/spend,
+    visits:sum(valid,"promo_visits"), orders:sum(valid,"estimated_orders"),
+    contribution:cost ? gross-cost : null, payback:gross/cost, breakEven:gross>0 ? base/gross : null};
+}
+
+function roiAdvice(week, today) {
+  if (!today.n || week.n < 5) return "样本不足";
+  if (week.n !== week.m) return "待补毛利";
+  return week.payback >= 1.3 ? "试增预算" : week.payback < 1 ? "降低预算" : "维持预算";
+}
+
 function renderPromoRoi() {
-  const selected = document.getElementById("roiDate")?.value;
-  const range = document.getElementById("roiRange")?.value || "day";
-  const end = new Date(`${selected || localDateText()}T00:00:00Z`);
-  const count = range === "day" ? 1 : Number(range);
-  const start = new Date(end.getTime() - (count - 1) * 86400000).toISOString().slice(0, 10);
-  const days = roiHistory.filter((d) => d.date <= selected && (range === "day" ? d.date === selected : d.date >= start));
-  const rows = days.flatMap((day) => (day.items || []).map((row) => ({ ...row, date: day.date })));
-  const valid = rows.filter((r) => r.status === "ok");
-  const spend = valid.reduce((sum, r) => sum + r.spend, 0);
-  const income = valid.reduce((sum, r) => sum + r.estimated_income, 0);
-  const latest = days[0];
-  const failedCount = rows.filter((r) => r.status === "failed").length;
-  text("roiStatus", latest?.status === "running" ? "采集中" : !rows.length ? "待采集" : failedCount === rows.length ? "采集失败" : failedCount ? "部分待核实" : "已采集");
-  text("roiMeta", latest ? `${selected}${range === "day" ? "" : ` · 近${count}天，已有${days.length}天记录`} · 美团 · 最近更新 ${latest.generated_at} · 有效 ${valid.length}/${rows.length} 个门店日期样本` : "等待首次21点采集；尚无可用记录。");
+  const get = id=>document.getElementById(id)?.value;
+  const selected = get("roiDate") || localDateText();
+  const count = Number(get("roiRange")) || 1;
+  const end = Date.parse(selected+"T00:00:00Z");
+  const since = n=>new Date(end-(n-1)*86400000).toISOString().slice(0,10);
+  const all = roiHistory.filter(d=>d.date<=selected && d.date>=since(30))
+    .flatMap(d=>d.items.map(r=>({...r,date:d.date})))
+    .filter(r=>(!get("roiStore") || get("roiStore")===r.store) && (!get("roiPlatform") || get("roiPlatform")===r.platform));
+  const rows = all.filter(r=>r.date>=since(count));
+  const total = roiTotals(rows);
+  const platforms = [...new Set(rows.map(r=>r.platform))];
+  const issues = [...roiWarnings];
+  if (!get("roiPlatform")) for (const p of ["美团","淘宝闪购"]) {
+    if (!all.some(r=>r.platform===p && r.date===selected)) issues.push(p+"所选日暂无记录");
+  }
+  text("roiStatus", !rows.length ? "暂无记录" : issues.length || rows.some(r=>["failed","pending"].includes(r.status)) ? "部分待核实" : "已采集");
+  text("roiMeta", [selected, platforms.join(" / "), "有效样本 "+total.n+" / "+rows.length, ...issues].filter(Boolean).join(" · "));
+  text("roiCoverage", "毛利已匹配 "+total.m+" / "+total.n+" 个有效门店日期，毛利回报和贡献仅按匹配样本计算。金额单位为元。");
   const summary = document.getElementById("roiSummary");
-  if (summary) summary.innerHTML = [["有效样本推广消耗", valid.length ? `¥${roiValue(spend)}` : "—"], ["估算推广收入", valid.length ? `¥${roiValue(income)}` : "—"], ["整体估算ROI", spend ? `${roiValue(income / spend)}倍` : "—"], ["有效 / 总样本", `${valid.length} / ${rows.length}`]].map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
-  const labels = { ok: "已采集", pending: "等待采集", failed: "采集失败", no_spend: "零消耗", no_orders: "无订单" };
+  if (summary) summary.innerHTML = [["有效推广消耗",total.n ? roiMoney(total.spend) : "—"],["估算收入 ROI",roiRatio(total.roi)],["估算毛利回报率",roiRatio(total.payback)],["扣推广后估算贡献",roiMoney(total.contribution)]]
+    .map(([k,v])=>`<div><span>${k}</span><strong>${v}</strong></div>`).join("");
+  const groups = new Map();
+  for (const r of all) {
+    const key = r.store+"|"+r.platform;
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(r);
+  }
+  const labels = {ok:"已采集",failed:"采集失败",pending:"等待采集",no_spend:"零消耗",no_orders:"无订单"};
   const body = document.getElementById("roiRows");
-  if (body) body.innerHTML = rows.length ? rows.map((r) => {
-    const roiTone = r.roi == null ? "" : r.roi >= 3 ? "metric-pill-good" : r.roi < 2 ? "metric-pill-warn" : "metric-pill-neutral";
-    const statusTone = r.status === "ok" ? "ok" : r.status === "failed" ? "bad" : "warn";
-    return `<tr class="${r.status === "failed" ? "row-highlight-drop" : ""}"><td><strong>${escapeHtml(r.store || "未知门店")}</strong>${range !== "day" ? `<small>${escapeHtml(r.date)}</small>` : ""}</td><td>${roiValue(r.spend)}</td><td>${roiValue(r.promo_visits, 0)}</td><td>${r.conversion_rate == null ? "—" : `${roiValue(r.conversion_rate * 100)}%`}</td><td>${roiValue(r.average_ticket)}</td><td>${roiValue(r.estimated_orders, 1)}</td><td>${roiValue(r.estimated_income)}</td><td><strong class="${roiTone}">${r.roi == null ? "—" : `${roiValue(r.roi)}倍`}</strong></td><td><span class="status-dot-pill tone-${statusTone}">${escapeHtml(labels[r.status] || r.status || "待核实")}</span><small>${escapeHtml(r.error || r.collected_at || "")}</small>${r.income_updated_at ? `<small>收入 ${escapeHtml(r.income_updated_at)} · ${escapeHtml(r.income_source || "")}</small>` : ""}${r.promotion_updated_at ? `<small>推广 ${escapeHtml(r.promotion_updated_at)}</small>` : ""}${r.conversion_updated_at ? `<small>流量 ${escapeHtml(r.conversion_updated_at)}</small>` : ""}</td></tr>`;
-  }).join("") : '<tr><td colspan="9">尚无记录，每日21:00开始采集美团门店数据。</td></tr>';
+  if (!body) return;
+  body.innerHTML = [...groups.values()].sort(([a],[b])=>a.store.localeCompare(b.store,"zh") || String(a.platform).localeCompare(String(b.platform)))
+    .map(group=>{
+      const part = group.filter(r=>r.date>=since(count));
+      if (!part.length) return "";
+      const r = part[0], t = roiTotals(part);
+      const trend = [1,7,30].map(n=>roiTotals(group.filter(x=>x.date>=since(n))));
+      const complete = t.n && t.n === t.m;
+      const advice = roiAdvice(trend[1],trend[0]);
+      const tone = complete ? t.payback<1 ? "metric-pill-warn" : "metric-pill-good" : "";
+      const details = part.map(x=>{
+        const rate = Number.isFinite(x.conversion_rate) ? roiValue(x.conversion_rate*100)+"%" : "—";
+        const margin = Number.isFinite(x.margin) ? roiValue(x.margin*100)+"%" : "待补";
+        return `<small>${escapeHtml(x.date)} · ${escapeHtml(labels[x.status] || "待核实")} · ${escapeHtml(x.income_source || x.period || "")} · ${escapeHtml(x.error || x.collected_at || "")}<br>转化 ${rate} · 客单 ${roiMoney(x.average_ticket)} · 毛利率 ${margin} · ROI ${roiRatio(x.roi)}<br>消耗 ${roiMoney(x.spend)} · 进店 ${roiValue(x.promo_visits,0)} · 估算收入 ${roiMoney(x.estimated_income)}</small>`;
+      }).join("");
+      return `<tr><td><strong>${escapeHtml(r.store)}</strong><small>${escapeHtml(r.platform||"美团")}</small></td>
+        <td><strong class="${tone}">${roiRatio(t.roi)}</strong></td><td>${complete ? roiRatio(t.breakEven) : "—"}</td>
+        <td>${complete ? roiRatio(t.payback) : "—"}</td><td>${complete ? roiMoney(t.contribution) : t.n ? "待补毛利" : "—"}</td>
+        <td>${advice}</td><td>${trend.map(v=>v.n ? roiValue(v.roi) : "—").join(" / ")}<small>${trend.map(v=>v.n).join(" / ")} 天</small></td>
+        <td>${t.n ? roiMoney(t.spend)+" / "+roiMoney(t.income) : "—"}</td><td>${t.n ? roiValue(t.visits,0)+" / "+roiValue(t.orders,1) : "—"}</td>
+        <td><details><summary>${t.n}/${count} 天 · ${escapeHtml(labels[r.status]||"待核实")} · 明细</summary>${details}</details></td></tr>`;
+    }).join("") || '<tr><td colspan="10">尚无记录，请查看其他日期或平台。</td></tr>';
 }
 
 async function loadPromoRoi() {
   const button = document.getElementById("roiRefresh");
+  if (button?.disabled) return;
   if (button) button.disabled = true;
   try {
-    const response = await fetch(new URL("./outputs/promo_roi/history.json", document.baseURI), { cache: "no-store" });
-    if (response.status === 404) roiHistory = [];
-    else {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = await response.json();
-      if (!Array.isArray(payload.days)) throw new Error("ROI数据格式异常");
-      roiHistory = payload.days.sort((a, b) => b.date.localeCompare(a.date));
-    }
+    const feeds = await Promise.allSettled(["promo_roi","eleme_roi","order_margin"].map(async key=>{
+      const response = await fetch(new URL("./outputs/"+key+"/history.json",document.baseURI),{cache:"no-store"});
+      if (!response.ok) throw new Error("读取失败");
+      const data = await response.json();
+      if (!Array.isArray(data.days)) throw new Error("数据格式异常");
+      return data.days;
+    }));
+    roiWarnings = feeds.flatMap((v,i)=>v.status==="rejected" ? [["美团","淘宝闪购","订单毛利"][i]+"读取失败"] : []);
+    const last = roiHistory[0]?.date;
+    roiHistory = mergeRoiFeeds(...feeds.map(v=>v.value || []));
     const select = document.getElementById("roiDate");
     if (select) {
       const old = select.value;
-      select.innerHTML = roiHistory.length ? roiHistory.map((day) => `<option value="${escapeHtml(day.date)}">${escapeHtml(day.date)}</option>`).join("") : `<option value="${localDateText()}">${localDateText()} · 待采集</option>`;
-      if (roiHistory.some((d) => d.date === old)) select.value = old;
+      select.innerHTML = roiHistory.map(d=>`<option>${escapeHtml(d.date)}</option>`).join("");
+      if (old!==last && roiHistory.some(d=>d.date===old)) select.value=old;
+    }
+    const store = document.getElementById("roiStore");
+    if (store) {
+      const old = store.value;
+      const names = [...new Set(roiHistory.flatMap(d=>d.items.map(r=>r.store)))].sort((a,b)=>a.localeCompare(b,"zh"));
+      store.innerHTML = '<option value="">全部门店</option>'+names.map(s=>`<option>${escapeHtml(s)}</option>`).join("");
+      if (names.includes(old)) store.value=old;
     }
     renderPromoRoi();
   } catch (error) {
-    text("roiStatus", "读取失败");
-    text("roiMeta", `ROI数据读取失败：${error.message}。请刷新重试。`);
+    text("roiStatus","读取失败");
+    text("roiMeta","复盘数据异常，请刷新重试。");
   } finally {
-    if (button) button.disabled = false;
+    if (button) button.disabled=false;
   }
 }
-document.getElementById("roiDate")?.addEventListener("change", renderPromoRoi);
-document.getElementById("roiRange")?.addEventListener("change", renderPromoRoi);
+for (const id of ["roiPlatform","roiStore","roiDate","roiRange"]) document.getElementById(id)?.addEventListener("change",renderPromoRoi);
 document.getElementById("roiRefresh")?.addEventListener("click", loadPromoRoi);
 loadPromoRoi();
 setInterval(() => { if (window.location.hash === "#promo-roi") loadPromoRoi(); }, 60000);

@@ -27,3 +27,18 @@ assert.match(elements.get('roiRows').innerHTML,/&lt;安贞>/);
 assert.doesNotMatch(elements.get('roiRows').innerHTML,/过期样本/);
 assert.match(elements.get('roiRows').innerHTML,/采集失败/);
 console.log('ROI UI empty state, 7-day boundary, weighted aggregation and escaping passed.');
+const calc = expr => vm.runInContext(expr,context);
+calc(`const day = "2026-11-19", item={store:"万松园",status:"ok",spend:100,estimated_income:400};
+roiHistory=mergeRoiFeeds([{date:day,items:[item]}],[{date:day,items:[item]}],
+ [{date:day,rows:[{store:"万松园店",platform:"淘宝闪购",margin:.4,income:500,status:"ok"}]}]);`);
+assert.equal(calc('roiTotals(roiHistory[0].items).m'),1);
+assert.equal(calc('roiTotals(roiHistory[0].items).contribution'),60);
+assert.equal(calc('roiTotals(roiHistory[0].items).breakEven'),2.5);
+assert.equal(calc('roiTotals(roiHistory[0].items).payback'),1.6);
+elements.set("roiPlatform",{value:"淘宝闪购"});
+calc("renderPromoRoi()");
+assert.doesNotMatch(elements.get("roiRows").innerHTML,/美团/);
+assert.match(elements.get("roiRows").innerHTML,/2.50倍/);
+for (const [n,m,payback,advice] of [[4,4,2,'样本不足'],[6,5,2,'待补毛利'],[5,5,.9,'降低预算'],[7,7,1.2,'维持预算'],[7,7,1.3,'试增预算']]) {
+ assert.equal(calc(`roiAdvice({n:${n},m:${m},payback:${payback}},{n:1})`),advice);
+}
