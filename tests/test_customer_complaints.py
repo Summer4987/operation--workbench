@@ -32,8 +32,13 @@ class ComplaintTests(unittest.TestCase):
                 patch.object(ai.urllib.request, "urlopen"), patch.object(ai.json, "load") as load:
             for raw in ('{}', '{"1":{"issue":"漏送","quote":"不存在的原文"}}'):
                 load.return_value = {"choices": [{"message": {"content": raw}}]}
-                with self.assertRaises(ValueError):
-                    ai.classify({"1": ["你好"]})
+                if raw == '{}':
+                    with self.assertRaises(ValueError):
+                        ai.classify({"1": ["你好"]})
+                else:
+                    self.assertEqual(ai.classify({"1": ["你好"]}), {"1": None})
+            load.return_value = {"choices": [{"message": {"content": '{"1":{"issue":"餐品冷","quote":"凉了，没法吃"},"2":null}'}}]}
+            self.assertEqual(ai.classify({"1": ["都凉了", "没法吃了"], "2":["谢谢"]}), {"1":"餐品冷"})
 
     def test_partial_source_and_link(self):
         html = complaint_panel(self.data, [{"store": "甲"}], {("甲|美团", 0): "漏送<牛排>"})

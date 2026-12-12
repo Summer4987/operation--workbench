@@ -51,11 +51,13 @@ def complaint_panel(data, stores, issues):
                 notes.append(platform + '有群聊跳过')
             for index, session in enumerate(scope.get('sessions', [])):
                 issue = issues.get((key, index))
+                if (key, index) in issues and not issue:
+                    notes.append(f'{platform}有会话待人工核对')
                 if issue:
                     tone = 'plat-mt' if platform == '美团' else 'plat-el'
                     findings.append(f'<button type="button" data-case="{index}" data-shop="{esc(store)}" data-channel="{platform}">'
                                     f'<span class="plat-pill {tone}">{platform}</span>{esc(issue)} ↗</button>')
-        description = ''.join(findings) or '已采集文字中未见明确客诉'
+        description = ''.join(findings) or ('暂无可确认的客诉' if notes else '已采集文字中未见明确客诉')
         notice = f'<small>{esc(" · ".join(notes))}</small>' if notes else ''
         rows.append(f'<div class="complaint-row"><b>{esc(store)}</b><div>{description}{notice}</div></div>')
     return (f'<section class="complaints"><h2>AI 客诉摘要 · {esc(data["target_date"])}</h2>'
