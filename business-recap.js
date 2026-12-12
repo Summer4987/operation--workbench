@@ -116,7 +116,19 @@
     if(!openStore&&b.dataset.day!=null)host.scrollIntoView({block:'start'});
     if(openStore)host.querySelector('details[open]')?.scrollIntoView({block:'center'});
   });
-  fetch('./business-recap.json',{cache:'no-store'}).then(res=>res.json()).then(d=>{
-    data=d;render();
-  }).catch(()=>{host.hidden=false;host.textContent='经营复盘暂不可用，请稍后刷新。';});
+  async function loadPage(){
+    if(location.hash !== '#business-recap') return;
+    try {
+      const res=await fetch('./business-recap.json',{cache:'no-store'});
+      if(!res.ok) throw new Error();
+      const current=data?.reports[index];
+      data=await res.json();
+      index=Math.max(0,data.reports.findIndex(x=>x.day===current?.day && x.period===current?.period));
+      render();
+    } catch {
+      host.textContent='经营复盘暂不可用，请稍后刷新。';
+    }
+  }
+  window.addEventListener('hashchange',loadPage);
+  loadPage();
 })();

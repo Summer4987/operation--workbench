@@ -41,7 +41,8 @@ def publish_home():
     template = (CODE/'index.html').read_text()
     def without_module(html):
         return ''.join(line for line in html.splitlines(True)
-                       if 'business-recap.' not in line and 'id="businessRecap"' not in line)
+                       if 'business-recap.' not in line and 'id="businessRecap"' not in line
+                       and 'href="#business-recap"' not in line)
     versions = dict(re.findall(r'\./([a-z.-]+)\?v=([a-zA-Z0-9-]+)"',remote))
     for asset,version in versions.items():
         if not asset.startswith('business-recap'):
@@ -71,7 +72,7 @@ def brief(report):
         r = next((s for s in report['stores'] if (s['diff'] or 0)*sign>0),None)
         if r:
             text.append(f"{label} · {r['store']}{r['diff']:+.0f}单，{r['summary']}。{r.get('tip') or ACTIONS[r['action']]}")
-    text.append('详情见品牌经营总览的经营复盘。')
+    text.append('详情见看板左侧的 AI 经营复盘。')
     return '\n'.join(text)
 
 
