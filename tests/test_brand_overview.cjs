@@ -14,6 +14,7 @@ const a=makeReport(regular), b=makeReport(direct);
 const view=brandReports(a,b);
 assert.equal(view.records.length,32);
 assert.equal(view.previous.income,225.5);
+assert.equal(view.previous.orders,66);
 assert.equal(view.changes.length,16);
 assert.ok(view.changes.every(s=>s.orders===14 && s.cents===7350));
 b.records.push(b.records[0]);

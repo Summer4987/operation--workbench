@@ -2110,6 +2110,8 @@ function renderHomeDashboard() {
   split("Income",regular,direct,"income",stamp);
   split("Orders",regular,direct,"orders",stamp);
   split("Yesterday",report.previous,prevDirect,"income",yesterday.slice(5));
+  text("brandYesterdayOrders", report.previous && prevDirect
+    ? num(report.previous.orders + prevDirect.orders) + " 单" : "—");
   const {m,e,unique,spend} = brandPromotion(biddingSnapshot,data.eleme_bid_dashboard,today);
   const partial = m.count!==16 || e.count!==16;
   const stale = !m.fresh || !e.fresh || biddingFetchError || data.elemeFeedFailed;

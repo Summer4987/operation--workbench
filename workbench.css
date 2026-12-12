@@ -1817,3 +1817,7 @@ h1, h2, h3, p {
   #home .kpi-top { display: grid; }
   #home .brand-parts > * { font-size: 10.5px; }
 }
+
+.yesterday-summary { display: grid; gap: 5px; }
+.yesterday-summary span { color: var(--muted); font-size: 12px; }
+.yesterday-summary b { color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; margin-left: 4px; }
