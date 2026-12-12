@@ -41,7 +41,11 @@ TASK_HEALTH_RUNNER = WORKSPACE / "scripts" / "build_task_health.py"
 MEITUAN_BUDGET_RUNNER = WORKSPACE / "store-inspection" / "meituan_budget_automation.py"
 MEITUAN_BUDGET_CDP_RUNNER = WORKSPACE / "store-inspection" / "meituan_budget_cdp.py"
 CHROME_CLEANUP_RUNNER = WORKSPACE / "scripts" / "cleanup_chrome_tabs.py"
-WORKBENCH_DEPLOY_RUNNER = WORKSPACE / "scripts" / "deploy_workbench_to_cloud.zsh"
+_LAUNCHD_DEPLOY_RUNNER = Path.home() / "Library" / "Scripts" / "xiong-operation" / "deploy_workbench_to_cloud.zsh"
+WORKBENCH_DEPLOY_RUNNER = Path(
+    os.environ.get("WORKBENCH_DEPLOY_RUNNER")
+    or (str(_LAUNCHD_DEPLOY_RUNNER) if _LAUNCHD_DEPLOY_RUNNER.exists() else str(WORKSPACE / "scripts" / "deploy_workbench_to_cloud.zsh"))
+)
 NOTIFY_RUNNER = WORKSPACE / "scripts" / "ops_notify.py"
 TASK_RUN_RECORDER = WORKSPACE / "scripts" / "record_task_run.py"
 RESUME_FLAG = WORKSPACE / "outputs" / "manual_resume" / "continue.flag"

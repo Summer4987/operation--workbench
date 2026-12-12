@@ -493,6 +493,13 @@ export PYTHONUNBUFFERED=1
 export PYTHONNOUSERSITE=1
 # 美团同账号排队：等龙虾店长一轮余额巡检结束，而不是 120 秒就判失败。
 export MEITUAN_ACCOUNT_WAIT_SECONDS="\${MEITUAN_ACCOUNT_WAIT_SECONDS:-480}"
+# 确保上午运营调用云端发布时始终使用正式 UI 源目录（避免旧 production 覆盖新版看板 UI）。
+if [ -x "\$HOME/Library/Scripts/xiong-operation/deploy_workbench_to_cloud.zsh" ]; then
+  export WORKBENCH_DEPLOY_RUNNER="\$HOME/Library/Scripts/xiong-operation/deploy_workbench_to_cloud.zsh"
+fi
+if [ -z "\${OPERATION_UI_SOURCE_ROOT:-}" ] && [ -d "\$HOME/Library/Application Support/xiong-operation/order-margin-release" ]; then
+  export OPERATION_UI_SOURCE_ROOT="\$HOME/Library/Application Support/xiong-operation/order-margin-release"
+fi
 
 now_hhmm="\$(date +%H%M)"
 if [ "\$now_hhmm" -lt 800 ] || [ "\$now_hhmm" -gt 1050 ]; then
@@ -608,6 +615,9 @@ if [[ "\$rc" -ne 0 ]]; then
   else
     record_morning_task failed --message "上午运营一键采集异常结束，退出码：\$rc。" --step "launchd 包装器" --returncode "\$rc"
   fi
+fi
+if [[ "\$rc" -eq 0 && -x "\$HOME/Library/Scripts/xiong-operation/deploy_workbench_to_cloud.zsh" ]]; then
+  run_with_timeout "\${MORNING_OPS_FINALIZE_DEPLOY_TIMEOUT_SECONDS:-240}" env OPERATION_ROOT="\$ROOT" OPERATION_CLOUD_DEPLOY_MODE=ui-data /bin/zsh "\$HOME/Library/Scripts/xiong-operation/deploy_workbench_to_cloud.zsh" >> "\$LOG_DIR/scheduler.log" 2>&1 || true
 fi
 echo "[\$(date '+%F %T')] 上午运营采集结束。" >> "\$LOG_DIR/scheduler.log"
 exit "\$rc"

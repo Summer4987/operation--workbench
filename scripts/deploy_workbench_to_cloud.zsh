@@ -8,7 +8,8 @@ REMOTE_DIR="${OPERATION_CLOUD_REMOTE_DIR:-/var/www/html/operation-workbench}"
 PUBLIC_URL="${OPERATION_CLOUD_PUBLIC_URL:-https://139.155.148.169/operation-workbench/}"
 DEPLOY_MODE="${OPERATION_CLOUD_DEPLOY_MODE:-ui-data}"
 DEPLOY_VERSION="${OPERATION_DEPLOY_VERSION:-$(date +%Y%m%d%H%M%S)}"
-STAGE_DIR="${TMPDIR:-/tmp}/operation-workbench-deploy"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/operation-workbench-deploy.XXXXXX")"
+trap 'rm -rf "$STAGE_DIR"' EXIT
 SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=12 -o ServerAliveInterval=15 -o ServerAliveCountMax=2)
 IDENTITY_FILE="${OPERATION_CLOUD_IDENTITY_FILE:-$HOME/.ssh/xiong_operation_cloud_ed25519}"
 if [[ -f "$IDENTITY_FILE" ]]; then

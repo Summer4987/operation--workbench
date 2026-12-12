@@ -4,7 +4,11 @@ set -euo pipefail
 ROOT="${OPERATION_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$ROOT"
 ELEME_RUNNER="${ELEME_AUTOMATION_RUNNER:-scripts/run_eleme_automation.zsh}"
-DEPLOY_RUNNER="${WORKBENCH_DEPLOY_RUNNER:-scripts/deploy_workbench_to_cloud.zsh}"
+DEFAULT_DEPLOY_RUNNER="$HOME/Library/Scripts/xiong-operation/deploy_workbench_to_cloud.zsh"
+if [[ ! -x "$DEFAULT_DEPLOY_RUNNER" ]]; then
+  DEFAULT_DEPLOY_RUNNER="scripts/deploy_workbench_to_cloud.zsh"
+fi
+DEPLOY_RUNNER="${WORKBENCH_DEPLOY_RUNNER:-$DEFAULT_DEPLOY_RUNNER}"
 CHROME_CLEANUP_RUNNER="$ROOT/scripts/cleanup_chrome_tabs.py"
 LOGIN_PREFLIGHT_RUNNER="$ROOT/scripts/check_platform_login_preflight.py"
 PROMO_RESULT_RUNNER="$ROOT/scripts/build_promo_budget_result.py"
