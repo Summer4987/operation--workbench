@@ -4,14 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>库存看板</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261212-compact-v9" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261212-zone-v10" />
   </head>
   <body>
     <main class="shell stock-board">
       <section class="topbar">
         <div>
           <h1>库存看板</h1>
-          <p>云端统一处理门店下单、出库扣减和运营入库上传</p>
+          <div class="zone-key"><span class="zone-frozen">冷冻</span><span class="zone-ambient">常温</span></div>
         </div>
         <div class="topbar-actions">
           <button id="feishuSyncButton" class="primary-button" type="button">同步到飞书</button>
@@ -120,6 +120,6 @@
         </div>
       </section>
     </main>
-    <script src="/static/app.js?v=20261116-card-order"></script>
+    <script src="/static/app.js?v=20261212-zone-v10"></script>
   </body>
 </html>

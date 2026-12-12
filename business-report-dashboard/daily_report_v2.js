@@ -1,4 +1,4 @@
-/* Single-day review. Kept separate from the weekly analysis and chart renderer. */
+/* Daily and weekly reviews share one revenue classification rule. */
 (function () {
   'use strict';
   const LIMIT = 0.10;
@@ -50,13 +50,43 @@
       const missing = [...expected].filter(p => !current.some(r => r.platform === p));
       const comparisons = [compare(all, date, day, store), compare(all, date, week, store)];
       const signals = comparisons.flatMap((c, i) => ['income', 'impressions', 'visit_conversion', 'order_conversion'].filter(k => reached(c.changes[k])).map(k => ({key: k, change: c.changes[k], point: k.endsWith('conversion') ? c.now[k] - c.then[k] : null, basis: i === 0 ? '较前一日' : '较上周同日', complete: c.complete, date: c.date, platforms: c.platforms})));
-      const incomeSignals = signals.filter(s => s.key === 'income' && s.complete);
-      const down = incomeSignals.some(s => s.change < 0), up = incomeSignals.some(s => s.change > 0);
-      const bothKnown = comparisons.every(c => c.complete && c.changes.income !== null);
-      const status = !current.length || missing.length ? 'pending' : down && up ? 'mixed' : down ? 'down' : up ? 'up' : bothKnown ? 'stable' : 'unknown';
-      return {store, current: aggregate(current), comparisons, missing, signals, status, platforms: [...new Set(current.map(r => r.platform))]};
+      const reference = comparisons[1];
+      const status = !current.length || missing.length ? 'pending'
+        : classifyChange(reference.complete ? reference.changes.income : null);
+      return {store, current: aggregate(current), comparisons, missing, signals, status,
+        split: platformTotals(current), platforms: [...new Set(current.map(r => r.platform))]};
     });
   }
+
+  function classifyChange(change) {
+    if (!Number.isFinite(change)) return 'unknown';
+    if (!reached(change)) return 'stable';
+    return change > 0 ? 'up' : 'down';
+  }
+
+  function platformTotals(rows) {
+    return ['美团', '饿了么'].map(platform => ({
+      platform, ...aggregate(rows.filter(r => r.platform === platform))
+    }));
+  }
+
+  function analyzeWeek(all, stores, date) {
+    const start = shift(date, -13), middle = shift(date, -6);
+    const period = all.filter(r => r.date >= start && r.date <= date);
+    return stores.map(store => {
+      const rows = period.filter(r => r.store === store);
+      const expected = new Set(all.filter(r => r.store === store && r.date >= shift(date,-28) && r.date <= date).map(r => r.platform));
+      const slots = new Set(rows.map(r => JSON.stringify([r.date,r.platform])));
+      const complete = expected.size > 0 && slots.size === 14 * expected.size && slots.size === rows.length;
+      const currentRows = rows.filter(r => r.date >= middle);
+      const current = aggregate(currentRows);
+      const previous = aggregate(rows.filter(r => r.date < middle));
+      const change = complete ? pct(current.income, previous.income) : null;
+      const status = complete ? classifyChange(change) : 'pending';
+      return {store, current, previous, status, change, split:platformTotals(currentRows)};
+    });
+  }
+
   const customerMetrics = [
     ['new_customer_order_conversion', '新客下单转化率'],
     ['old_customer_order_conversion', '老客下单转化率'],
@@ -77,7 +107,7 @@
       })
     }));
   }
-  const api = {LIMIT, shift, aggregate, compare, analyze, customerDetails};
+  const api = {LIMIT, shift, aggregate, compare, analyze, analyzeWeek, customerDetails};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined' || typeof records === 'undefined') return;
 
@@ -86,7 +116,7 @@
   const percent = v => v === null ? '无可比基准' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
   const points = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}个百分点`;
   const value = (v, type) => v === null ? '—' : type === 'rate' ? `${(v * 100).toFixed(1)}%` : type === 'money' ? `¥${number(v, 2)}` : number(v);
-  const labels = {down:'异常下滑', up:'明显上涨', mixed:'涨跌分化', stable:'营业额稳定', pending:'数据待核实', unknown:'比较数据不足'};
+  const labels = {down:'异常下滑', up:'明显上涨', stable:'营业额稳定', pending:'数据待核实', unknown:'比较数据不足'};
   const metricLabel = key => metrics.find(m => m[0] === key)[1];
   const report = document.createElement('div'); report.id = 'dailyReview';
   document.querySelector('header').after(report);
@@ -157,7 +187,7 @@
     .dr-total small{font-size:12px;line-height:1.7;display:block;color:var(--dr-muted)}
     .dr-store{background:#fff;border:1px solid var(--dr-line);border-radius:12px;margin-bottom:12px;padding:16px 18px;box-shadow:0 1px 2px rgba(15,23,42,.04);transition:border-color 140ms ease,box-shadow 140ms ease}
     .dr-store:hover{border-color:#cbd5e1;box-shadow:0 3px 10px rgba(15,23,42,.06)}
-    .dr-store.status-down,.dr-store.status-mixed{border-color:#fecaca;border-left:3.5px solid #dc2626}
+    .dr-store.status-down{border-color:#fecaca;border-left:3.5px solid #dc2626}
     .dr-store.status-pending,.dr-store.status-unknown{border-color:#fde68a;border-left:3.5px solid #d97706}
     .dr-store.status-up{border-left:3.5px solid #059669}
     .dr-store-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #eef2f6}
@@ -171,7 +201,7 @@
     .dr-plat-pill.el{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
     .dr-plat-pill.el::before{background:#2563eb}
     .dr-badge{border-radius:6px;padding:3px 9px;font-size:12px;font-weight:650;background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;white-space:nowrap}
-    .dr-badge.down,.dr-badge.mixed{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
+    .dr-badge.down{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
     .dr-badge.up{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
     .dr-badge.pending,.dr-badge.unknown{background:#fffbeb;color:#b45309;border-color:#fde68a}
     .dr-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
@@ -179,6 +209,15 @@
     .dr-metric.has-drop{background:#fffafa;border-color:#fecaca}
     .dr-metric.has-up{background:#f7fdf9;border-color:#a7f3d0}
     .dr-metric h4{font-size:11.5px;color:var(--dr-muted);font-weight:600;margin:0 0 4px}
+    .dr-split{display:grid;gap:4px;padding:7px 0;border-bottom:1px solid #dfe6ee;font-variant-numeric:tabular-nums}
+    .dr-split>div,.week-heading{display:flex;justify-content:space-between;align-items:center;gap:3px;flex-wrap:wrap}
+    .dr-split span,.dr-split b,.week-store-card .dr-split b{font-size:11.5px;font-weight:600}
+    .dr-split .mt{color:#a64e13}.dr-split .el{color:#225ea8}
+    .dr-split b{color:#334155}
+    .dr-metric{min-width:0}
+    .dr-metric .dr-comparison:last-child{border-top:1px solid #e5eaf0;padding-top:3px}
+    @media(max-width:1100px){.week-store-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:600px){.week-store-grid{grid-template-columns:1fr}.dr-metric .dr-value{font-size:16px;white-space:normal;overflow-wrap:anywhere}.dr-metric{padding:8px}}
     .dr-value{font-size:20px;font-weight:800;white-space:nowrap;color:#0f172a;font-variant-numeric:tabular-nums;letter-spacing:-0.02em}
     .dr-comparison{font-size:11px;color:var(--dr-muted);line-height:1.65;margin-top:5px}
     .dr-change{display:block;font-size:11.5px;font-weight:600;color:#475569}
@@ -204,6 +243,7 @@
     @media(max-width:640px){main{padding:14px}.dr-summary{padding:16px}.dr-total{grid-template-columns:1fr}.dr-store{padding:14px}.dr-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dr-store-header small{display:block;margin:3px 0 0}}
   `;
   document.head.append(style);
+  let selectedPlatform = '';
   let activeFilter = 'all';
   if (typeof payload !== 'undefined' && payload.group?.key === 'direct') {
     const picker = document.createElement('div');
@@ -220,6 +260,7 @@
       button.setAttribute('aria-pressed', String(!platform));
       button.onclick = () => {
         for (const tab of picker.children) tab.setAttribute('aria-pressed', String(tab === button));
+        selectedPlatform = platform;
         records = platform ? allRecords.filter(r => r.platform === platform) : allRecords;
         activeFilter = 'all';
         for (const select of document.querySelectorAll('select[id$="ConversionPlatform"]')) {
@@ -232,7 +273,60 @@
     }
   }
   let expandAllCustomers = false;
-  const statusRank = { down: 0, mixed: 1, pending: 2, unknown: 3, up: 4, stable: 5 };
+  const statusRank = { down: 0, pending: 2, unknown: 3, up: 4, stable: 5 };
+  function platformLines(split, key, type, days = 1) {
+    if (selectedPlatform) return '';
+    return `<div class="dr-split">${split.map(row => `<div>
+      <span class="${row.platform === '美团' ? 'mt' : 'el'}">${row.platform}</span>
+      <b>${value(row[key] === null ? null : row[key] / days, type)}</b></div>`).join('')}</div>`;
+  }
+
+  function weekNote({current, previous, status}) {
+    if (status === 'stable') return '';
+    const notes = [];
+    for (const [key, label] of [['impressions','曝光'], ['order_conversion','下单转化率'], ['ticket','客单价']]) {
+      const change = pct(current[key],previous[key]);
+      if (change !== null && Math.abs(change) >= LIMIT) notes.push({label,change});
+    }
+    const largest = notes.sort((a,b) => Math.abs(b.change) - Math.abs(a.change))[0];
+    return largest ? `<em>同期波动较大 · ${largest.label} ${percent(largest.change)}</em>` : '';
+  }
+
+  function renderWeek(date) {
+    const rows = analyzeWeek(records, targetStores, date).sort((a,b) =>
+      statusRank[a.status] - statusRank[b.status] || a.change - b.change);
+    const comparable = rows.filter(row => row.change !== null);
+    function summary(key, title, type) {
+      const valid = comparable.filter(r => r.current[key] !== null && r.previous[key] !== null);
+      const avg = side => valid.reduce((n,r) => n + r[side][key], 0) / 7;
+      const current = avg('current'), previous = avg('previous');
+      return `<div class="week-summary-card"><span>${title} · ${valid.length} 家可比</span>
+        <strong>${valid.length ? value(current,type) : '—'}</strong>
+        <em>${valid.length ? `上期 ${value(previous,type)} · ${percent(pct(current,previous))}` : '可比数据不足'}</em></div>`;
+    }
+    document.getElementById('aiWeekAnalysis').innerHTML = `
+      <div class="week-summary-grid">
+        <div class="week-summary-card"><span>日均营业额 · 同店同平台</span>
+          <strong>${shift(date,-6)} 至 ${date}</strong>
+          <em>对比 ${shift(date,-13)} 至 ${shift(date,-7)}</em></div>
+        ${summary('income','日均营业额','money')}${summary('orders','日均单量','int')}
+      </div>
+      <p class="dr-note">${['down','up','stable'].map(key => `${labels[key]} ${rows.filter(r => r.status === key).length} 家`).join(' · ')} · 待核实 ${rows.length - comparable.length} 家。日均营业额变化达到 ±10% 标记涨跌，缺报或上期营业额为零的门店不计入可比汇总。</p>
+      <div class="week-store-grid">${rows.map(r => {
+        const valid = r.change !== null;
+        const orders = r.current.orders !== null && r.previous.orders !== null
+          ? percent(pct(r.current.orders,r.previous.orders)) : '数据不足';
+        return `<div class="week-store-card ${r.status}">
+          <div class="week-heading"><b>${esc(r.store)}</b><span class="dr-badge ${r.status}">${labels[r.status]}</span></div>
+          ${valid ? `<strong>日均 ${value(r.current.income/7,'money')} · ${percent(r.change)}</strong>
+            ${platformLines(r.split,'income','money',7)}
+            <p>上期日均 ${value(r.previous.income/7,'money')}</p>
+            <p>单量变化 ${orders} · 下单转化 ${value(r.current.order_conversion,'rate')}</p>${weekNote(r)}`
+          : '<p>请核对两周平台数据和上期营业额。</p>'}
+        </div>`;
+      }).join('')}</div>`;
+  }
+
   function renderCustomerDetails(store, date) {
     const platforms = customerDetails(records, date, store);
     const hasCustAlert = platforms.some(p => p.metrics.some(m => m.comparisons.some(c => reached(c.change))));
@@ -253,21 +347,25 @@
     const chinaToday = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const isYesterday = shift(chinaToday, -1) === date;
     const groups = [
-      ['down', '异常下滑', rows.filter(r => r.status === 'down' || r.status === 'mixed')],
-      ['up', '明显上涨', rows.filter(r => r.status === 'up' || r.status === 'mixed')],
+      ['down', '异常下滑', rows.filter(r => r.status === 'down')],
+      ['up', '明显上涨', rows.filter(r => r.status === 'up')],
       ['stable', '营业额稳定', rows.filter(r => r.status === 'stable')],
     ];
     const pending = rows.filter(r => r.status === 'pending' || r.status === 'unknown');
     const filteredRows = rows.filter(r => {
-      if (activeFilter === 'down') return r.status === 'down' || r.status === 'mixed';
+      if (activeFilter === 'down') return r.status === 'down';
       if (activeFilter === 'pending') return r.status === 'pending' || r.status === 'unknown';
-      if (activeFilter === 'up') return r.status === 'up' || r.status === 'mixed';
+      if (activeFilter === 'up') return r.status === 'up';
       if (activeFilter === 'stable') return r.status === 'stable';
       return true;
     });
-    const groupHtml = groups.map(([key, label, list]) => `<div class="dr-group ${key}"><h3>${label} · ${list.length} 家</h3><p>${list.length ? list.map(r => `${esc(r.store)}${key === 'stable' ? '' : `（${r.signals.filter(s => s.key === 'income' && s.complete && (key === 'down' ? s.change < 0 : s.change > 0)).map(s => `${s.basis} ${percent(s.change)}`).join('；')}）`}`).join('<br>') : '暂无'}</p></div>`).join('');
+    const groupHtml = groups.map(([key, label, list]) => `
+      <div class="dr-group ${key}"><h3>${label} · ${list.length} 家</h3>
+        <p>${list.map(r => `${esc(r.store)}　${percent(r.comparisons[1].changes.income)}`).join('<br>') || '暂无'}</p>
+      </div>`).join('');
+    renderWeek(date);
     const alerts = rows.map(r => {
-      const signals = r.signals.filter(s => s.key !== 'income' || !s.complete || r.status === 'pending');
+      const signals = r.signals.filter(s => s.key !== 'income');
       if (!signals.length) return '';
       return `<li><b>${esc(r.store)}</b>：${signals.map(s => `${metricLabel(s.key)}${s.basis} ${percent(s.change)}${s.point === null ? '' : `（${points(s.point)}）`}${s.complete ? '' : `〔仅${esc(s.platforms.join('、'))}可比〕`}`).join('；')}。</li>`;
     }).filter(Boolean);
@@ -276,7 +374,7 @@
     function comparison(c, key, type, i) {
       const change = c.changes[key];
       const delta = type === 'rate' && c.now[key] !== null && c.then[key] !== null ? `${points(c.now[key] - c.then[key])} / ${percent(change)}` : percent(change);
-      const cls = reached(change) ? (change > 0 ? 'alert-up' : 'alert') : '';
+      const cls = i === 1 && c.complete && reached(change) ? (change > 0 ? 'alert-up' : 'alert') : '';
       return `<div class="dr-comparison">${i === 0 ? '较前一日' : '较上周同日'}<span class="dr-change ${cls}">${delta}</span><span class="dr-base">${c.date.slice(5)}：${value(c.then[key],type)}${!c.complete && c.count ? ` · 仅${esc(c.platforms.join('、'))}；当日 ${value(c.now[key],type)}` : ''}</span></div>`;
     }
     const filterButtons = [
@@ -286,7 +384,9 @@
       ['up', `明显上涨 (${groups[1][2].length})`, 'tone-up'],
       ['stable', `稳定 (${groups[2][2].length})`, ''],
     ].map(([k, lbl, tone]) => `<button type="button" class="dr-pill-btn ${tone}${activeFilter === k ? ' active' : ''}" data-dr-filter="${k}">${lbl}</button>`).join('');
-    report.innerHTML = `<nav class="dr-anchor-bar" aria-label="日报分区快速跳转"><a href="#drSummarySec">AI 日报概况</a><a href="#drStoresSec">门店经营详情（异常置顶）</a><a href="#aiWeekAnalysis">AI 周分析</a><a href="#incomeBars">横向对比图表</a></nav><section class="dr-summary" id="drSummarySec"><div class="dr-heading"><h2>AI 日报概况</h2><span>${date}${isYesterday ? ' · 昨日' : ''} · 对比 ${shift(date,-1)} / ${shift(date,-7)}</span></div><p class="dr-lead">${isYesterday ? '昨日' : '当日'}营业额 ¥${number(totalNow.income,2)}；${groups[0][2].length} 家下滑异常，${groups[1][2].length} 家明显上涨，${groups[2][2].length} 家保持稳定${pending.length ? `，${pending.length} 家比较数据待核实` : ''}。</p><div class="dr-groups">${groupHtml}</div>${pending.length ? `<p class="dr-note">待核实：${pending.map(r=>`${esc(r.store)}（${r.missing.length ? `当日缺少${esc(r.missing.join('、'))}` : '前一日或上周同日比较不完整 / 基数为零'}）`).join('；')}。</p>` : ''}${alerts.length ? `<details class="dr-alerts"><summary>曝光与转化提醒 · ${alerts.length} 家门店</summary><ul>${alerts.join('')}</ul></details>` : '<p class="dr-note">可比数据中，曝光和转化率未触发 ±10% 提醒。</p>'}${rows.some(r=>r.status==='mixed') ? '<p class="dr-note">涨跌分化门店同时列入上涨和下滑，具体方向以对应比较日期为准。</p>' : ''}${!isYesterday ? '<div class="dr-history">当前查看历史日报，并非昨日经营状态。</div>' : ''}<details class="dr-rules"><summary>判断口径 · 单日变化达到 ±10% 提醒</summary><p>营业额、曝光、进店转化率、下单转化率，只比较所选日期的前一个自然日和上周同日。变化率 =（当日值 − 对比值）÷ 对比值；达到 ±10% 即提醒，转化率同时显示百分点差。例如 10% → 9%，下降 1 个百分点，相对下降 10%。营业额两项比较均完整且未触发才标记稳定；零基数不计算涨跌幅。按同店同平台配对，缺失数据不按零补齐；当日缺报依据近 28 天出现过的平台识别，需要核实是否停业或退出。转化率按漏斗分母加权：进店率按曝光量，下单率按曝光量 × 进店率推算的进店人数；不同平台口径可能有差异。以上为规则自动归纳，不代表已确认原因。</p></details></section><div class="dr-section-head" id="drStoresSec"><h2 class="dr-section-title">${isYesterday ? '昨日' : '当日'}经营详情 <span class="dr-note">${date} · 已自动将异常下滑与待核实门店置顶</span></h2></div><div class="dr-total">${metrics.slice(0,3).map(([key,label,type])=>`<article><h3>总${label}</h3><strong>${value(totalNow[key],type)}</strong>${totalCompare.map((c,i)=>`<small>${i===0?'较前一日':'较上周同日'} ${percent(c.changes[key])}${!c.complete ? ' · 覆盖不完整' : ''}</small>`).join('')}</article>`).join('')}</div><div class="dr-filter-bar"><div class="dr-pills">${filterButtons}</div><button type="button" class="dr-toggle-cust" id="drToggleCust">${expandAllCustomers ? '收起全部新老客明细' : '展开全部新老客明细'}</button></div>${filteredRows.length ? filteredRows.map(r=>`<article class="dr-store status-${r.status}"><div class="dr-store-header"><div><a href="${esc(storeReportFiles[r.store]||'#')}">${esc(r.store)}</a><small>${r.platforms.length ? r.platforms.map(p => `<span class="dr-plat-pill ${p.includes('美') ? 'mt' : 'el'}">${esc(p === '饿了么' ? '淘宝闪购' : p)}</span>`).join('') : '当日无数据'}</small></div><span class="dr-badge ${r.status}">${labels[r.status]}</span></div><div class="dr-metrics">${metrics.map(([key,label,type])=>{const hasDrop = r.comparisons.some(c => reached(c.changes[key]) && c.changes[key] < 0); const hasUp = !hasDrop && r.comparisons.some(c => reached(c.changes[key]) && c.changes[key] > 0); return `<div class="dr-metric${hasDrop ? ' has-drop' : hasUp ? ' has-up' : ''}"><h4>${label}</h4><div class="dr-value">${value(r.current[key],type)}</div>${r.comparisons.map((c,i)=>comparison(c,key,type,i)).join('')}</div>`;}).join('')}</div>${renderCustomerDetails(r.store,date)}${r.missing.length || r.comparisons.some(c=>!c.complete) ? `<p class="dr-store-note">${r.missing.length ? `当日缺少 ${esc(r.missing.join('、'))}；` : ''}${r.comparisons.filter(c=>!c.complete).map(c=>`${c.date}：${c.count ? `仅 ${esc(c.platforms.join('、'))} 可比，涨跌幅按共同样本计算` : '无共同平台数据'}`).join('；')}。</p>` : ''}</article>`).join('') : '<div class="empty">当前筛选条件下暂无门店。</div>'}`;
+    report.innerHTML = `<nav class="dr-anchor-bar" aria-label="日报分区快速跳转"><a href="#drSummarySec">AI 日报概况</a><a href="#drStoresSec">门店经营详情（异常置顶）</a><a href="#aiWeekAnalysis">AI 周分析</a><a href="#incomeBars">横向对比图表</a></nav><section class="dr-summary" id="drSummarySec"><div class="dr-heading"><h2>AI 日报概况</h2><span>${date}${isYesterday ? ' · 昨日' : ''} · 营业额较上周同日 ${shift(date,-7)} · 阈值 ±10%</span></div><p class="dr-lead">${isYesterday ? '昨日' : '当日'}营业额 ¥${number(totalNow.income,2)}；${groups[0][2].length} 家下滑异常，${groups[1][2].length} 家明显上涨，${groups[2][2].length} 家保持稳定${pending.length ? `，${pending.length} 家比较数据待核实` : ''}。</p><div class="dr-groups">${groupHtml}</div>${pending.length ? `<p class="dr-note">待核实：${pending.map(r=>`${esc(r.store)}（${r.missing.length ? `当日缺少${esc(r.missing.join('、'))}` : '上周同日数据不完整或基数为零'}）`).join('；')}。</p>` : ''}${alerts.length ? `<details class="dr-alerts"><summary>曝光与转化提醒 · ${alerts.length} 家门店</summary><ul>${alerts.join('')}</ul></details>` : '<p class="dr-note">可比数据中，曝光和转化率未触发 ±10% 提醒。</p>'}${!isYesterday ? '<div class="dr-history">当前查看历史日报，并非昨日经营状态。</div>' : ''}<details class="dr-rules"><summary>判断口径 · 单日变化达到 ±10% 提醒</summary><p>营业额、曝光、进店转化率、下单转化率，只比较所选日期的前一个自然日和上周同日。变化率 =（当日值 − 对比值）÷ 对比值；达到 ±10% 即提醒，转化率同时显示百分点差。例如 10% → 9%，下降 1 个百分点，相对下降 10%。门店只按营业额较上周同日的变化分组，达到 +10% 为明显上涨，达到 −10% 为异常下滑，其余为稳定。前一日变化仅供参考。上周同日基数为零或数据不完整时单列待核实。按同店同平台配对，缺失数据不按零补齐；当日缺报依据近 28 天出现过的平台识别，需要核实是否停业或退出。转化率按漏斗分母加权：进店率按曝光量，下单率按曝光量 × 进店率推算的进店人数；不同平台口径可能有差异。以上为规则自动归纳，不代表已确认原因。</p></details></section><div class="dr-section-head" id="drStoresSec"><h2 class="dr-section-title">${isYesterday ? '昨日' : '当日'}经营详情 <span class="dr-note">${date} · 已自动将异常下滑与待核实门店置顶</span></h2></div><div class="dr-total">${metrics.slice(0,3).map(([key,label,type])=>`<article><h3>总${label}</h3><strong>${value(totalNow[key],type)}</strong>${totalCompare.map((c,i)=>`<small>${i===0?'较前一日':'较上周同日'} ${percent(c.changes[key])}${!c.complete ? ' · 覆盖不完整' : ''}</small>`).join('')}</article>`).join('')}</div><div class="dr-filter-bar"><div class="dr-pills">${filterButtons}</div><button type="button" class="dr-toggle-cust" id="drToggleCust">${expandAllCustomers ? '收起全部新老客明细' : '展开全部新老客明细'}</button></div>${filteredRows.length ? filteredRows.map(r=>`<article class="dr-store status-${r.status}"><div class="dr-store-header"><div><a href="${esc(storeReportFiles[r.store]||'#')}">${esc(r.store)}</a><small>${r.platforms.length ? r.platforms.map(p => `<span class="dr-plat-pill ${p.includes('美') ? 'mt' : 'el'}">${esc(p)}</span>`).join('') : '当日无数据'}</small></div><span class="dr-badge ${r.status}">${labels[r.status]}</span></div><div class="dr-metrics">${metrics.map(([key,label,type])=>{const ref = r.comparisons[1];
+      const delta = ref.complete && !r.missing.length ? ref.changes[key] : null;
+      const hasDrop = classifyChange(delta) === 'down', hasUp = classifyChange(delta) === 'up'; return `<div class="dr-metric${hasDrop ? ' has-drop' : hasUp ? ' has-up' : ''}"><h4>${label}</h4><div class="dr-value">${value(r.current[key],type)}</div>${platformLines(r.split,key,type)}${comparison(r.comparisons[1],key,type,1)}${comparison(r.comparisons[0],key,type,0)}</div>`;}).join('')}</div>${renderCustomerDetails(r.store,date)}${r.missing.length || r.comparisons.some(c=>!c.complete) ? `<p class="dr-store-note">${r.missing.length ? `当日缺少 ${esc(r.missing.join('、'))}；` : ''}${r.comparisons.filter(c=>!c.complete).map(c=>`${c.date}：${c.count ? `仅 ${esc(c.platforms.join('、'))} 可比，涨跌幅按共同样本计算` : '无共同平台数据'}`).join('；')}。</p>` : ''}</article>`).join('') : '<div class="empty">当前筛选条件下暂无门店。</div>'}`;
     report.querySelectorAll('[data-dr-filter]').forEach(btn => btn.addEventListener('click', () => { activeFilter = btn.dataset.drFilter; update(); }));
     report.querySelector('#drToggleCust')?.addEventListener('click', () => { expandAllCustomers = !expandAllCustomers; update(); });
     // Existing change chart also uses the exact prior calendar day and paired samples.

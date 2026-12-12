@@ -210,6 +210,19 @@ async function fetchJson(url) {
   return response.json();
 }
 
+function stockAppearance(item) {
+  const sku = String(item.sku || "");
+  const name = String(item.name || "").replace(/^熊小小牛排饭-/, "");
+  const zone = sku.startsWith("LDXXX") || /冷冻|[（(]冻[）)]/.test(name) ? "frozen"
+    : sku.startsWith("CWXXX") ? "ambient" : "other";
+  const icon = [
+    [/牛油果/, "🥑"], [/菌|菇/, "🍄"], [/虾/, "🦐"], [/三文鱼/, "🐟"],
+    [/鸡|手枪腿/, "🍗"], [/牛肉|牛排|板腱/, "🥩"], [/米|燕麦/, "🌾"],
+    [/椒/, "🌶️"], [/汁|油|酱/, "🥣"],
+  ].find(([pattern]) => pattern.test(name))?.[1] || "📦";
+  return { zone, icon };
+}
+
 function renderInventory() {
   const term = els.search.value.trim().toLowerCase();
   const filter = els.filter.value;
@@ -228,10 +241,11 @@ function renderInventory() {
       const balance = Number(item.balance);
       const threshold = Number(item.warning_threshold);
       const status = balance < 0 ? "danger" : balance <= threshold ? "warn" : "ok";
+      const {zone, icon} = stockAppearance(item);
       const label = balance < 0 ? "负库存" : balance <= threshold ? "需补货" : "正常";
       const ratio = threshold > 0 ? Math.max(0, Math.min(100, (balance / threshold) * 100)) : 100;
       return `
-        <article class="sku-card color-${state.inventory.indexOf(item) % 12} ${status}" data-sku="${escapeHtml(item.sku)}">
+        <article class="sku-card zone-${zone} ${status}" data-sku="${escapeHtml(item.sku)}">
           ${state.reordering ? `<div class="card-order-controls">
             <span class="order-drag-handle" draggable="true" title="拖动调整顺序">⠿ 拖动</span>
             <button type="button" data-order-move="-1" aria-label="${shortName(item.name)}前移" ${index === 0 ? "disabled" : ""}>前移</button>
@@ -241,7 +255,7 @@ function renderInventory() {
             <span class="sku-code">${escapeHtml(item.sku)}</span>
             ${status === "ok" ? "" : `<span class="status-dot">${label}</span>`}
           </div>
-          <h3>${shortName(item.name)}</h3>
+          <h3 title="${escapeHtml(item.name)}"><span class="sku-icon" aria-hidden="true">${icon}</span>${shortName(item.name)}</h3>
           <div class="sku-balance">
             <strong>${formatNumber(balance)}</strong>
             <span>${escapeHtml(item.unit || "")}</span>
