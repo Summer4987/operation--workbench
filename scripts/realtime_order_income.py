@@ -1580,7 +1580,7 @@ def build_payload(items: list[dict[str, Any]], errors: list[str]) -> dict[str, A
     return payload
 
 
-def save_payload(items: list[dict[str, Any]], errors: list[str]) -> dict[str, Any]:
+def save_payload(items: list[dict[str, Any]], errors: list[str], *, include_direct: bool = False) -> dict[str, Any]:
     payload = build_payload(items, errors)
     summary = payload["summary"]
     if (
@@ -1596,7 +1596,12 @@ def save_payload(items: list[dict[str, Any]], errors: list[str]) -> dict[str, An
             history.write(json.dumps(payload, ensure_ascii=False) + "\n")
         raise RuntimeError("未采集齐全部真实平台门店数据或可信收入，已拒绝覆盖 latest.json")
 
-    LATEST_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    if include_direct:
+        from pospal_realtime import snapshot
+        payload["pospal"] = snapshot()
+    temp = LATEST_PATH.with_suffix(".tmp")
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp.replace(LATEST_PATH)
     history_path = OUTPUT_DIR / f"{datetime.now().strftime('%Y-%m-%d')}.jsonl"
     with history_path.open("a", encoding="utf-8") as history:
         history.write(json.dumps(payload, ensure_ascii=False) + "\n")
@@ -1709,7 +1714,7 @@ def main() -> int:
             rules,
         )
     errors.extend(realtime_validation_errors(merged_records, rules))
-    payload = save_payload(merged_records, errors)
+    payload = save_payload(merged_records, errors, include_direct=args.platform == "all")
     summary = payload["summary"]
     print(f"实时单量收入已更新：{LATEST_PATH}")
     print(f"覆盖 {summary['platform_store_count']} 个平台门店，合计 {summary['total_orders']} 单，收入 {summary['total_income']:.2f} 元")
