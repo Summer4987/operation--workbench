@@ -57,3 +57,5 @@
 - 淘宝闪购浏览器任务锁：`scripts/eleme_browser_lock.py`（目录 `outputs/eleme_browser_lock/<端口>.lock`，Node 端同格式），同一个 Chrome 同一时间只让一个任务操作；调价与全国前置检查已使用，已持有锁的子任务通过 `ELEME_BROWSER_LOCK_HELD` 放行。
 
 - 美团开场价从 10:05 开始核对，10:30 起正常调价。12 月 14–18 日仅中关村原 200 元日预算、140 元午餐方案试跑午餐累计 20% / 50% / 80% / 90% / 100%，清河对照。美团安装检出为 ~/Library/Application Support/xiong-meituan-fleet-release。时段汇总同一个 launchd 在 10:33、11:10、11:50、12:18 检查预算差异和开场，13:10 汇总分时订单和近期经营结果。独立发布目录 lunch-release 的安装需设置 OPERATION_ROOT 指向生产数据目录。
+
+- 龙虾店长的美团只读分析由 Mac mini 的 lunch-release 运行，设置 OPERATION_ROOT 指向生产数据后用 zsh scripts/install_longxia_advisor.zsh 安装。09:45 复盘昨日，11:35、18:05 看累计消耗，仅建议，不写预算出价。每次优先 Codex，失败转本机已登录的 agy。默认手动执行只预览，--backup-test 单测备用，均不通知。正式结果在 outputs/longxia_advisor。
