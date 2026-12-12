@@ -664,8 +664,6 @@ select {
   font-variant-numeric: tabular-nums;
 }
 .status-dot { border-radius: 4px; font-weight: 650; }
-.sku-card.warn .status-dot { background: #f7ecd9; color: #85510e; }
-.sku-card.danger .status-dot { background: #f8e7e5; color: #9f332a; }
 
 .sku-card h3 {
   display: -webkit-box;
@@ -1058,7 +1056,7 @@ select {
 .stock-board .inventory-order-toolbar { margin: 6px 0; }
 .stock-board .inventory-order-toolbar button { min-height: 30px; padding: 4px 9px; }
 .stock-board .dashboard-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,149px),1fr)); gap: 7px; margin-top: 6px; }
-.stock-board .sku-card { display: flex; flex-direction: column; min-height: 0; padding: 7px 8px 7px 11px; border-radius: 8px; }
+.stock-board .sku-card { display: flex; flex-direction: column; min-height: 0; padding: 6px 8px 6px 11px; border-radius: 8px; }
 .stock-board .sku-top, .stock-board .sku-meta { gap: 4px; }
 .stock-board .sku-code, .stock-board .status-dot { font-size: 10.5px; line-height: 15px; min-height: 0; padding: 1px 4px; }
 .stock-board .sku-card h3 { flex-grow: 1; min-height: 0; margin-top: 4px; font-size: 13px; }
@@ -1085,3 +1083,32 @@ select {
   .stock-board .stats div { padding: 4px 8px; }
   .stock-board .toolbar { padding: 4px; }
 }
+
+.stock-board .sku-card.starts-row { grid-column-start: 1; }
+.stock-board .card-order-controls [data-row-break] {
+  flex: 1 0 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: #315c80;
+  border-color: #c2d4e1;
+}
+.stock-board .card-order-controls [data-row-break][aria-pressed="true"] {
+  background: #e6eff7;
+  border-color: #7294ad;
+}
+.stock-board .sku-top { flex-wrap: wrap; }
+.stock-board .sku-code { padding-inline: 0; font-size: 10px; letter-spacing: -.2px; }
+.stock-board .sku-card .status-dot {
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 16px;
+  white-space: nowrap;
+  color: #fff;
+}
+.stock-board .sku-card.warn .status-dot { background: #b94708; }
+.stock-board .sku-card.danger .status-dot { background: #ae2633; }
+.stock-board .sku-card.warn { box-shadow: inset 0 0 0 1px #e3a471; }
+.stock-board .sku-card.danger { box-shadow: inset 0 0 0 1px #ce7880; }
+.stock-board .threshold-result { color: #a22f22; font-size: 12px; margin-top: 4px; }
+.stock-board .threshold-result:empty { display: none; }

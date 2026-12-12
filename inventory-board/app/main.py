@@ -498,8 +498,8 @@ async def update_warning(sku: str, payload: dict):
         threshold = Decimal(str(payload.get("warning_threshold", "")))
     except Exception as exc:
         raise HTTPException(status_code=400, detail="预警值必须是数字") from exc
-    if threshold < 0:
-        raise HTTPException(status_code=400, detail="预警值不能小于 0")
+    if not threshold.is_finite() or (threshold < 0 and threshold != -1):
+        raise HTTPException(status_code=400, detail="预警值只能是 -1 或非负数")
     if not set_warning_threshold(sku, threshold):
         raise HTTPException(status_code=404, detail="没有找到这个商品")
     _notify_inventory_warning_for_skus({sku}, source="库存预警值调整")

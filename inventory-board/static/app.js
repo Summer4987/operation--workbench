@@ -1,17 +1,21 @@
 const INVENTORY_ORDER_KEY = "inventory-card-order-v1";
 
-function readInventoryOrder() {
+const INVENTORY_LAYOUT_KEY = "inventory-card-layout-v2";
+
+function readInventoryLayout() {
   try {
-    const value = JSON.parse(localStorage.getItem(INVENTORY_ORDER_KEY) || "[]");
-    return Array.isArray(value) ? [...new Set(value.filter((sku) => typeof sku === "string"))] : [];
+    const layout = JSON.parse(localStorage.getItem(INVENTORY_LAYOUT_KEY) || "null");
+    const order = layout?.order ?? JSON.parse(localStorage.getItem(INVENTORY_ORDER_KEY) || "[]");
+    const skus = values => Array.isArray(values) ? values.filter(x => typeof x === "string") : [];
+    return {cardOrder: [...new Set(skus(order))], rowStarts: new Set(skus(layout?.rowStarts))};
   } catch {
-    return [];
+    return {cardOrder: [], rowStarts: new Set()};
   }
 }
 
 const state = {
   inventory: [],
-  cardOrder: readInventoryOrder(),
+  ...readInventoryLayout(),
   reordering: false,
   draggedSku: null,
   deliveryMonth: "",
@@ -66,17 +70,18 @@ els.form.addEventListener("submit", async (event) => {
 
 els.reorder.addEventListener("click", () => {
   state.reordering = !state.reordering;
-  els.reorder.textContent = state.reordering ? "完成排序" : "调整顺序";
+  els.reorder.textContent = state.reordering ? "完成布局" : "调整布局";
   els.reorder.setAttribute("aria-pressed", String(state.reordering));
   els.orderMessage.textContent = state.reordering
-    ? "拖动手柄或点击前移、后移；顺序自动保存到当前浏览器"
-    : "顺序自动保存在当前浏览器";
+    ? "拖动或前后移动，点「另起一行」在此商品前换行。布局自动保存在当前浏览器。"
+    : "布局自动保存在当前浏览器";
   renderInventory();
 });
 
 els.resetOrder.addEventListener("click", () => {
   state.cardOrder = [];
-  saveInventoryOrder("已恢复默认顺序");
+  state.rowStarts.clear();
+  saveInventoryOrder("已恢复默认布局");
   renderInventory();
 });
 
@@ -87,12 +92,14 @@ function orderedInventory() {
   return [...saved.map((sku) => bySku.get(sku)), ...state.inventory.filter((item) => !seen.has(item.sku))];
 }
 
-function saveInventoryOrder(message = "顺序已保存到当前浏览器") {
+function saveInventoryOrder(message = "布局已保存到当前浏览器") {
   try {
-    localStorage.setItem(INVENTORY_ORDER_KEY, JSON.stringify(state.cardOrder));
+    localStorage.setItem(INVENTORY_LAYOUT_KEY, JSON.stringify({
+      order: state.cardOrder, rowStarts: [...state.rowStarts],
+    }));
     els.orderMessage.textContent = message;
   } catch {
-    els.orderMessage.textContent = "当前浏览器无法保存顺序，本次调整仅在当前页面生效";
+    els.orderMessage.textContent = "当前浏览器无法保存布局，本次调整仅在当前页面生效";
   }
 }
 
@@ -100,14 +107,29 @@ function moveInventoryCard(sku, targetSku, after = false) {
   if (!state.reordering || sku === targetSku) return;
   const order = orderedInventory().map((item) => item.sku);
   if (!order.includes(sku) || !order.includes(targetSku)) return;
+  // Keep manual row lengths stable when cards move across a boundary.
+  const breaks = order.map((key, index) => state.rowStarts.has(key) ? index : -1).filter(index => index > 0);
   order.splice(order.indexOf(sku), 1);
   order.splice(order.indexOf(targetSku) + (after ? 1 : 0), 0, sku);
   state.cardOrder = order;
+  state.rowStarts = new Set(breaks.map(index => order[index]));
   saveInventoryOrder();
   renderInventory();
 }
 
 els.grid.addEventListener("click", (event) => {
+  const split = event.target.closest("[data-row-break]");
+  if (state.reordering && split) {
+    const sku = split.closest(".sku-card").dataset.sku;
+    if (state.rowStarts.has(sku)) state.rowStarts.delete(sku);
+    else state.rowStarts.add(sku);
+    state.cardOrder = orderedInventory().map(item => item.sku);
+    saveInventoryOrder();
+    renderInventory();
+    [...els.grid.querySelectorAll(".sku-card")].find(card => card.dataset.sku === sku)
+      ?.querySelector("[data-row-break]")?.focus({preventScroll:true});
+    return;
+  }
   const button = event.target.closest("[data-order-move]");
   if (!button || !state.reordering) return;
   const cards = [...els.grid.querySelectorAll(".sku-card")];
@@ -240,16 +262,18 @@ function renderInventory() {
     .map((item, index) => {
       const balance = Number(item.balance);
       const threshold = Number(item.warning_threshold);
-      const status = balance < 0 ? "danger" : balance <= threshold ? "warn" : "ok";
+      const status = balance > threshold ? "ok" : balance < 0 ? "danger" : "warn";
+      const startsRow = state.rowStarts.has(item.sku);
       const {zone, icon} = stockAppearance(item);
-      const label = balance < 0 ? "负库存" : balance <= threshold ? "需补货" : "正常";
-      const ratio = threshold > 0 ? Math.max(0, Math.min(100, (balance / threshold) * 100)) : 100;
+      const label = status === "danger" ? "负库存" : "需补货";
+      const ratio = threshold > 0 ? Math.max(0, Math.min(100, (balance / threshold) * 100)) : balance > 0 ? 100 : 0;
       return `
-        <article class="sku-card zone-${zone} ${status}" data-sku="${escapeHtml(item.sku)}">
+        <article class="sku-card zone-${zone} ${status}${startsRow ? " starts-row" : ""}" data-sku="${escapeHtml(item.sku)}">
           ${state.reordering ? `<div class="card-order-controls">
             <span class="order-drag-handle" draggable="true" title="拖动调整顺序">⠿ 拖动</span>
             <button type="button" data-order-move="-1" aria-label="${shortName(item.name)}前移" ${index === 0 ? "disabled" : ""}>前移</button>
             <button type="button" data-order-move="1" aria-label="${shortName(item.name)}后移" ${index === rows.length - 1 ? "disabled" : ""}>后移</button>
+            <button type="button" data-row-break aria-pressed="${startsRow}" ${index === 0 && !startsRow ? "disabled" : ""}>${startsRow ? "取消换行" : "另起一行"}</button>
           </div>` : ""}
           <div class="sku-top">
             <span class="sku-code">${escapeHtml(item.sku)}</span>
@@ -263,21 +287,46 @@ function renderInventory() {
           <div class="meter"><span style="width:${ratio}%"></span></div>
           <div class="sku-meta">
             <span>${escapeHtml(item.spec || "无规格")}</span>
-            <label>预警 <input class="warning-input" type="number" min="0" step="1" value="${formatNumber(threshold)}" data-sku="${escapeHtml(item.sku)}" /></label>
+            <label>预警 <input class="warning-input" type="number" required min="-1" step="1" title="库存小于或等于预警值时提醒。设为 -1 时，库存为 0 不提醒。" value="${formatNumber(threshold)}" data-sku="${escapeHtml(item.sku)}" /></label>
           </div>
+          <small class="threshold-result" role="status"></small>
         </article>
       `;
     })
     .join("");
 
-  document.querySelectorAll(".warning-input").forEach((input) => {
+  els.grid.querySelectorAll(".warning-input").forEach((input) => {
     input.addEventListener("change", async () => {
-      await fetch(`/api/products/${encodeURIComponent(input.dataset.sku)}/warning`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ warning_threshold: Number(input.value) }),
-      });
-      await loadAll();
+      const result = input.closest(".sku-card").querySelector(".threshold-result");
+      const original = input.defaultValue;
+      if (!input.validity.valid) {
+        input.value = original;
+        result.textContent = "请输入 -1 或非负整数";
+        return;
+      }
+      const threshold = input.valueAsNumber;
+      input.disabled = true;
+      try {
+        const response = await fetch(`/api/products/${encodeURIComponent(input.dataset.sku)}/warning`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ warning_threshold: threshold }),
+        });
+        const payload = await response.json();
+        if (!response.ok || payload.status !== "success") throw new Error("save");
+      } catch {
+        input.value = original;
+        input.disabled = false;
+        result.textContent = "预警值保存失败，请重试";
+        return;
+      }
+      try {
+        await loadAll();
+      } catch {
+        input.disabled = false;
+        input.defaultValue = input.value;
+        result.textContent = "已保存，请刷新核对库存";
+      }
     });
   });
 }
