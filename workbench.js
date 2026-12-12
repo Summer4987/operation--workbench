@@ -309,11 +309,15 @@ function rows(id, items, render) {
   el.innerHTML = items.length ? items.map(render).join("") : '<div class="empty-line">暂无数据</div>';
 }
 
-function realtimeStores(daily) {
+function realtimeTotals(realtime) {
+  const income = realtime.income ?? realtime.total_income ?? realtime.summary?.total_income;
+  const orders = realtime.orders ?? realtime.total_orders ?? realtime.summary?.total_orders;
+  return { income, orders };
+}
+
+function realtimeStores() {
   const realtime = data.realtime || {};
-  const directStores = realtime.stores || realtime.store_summary || realtime.items;
-  if (Array.isArray(directStores) && directStores.length) return directStores;
-  return daily.store_summary || storeTotals(latestDailyRows(daily));
+  return [realtime.stores, realtime.store_summary, realtime.items].find(rows => Array.isArray(rows) && rows.length) || [];
 }
 
 function realtimeStoreIncome(item) {
@@ -326,7 +330,7 @@ function realtimeStoreOrders(item) {
 
 function realtimePlatformMetrics(item) {
   const platforms = item.platforms || {};
-  const eleme = platforms["饿了么"] || item.eleme || {};
+  const eleme = platforms["饿了么"] || platforms["淘宝闪购"] || item.eleme || {};
   const meituan = platforms["美团"] || item.meituan || {};
   return [
     {
@@ -400,7 +404,7 @@ function dailyStoreCards(records) {
     row.orders += orders;
     row.platforms.push({
       name: platform,
-      key: platform.includes("饿") ? "eleme" : platform.includes("美") ? "meituan" : "other",
+      key: (platform.includes("饿") || platform.includes("淘宝")) ? "eleme" : platform.includes("美") ? "meituan" : "other",
       income,
       orders,
     });
@@ -481,7 +485,7 @@ function renderRealtimeCard(daily, stores, totalIncome, totalOrders) {
   const realtimeComparison = data.realtime_comparison || {};
   const realtimeCollection = data.realtime_collection || {};
   const summary = realtime.summary || {};
-  const sourceStores = realtimeStores(daily);
+  const sourceStores = realtimeStores();
   const compareMap = yesterdayStoreMap(daily);
   const lastWeekCompareMap = new Map((realtimeComparison.last_week?.stores || []).map((item) => [item.store || item.store_name || item.name, item]));
   const covered = sourceStores.filter((item) => realtimeStoreOrders(item) || realtimeStoreIncome(item)).length;
@@ -507,10 +511,10 @@ function renderRealtimeCard(daily, stores, totalIncome, totalOrders) {
         ? "已同步"
         : "待采集";
 
-  text("realtimeIncome", yuan(totalIncome));
-  text("realtimeOrders", `${num(totalOrders)} 单`);
-  text("realtimeCompare", comparisonLabel(totalIncome, totalOrders, sameTimeYesterday(daily)).replace(/^较/, ""));
-  text("realtimeLastWeekCompare", lastWeekComparisonLabel(realtimeComparison).replace(/^较/, ""));
+  text("realtimeIncome", totalIncome == null ? "—" : yuan(totalIncome));
+  text("realtimeOrders", totalOrders == null ? "—" : `${num(totalOrders)} 单`);
+  text("realtimeCompare", totalOrders == null ? "—" : comparisonLabel(totalIncome, totalOrders, sameTimeYesterday(daily)).replace(/^较/, ""));
+  text("realtimeLastWeekCompare", totalOrders == null ? "—" : lastWeekComparisonLabel(realtimeComparison).replace(/^较/, ""));
   document.querySelector("#realtimeCompare")?.classList.remove("trend-up", "trend-down", "trend-flat");
   document.querySelector("#realtimeCompare")?.classList.add(trendClass(Number(realtimeComparison?.summary?.orders?.delta || 0)));
   document.querySelector("#realtimeLastWeekCompare")?.classList.remove("trend-up", "trend-down", "trend-flat");
@@ -624,7 +628,6 @@ function renderDaily() {
   const daily = data.daily || {};
   const dailyTrends = data.daily_trends || {};
   const realtime = data.realtime || {};
-  const realtimeSummary = realtime.summary || {};
   const latestDate = latestDailyDate(daily);
   const latestRecords = latestDailyRows(daily);
   const previousDate = previousDailyDate(daily, latestDate);
@@ -644,23 +647,22 @@ function renderDaily() {
   const avgOrderConversion = orderConversionRows.length
     ? orderConversionRows.reduce((sum, item) => sum + Number(item.order_conversion || 0), 0) / orderConversionRows.length
     : 0;
-  const totalIncome = Number(realtime.income ?? realtime.total_income ?? realtimeSummary.total_income ?? dailyIncome);
-  const totalOrders = Number(realtime.orders ?? realtime.total_orders ?? realtimeSummary.total_orders ?? dailyOrders);
+  const { income: totalIncome, orders: totalOrders } = realtimeTotals(realtime);
   text("metricIncomeLabel", "实时数据");
-  text("metricIncome", yuan(totalIncome));
-  text("metricOrders", `实时单量 ${num(totalOrders)} 单`);
-  text("metricYesterdayCompare", comparisonLabel(totalIncome, totalOrders, sameTimeYesterday(daily)));
+  text("metricIncome", totalIncome == null ? "—" : yuan(totalIncome));
+  text("metricOrders", totalOrders == null ? "—" : `实时单量 ${num(totalOrders)} 单`);
+  text("metricYesterdayCompare", totalOrders == null ? "—" : comparisonLabel(totalIncome, totalOrders, sameTimeYesterday(daily)));
   renderRealtimeCard(daily, stores, totalIncome, totalOrders);
   text("briefOrders", `${num(dailyOrders)} 单`);
   text("briefIncome", yuan(dailyIncome));
   const orderCompareEl = document.querySelector("#briefOrdersCompare");
   const incomeCompareEl = document.querySelector("#briefIncomeCompare");
   if (orderCompareEl) {
-    orderCompareEl.textContent = previousDate ? `较前日 ${signedNumber(orderDelta)} 单` : "较前日 暂无";
+    orderCompareEl.textContent = previousDate ? `较上期 ${signedNumber(orderDelta)} 单` : "较上期 暂无";
     orderCompareEl.className = trendClass(orderDelta);
   }
   if (incomeCompareEl) {
-    incomeCompareEl.textContent = previousDate ? `较前日 ${incomeDelta >= 0 ? "+" : "-"}${yuan(Math.abs(incomeDelta))}` : "较前日 暂无";
+    incomeCompareEl.textContent = previousDate ? `较上期 ${incomeDelta >= 0 ? "+" : "-"}${yuan(Math.abs(incomeDelta))}` : "较上期 暂无";
     incomeCompareEl.className = trendClass(incomeDelta);
   }
   text("dailyStoreCount", `${stores.length || 0} 家`);
@@ -864,6 +866,7 @@ function priorityItems() {
   const balanceThreshold = Number((promoBalanceStatus.summary || balances.summary || {}).warning_threshold || balances.threshold || 200);
   const balanceAbnormal = countPromoBalanceAbnormal(balances, promoBalanceStatus, balanceThreshold);
   const inventoryAbnormal = countInventoryAbnormal(inventory);
+  const inventoryPending = !data.inventory || inventory.warnings_reliable === false || inventory.status === "unavailable";
   const pendingOrders = countPendingDailyOrders();
 
   return [
@@ -877,16 +880,16 @@ function priorityItems() {
     },
     {
       type: "库存异常",
-      title: `${num(inventoryAbnormal.count)} 个`,
+      title: inventoryPending ? "待同步" : `${num(inventoryAbnormal.count)} 个`,
       detail: inventoryAbnormal.detail,
-      level: inventoryAbnormal.count ? "danger" : "ok",
+      level: inventoryPending ? "warning" : inventoryAbnormal.count ? "danger" : "ok",
       href: "#inventory",
       actionLabel: "看库存预警",
     },
     {
       type: "未处理订货订单",
-      title: pendingOrders.count === null ? "读取中" : `${num(pendingOrders.count)} 单`,
-      detail: pendingOrders.detail || (pendingOrders.count ? "点击前往订货后台处理待发订单" : "暂无积压订货单"),
+      title: dailyOrderPendingSummary?.status === "failed" ? "读取失败" : pendingOrders.count === null ? "读取中" : `${num(pendingOrders.count)} 单`,
+      detail: pendingOrders.count === null ? "等待订货后台同步" : pendingOrders.detail || (pendingOrders.count ? "点击前往订货后台处理待发订单" : "暂无积压订货单"),
       level: pendingOrders.count === null ? "warning" : pendingOrders.count ? "danger" : "ok",
       href: "#ordering",
       actionLabel: "去处理订货",
@@ -2025,7 +2028,6 @@ function renderHomeDashboard() {
   if (!homeDashboard) return;
   const daily = data.daily || {};
   const realtime = data.realtime || {};
-  const realtimeSummary = realtime.summary || {};
   const realtimeCollection = data.realtime_collection || {};
   const realtimeComparison = data.realtime_comparison || {};
   const latestDate = latestDailyDate(daily);
@@ -2035,14 +2037,14 @@ function renderHomeDashboard() {
   const dailyIncome = latestRecords.reduce((sum, item) => sum + Number(item.income || 0), 0);
   const dailyOrders = latestRecords.reduce((sum, item) => sum + Number(item.orders || 0), 0);
   const previousIncome = previousRecords.reduce((sum, item) => sum + Number(item.income || 0), 0);
-  const previousOrders = previousRecords.reduce((sum, item) => sum + Number(item.orders || 0), 0);
   const incomeDelta = dailyIncome - previousIncome;
-  const rtIncome = Number(realtime.income ?? realtime.total_income ?? realtimeSummary.total_income ?? dailyIncome);
-  const rtOrders = Number(realtime.orders ?? realtime.total_orders ?? realtimeSummary.total_orders ?? dailyOrders);
+  const { income: rtIncome, orders: rtOrders } = realtimeTotals(realtime);
   const rtFailures = realtimeCollection.platform_failures || [];
-  const rtStores = realtimeStores(daily);
+  const rtStores = realtimeStores();
   const compareMap = yesterdayStoreMap(daily);
-  const lastWeekCompareMap = new Map((realtimeComparison.last_week?.stores || []).map((item) => [item.store || item.store_name || item.name, item]));
+  const comparison = realtimeComparison.status === "ready" ? realtimeComparison.summary : null;
+  const baseTime = realtimeComparison.matched_time?.slice(11, 16);
+  const baseline = baseTime ? `较昨${realtimeComparison.match_mode === "nearest" ? "约" : ""} ${baseTime}` : "较昨同期";
 
   // Review counts
   const storeBadReviews = countReviewNegatives(data.reviews);
@@ -2080,6 +2082,9 @@ function renderHomeDashboard() {
       actionLabel: "看龙虾调价",
     });
   }
+  if (elemeErrors) {
+    alerts.push({type: "淘宝闪购调价", title: `${elemeErrors} 家异常`, detail: "查看调价状态", level: "warning", href: "#eleme-bidding"});
+  }
   if (storeBadReviews > 0 || directBadReviews > 0) {
     alerts.push({
       type: "昨日差评复盘",
@@ -2094,25 +2099,18 @@ function renderHomeDashboard() {
   const activeAlerts = alerts.filter((a) => a.level !== "ok");
   const alertTag = document.getElementById("homeAlertSummaryTag");
   if (alertTag) {
-    alertTag.textContent = activeAlerts.length ? `${activeAlerts.length} 项需优先关注` : "全线运行正常";
-    alertTag.className = `tag ${activeAlerts.length ? "danger" : "ready"}`;
+    alertTag.textContent = activeAlerts.length ? `${activeAlerts.length} 项待查看` : "暂无待办";
+    alertTag.className = activeAlerts.some(a => a.level === "danger") ? "urgent" : "";
   }
   const alertContainer = document.getElementById("homeAlertCards");
   if (alertContainer) {
-    const ordered = [...activeAlerts, ...alerts.filter((a) => a.level === "ok")];
-    alertContainer.innerHTML = ordered
-      .map(
-        (item) => `
-      <a class="home-alert-card tone-${item.level}" href="${item.href || "#home"}">
-        <div class="home-alert-top">
-          <span class="home-alert-type">${escapeHtml(item.type)}</span>
-          <strong class="home-alert-val">${escapeHtml(item.title)}</strong>
-        </div>
-        <p class="home-alert-detail">${escapeHtml(item.detail || "状态正常")}</p>
-        <span class="home-alert-cta">${escapeHtml(item.actionLabel || "查看详情")} →</span>
-      </a>`
-      )
-      .join("");
+    const ordered = alerts.slice().sort((a,b) => ["danger","warning","ok"].indexOf(a.level) - ["danger","warning","ok"].indexOf(b.level));
+    alertContainer.innerHTML = ordered.map(item => `
+      <a class="home-alert-card tone-${item.level}" href="${item.href}" title="${escapeHtml(item.detail)}">
+        <span class="home-alert-type">${escapeHtml(item.type)}</span>
+        <strong class="home-alert-val">${escapeHtml(item.title)}</strong>
+        <span class="home-alert-detail">${escapeHtml(item.detail)}</span>
+      </a>`).join("");
   }
 
   // Update sidebar badges
@@ -2134,28 +2132,31 @@ function renderHomeDashboard() {
   setGroupBadge("flow", ordCount + invCount, "danger");
 
   // KPI 1: Realtime
-  text("homeRealtimeIncome", yuan(rtIncome));
-  text("homeRealtimeOrders", `${num(rtOrders)} 单`);
-  const rtCmpEl = document.getElementById("homeRealtimeCompare");
-  if (rtCmpEl) {
-    const rtDelta = Number(realtimeComparison?.summary?.orders?.delta || 0);
-    rtCmpEl.textContent = comparisonLabel(rtIncome, rtOrders, sameTimeYesterday(daily));
-    rtCmpEl.className = `delta-pill ${trendClass(rtDelta)}`;
+  text("homeRealtimeIncome", rtIncome == null ? "—" : yuan(rtIncome));
+  text("homeRealtimeOrders", rtOrders == null ? "—" : `${num(rtOrders)} 单`);
+  const rtTime = realtime.generated_at || realtimeCollection.last_success_at;
+  text("homeRealtimeFoot", rtTime ? `快照 ${rtTime.slice(5,16)}` : "等待实时快照");
+  text("homeOrderFoot", rtStores.length ? `覆盖 ${rtStores.length} 家门店` : "等待门店数据");
+  function showChange(id, delta, format) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = Number.isFinite(delta) ? `${baseline} ${format(delta)}` : "暂无同期对比";
+    el.className = `delta-pill ${trendClass(delta)}`;
   }
-  const rtTime = realtimeCollection.last_success_at || realtime.generated_at || data.generated_at || "待采集";
-  text("homeRealtimeFoot", `覆盖 ${rtStores.length} 店 · 最近同步 ${rtTime}`);
+  showChange("homeIncomeCompare", rtIncome == null ? null : comparison?.income?.delta,
+    n => `${n < 0 ? "-" : n > 0 ? "+" : ""}${yuan(Math.abs(n))}`);
+  showChange("homeRealtimeCompare", rtOrders == null ? null : comparison?.orders?.delta, n => `${signedNumber(n)} 单`);
 
-  // KPI 2: Daily
-  text("homeDailyIncome", yuan(dailyIncome));
-  text("homeDailyOrders", `${num(dailyOrders)} 单`);
+  text("homeDailyIncome", latestRecords.length ? yuan(dailyIncome) : "—");
+  text("homeDailyOrders", latestRecords.length ? `${num(dailyOrders)} 单` : "—");
   const dCmpEl = document.getElementById("homeDailyCompare");
   if (dCmpEl) {
     dCmpEl.textContent = previousDate
-      ? `较前日 ${incomeDelta >= 0 ? "+" : "-"}${yuan(Math.abs(incomeDelta))}`
-      : "较前日 暂无";
+      ? `较上期 ${incomeDelta >= 0 ? "+" : "-"}${yuan(Math.abs(incomeDelta))}`
+      : "较上期 暂无";
     dCmpEl.className = `delta-pill ${trendClass(incomeDelta)}`;
   }
-  text("homeDailyFoot", `日报日期 ${latestDate || "-"} · 覆盖 ${storeTotals(latestRecords).length} 家门店`);
+  text("homeDailyFoot", `${latestDate || "暂无日报"} · ${storeTotals(latestRecords).length} 店`);
 
   // KPI 3: Promo
   if (bidAvail) {
@@ -2169,35 +2170,22 @@ function renderHomeDashboard() {
     }
     text("homePromoFoot", biddingSnapshot.on ? (biddingSnapshot.readOnly ? "只读巡检模式" : "真实自动调价运行中") : "自动巡检已停止");
   } else {
-    text("homePromoSpend", "等待回传");
-    text("homePromoStatusText", "正在连接 Mac mini");
-    text("homePromoIssues", "查看调价页");
-    text("homePromoFoot", "美团龙虾店长 + 淘宝闪购调价");
+    text("homePromoSpend", "—");
+    text("homePromoStatusText", biddingFetchError ? "连接失败" : "等待回传");
+    text("homePromoIssues", "");
+    text("homePromoFoot", "查看美团调价详情 →");
   }
 
-  // KPI 4: Risk & Reviews
-  text("homeRiskCount", activeAlerts.length ? `${activeAlerts.length} 项待关注` : "全部正常");
-  text("homeRiskBreakdown", `余额 ${balCount} · 库存 ${invCount} · 订货 ${ordCount}`);
-  const revTag = document.getElementById("homeReviewSummaryTag");
-  if (revTag) {
-    const totalBad = storeBadReviews + directBadReviews;
-    revTag.textContent = totalBad ? `差评 ${totalBad} 条` : "暂无新增差评";
-    revTag.className = `delta-pill ${totalBad ? "warn" : "ok"}`;
-  }
-  text("homeRiskFoot", activeAlerts.length ? "点击上方红色/黄色卡片可直达处理" : "各业务线巡检无阻断异常");
+  renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFailures);
 
-  // Focus stores table
-  renderHomeFocusBody(rtStores, compareMap, lastWeekCompareMap, latestRecords, rtFailures);
-
-  // Quick center shortcuts
   const quickCenters = document.getElementById("homeQuickCenters");
   if (quickCenters) {
     const centers = [
       { title: "直营店运营", desc: "日报 · 评价 · 消息 · 毛利 · 菜品", href: "#direct-daily", badge: directBadReviews ? `${directBadReviews} 差评` : "正常", tone: directBadReviews ? "warn" : "ok" },
-      { title: "门店实时日报", desc: `${rtStores.length} 店实时单量 · 完整经营日报`, href: "#overview", badge: rtFailures.length ? `${rtFailures.length} 异常` : "已同步", tone: rtFailures.length ? "danger" : "ok" },
+      { title: "门店实时日报", desc: `${rtStores.length} 店实时单量 · 完整经营日报`, href: "#overview", badge: rtFailures.length ? `${rtFailures.length} 异常` : rtStores.length ? "已同步" : "待采集", tone: rtFailures.length ? "danger" : "ok" },
       { title: "推广与预算", desc: "龙虾调价 · 淘宝闪购 · 预算 · ROI", href: "#budget", badge: balCount ? `${balCount} 余额预警` : "运行中", tone: balCount ? "danger" : "ok" },
       { title: "毛利与菜品", desc: "当日毛利率 · 主餐销量分析", href: "#direct-order-margin", badge: "每日 21:30", tone: "neutral" },
-      { title: "订货与库存", desc: "直营订货处理 · 成都仓库存", href: "#ordering", badge: ordCount + invCount ? `${ordCount + invCount} 待处理` : "正常", tone: ordCount + invCount ? "danger" : "ok" },
+      { title: "订货与库存", desc: "直营订货处理 · 成都仓库存", href: "#ordering", badge: basePriority.slice(1).some(a => a.level === "warning") ? "待同步" : ordCount + invCount ? `${ordCount + invCount} 待处理` : "正常", tone: ordCount + invCount ? "danger" : "ok" },
       { title: "小工具仓库", desc: "平面图设计 · 销售单据生成", href: "#floor-plan", badge: "随时可用", tone: "neutral" },
     ];
     quickCenters.innerHTML = centers
@@ -2219,7 +2207,10 @@ function renderHomeDashboard() {
   if (weekBrief) {
     const trends = data.daily_trends || {};
     const summary = trends.summary || {};
-    const movers = (trends.stores || trends.top_movers || []).slice(0, 4);
+    const movers = [...(trends.stores || trends.top_movers || [])]
+      .filter(m => Number.isFinite(m.orders?.delta_daily_avg))
+      .sort((a,b) => Math.abs(b.orders.delta_daily_avg) - Math.abs(a.orders.delta_daily_avg)).slice(0, 5);
+    const peak = Math.max(1, ...movers.map(m => Math.abs(m.orders.delta_daily_avg)));
     if (!movers.length && !Object.keys(summary).length) {
       weekBrief.innerHTML = '<p class="empty-line">等待近 7 天环比数据汇总，可进入门店日报查看完整趋势。</p>';
     } else {
@@ -2236,8 +2227,9 @@ function renderHomeDashboard() {
               const d = Number(m.orders?.delta_daily_avg || 0);
               return `<div class="week-brief-row">
                 <strong>${escapeHtml(shortStore(m.store))}</strong>
-                <span class="delta-pill ${trendClass(d)}">${d >= 0 ? "涨" : "跌"} ${formatMetricDelta(d, " 单/日")}</span>
-                <small>${escapeHtml(compactText(m.reason || m.action || "", 56))}</small>
+                <span class="${trendClass(d)}">${formatMetricDelta(d, " 单/日")}</span>
+                <div class="movement"><i style="width:${50*Math.abs(d)/peak}%" class="${trendClass(d)}"></i></div>
+                ${m.reason || m.action ? `<small>${escapeHtml(compactText(m.reason || m.action, 56))}</small>` : ""}
               </div>`;
             })
             .join("")}
@@ -2246,23 +2238,23 @@ function renderHomeDashboard() {
   }
 }
 
-function renderHomeFocusBody(rtStores, compareMap, lastWeekCompareMap, latestRecords, rtFailures) {
+function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFailures) {
   const container = document.getElementById("homeFocusBody");
   if (!container) return;
 
   if (homeFocusTab === "yesterday") {
     const cards = dailyStoreCards(latestRecords);
     if (!cards.length) {
-      container.innerHTML = '<div class="empty-line">等待昨日分门店日报数据。</div>';
+      container.innerHTML = '<div class="empty-line">等待分门店日报数据。</div>';
       return;
     }
     container.innerHTML = `
       <div class="clean-table-wrap">
-        <table class="clean-table">
+        <table class="clean-table daily-focus">
           <thead>
             <tr>
               <th>门店</th>
-              <th class="num">昨日总营业额</th>
+              <th class="num">日报营业额</th>
               <th class="num">总单量</th>
               <th class="num th-mt">美团</th>
               <th class="num th-el">淘宝闪购</th>
@@ -2271,8 +2263,8 @@ function renderHomeFocusBody(rtStores, compareMap, lastWeekCompareMap, latestRec
           <tbody>
             ${cards
               .map((s) => {
-                const mt = s.platforms.find((p) => p.platform === "美团");
-                const el = s.platforms.find((p) => p.platform === "饿了么" || p.platform === "淘宝闪购");
+                const mt = s.platforms.find((p) => p.key === "meituan");
+                const el = s.platforms.find((p) => p.key === "eleme");
                 return `<tr>
                   <td><strong>${escapeHtml(shortStore(s.store))}</strong></td>
                   <td class="num"><strong>${yuan(s.income)}</strong></td>
@@ -2288,32 +2280,24 @@ function renderHomeFocusBody(rtStores, compareMap, lastWeekCompareMap, latestRec
     return;
   }
 
-  const enriched = rtStores.map((item) => {
+  const enriched = rtStores.map(item => {
     const name = item.store || item.store_name || item.name || "未命名门店";
     const income = realtimeStoreIncome(item);
     const orders = realtimeStoreOrders(item);
-    const cmpDelta = realtimeStoreCompareDelta(item, compareMap);
-    const lwDelta = realtimeStoreLastWeekCompareDelta(item, lastWeekCompareMap);
-    const platforms = realtimePlatformMetrics(item);
-    const mt = platforms.find((p) => p.platform === "美团");
-    const el = platforms.find((p) => p.platform === "饿了么" || p.platform === "淘宝闪购");
-    return { item, name, income, orders, cmpDelta, lwDelta, mt, el };
+    const previous = compareMap.get(name);
+    const cmpDelta = previous?.orders?.delta ?? previous?.orders_delta ??
+      (Number.isFinite(previous?.orders) ? orders - previous.orders : null);
+    const platforms = item.platforms || {};
+    const mt = item.meituan_income ?? platforms["美团"]?.income ?? item.meituan?.income;
+    const el = item.eleme_income ?? platforms["饿了么"]?.income ?? platforms["淘宝闪购"]?.income ?? item.eleme?.income;
+    return { name, income, orders, cmpDelta, mt, el };
   });
-
-  let displayList = [];
-  let hint = "";
-  if (homeFocusTab === "attention") {
-    const drops = enriched
-      .filter((s) => (s.cmpDelta !== null && s.cmpDelta < 0) || s.income === 0)
-      .sort((a, b) => (a.cmpDelta ?? 0) - (b.cmpDelta ?? 0));
-    displayList = drops.length ? drops.slice(0, 8) : enriched.slice().sort((a, b) => b.income - a.income).slice(0, 6);
-    hint = drops.length
-      ? `自动筛出 ${drops.length} 家较昨同时段下滑或零单门店（按跌幅排序），助你第一时间定位异常。`
-      : "当前无较昨下滑门店，以下展示实时营收前 6 门店。";
-  } else {
-    displayList = enriched.slice().sort((a, b) => b.income - a.income).slice(0, 8);
-    hint = "按今日实时累计营业额从高到低展示前 8 家门店。";
-  }
+  const drops = enriched.filter(s => s.cmpDelta < 0 || s.orders === 0)
+    .sort((a,b) => (a.cmpDelta ?? 0) - (b.cmpDelta ?? 0));
+  const focus = homeFocusTab === "attention" && drops.length > 0;
+  const displayList = focus ? drops : enriched.sort((a,b) => b.income - a.income);
+  const hint = focus ? `${drops.length} 家单量下滑或零单 · 按减少单量排序` :
+    `${displayList.length} 家门店 · 按营业额从高到低排列`;
 
   const failBanner = rtFailures.length
     ? `<div class="inline-alert-bar">⚠ ${escapeHtml(rtFailures.map((f) => `${f.platform} 采集缺失 ${num(f.missing_count || 0)} 店`).join("；"))} <a href="#overview">查看详情 →</a></div>`
@@ -2328,29 +2312,27 @@ function renderHomeFocusBody(rtStores, compareMap, lastWeekCompareMap, latestRec
     ${failBanner}
     <p class="focus-hint">${escapeHtml(hint)}</p>
     <div class="clean-table-wrap">
-      <table class="clean-table">
+      <table class="clean-table live-focus">
         <thead>
           <tr>
             <th>门店</th>
             <th class="num">实时营业额</th>
             <th class="num">实时单量</th>
-            <th>较昨同时段</th>
-            <th>美团 / 淘宝闪购</th>
+            <th class="num">${escapeHtml(baseline)}</th>
+            <th class="num th-mt">美团</th>
+            <th class="num th-el">淘宝闪购</th>
           </tr>
         </thead>
         <tbody>
           ${displayList
             .map((s) => {
-              const isDrop = s.cmpDelta !== null && s.cmpDelta <= -5;
-              return `<tr class="${isDrop ? "row-highlight-drop" : ""}">
-                <td><strong>${escapeHtml(shortStore(s.name))}</strong>${isDrop ? '<span class="mini-pill tone-danger">下滑关注</span>' : ""}</td>
+              return `<tr>
+                <td><strong>${escapeHtml(shortStore(s.name))}</strong></td>
                 <td class="num"><strong>${yuan(s.income)}</strong></td>
                 <td class="num">${num(s.orders)} 单</td>
-                <td><span class="delta-pill ${trendClass(s.cmpDelta)}">${escapeHtml(realtimeStoreCompare(s.item, compareMap))}</span></td>
-                <td class="platform-split-cell">
-                  <span class="plat-tag mt">美 ${s.mt ? yuan(s.mt.income) : "—"}</span>
-                  <span class="plat-tag el">淘 ${s.el ? yuan(s.el.income) : "—"}</span>
-                </td>
+                <td class="num ${trendClass(s.cmpDelta)}">${s.cmpDelta == null ? "—" : signedNumber(s.cmpDelta) + " 单"}</td>
+                <td class="num">${s.mt == null ? "—" : yuan(s.mt)}</td>
+                <td class="num">${s.el == null ? "—" : yuan(s.el)}</td>
               </tr>`;
             })
             .join("")}
@@ -2526,7 +2508,10 @@ function bindInteractiveControls() {
   document.querySelectorAll("[data-home-focus]").forEach((btn) => {
     btn.addEventListener("click", () => {
       homeFocusTab = btn.dataset.homeFocus || "attention";
-      document.querySelectorAll("[data-home-focus]").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll("[data-home-focus]").forEach(b => {
+        b.classList.toggle("active", b === btn);
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
       renderHomeDashboard();
     });
   });
@@ -2535,14 +2520,20 @@ function bindInteractiveControls() {
   document.querySelectorAll("[data-rt-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       realtimeFilterState.filter = btn.dataset.rtFilter || "all";
-      document.querySelectorAll("[data-rt-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll("[data-rt-filter]").forEach(b => {
+        b.classList.toggle("active", b === btn);
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
       if (lastRealtimeRenderArgs) renderRealtimeCard(...lastRealtimeRenderArgs);
     });
   });
   document.querySelectorAll("[data-rt-view]").forEach((btn) => {
     btn.addEventListener("click", () => {
       realtimeFilterState.view = btn.dataset.rtView || "cards";
-      document.querySelectorAll("[data-rt-view]").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll("[data-rt-view]").forEach(b => {
+        b.classList.toggle("active", b === btn);
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
       if (lastRealtimeRenderArgs) renderRealtimeCard(...lastRealtimeRenderArgs);
     });
   });
@@ -2604,8 +2595,7 @@ function resolveEmbeddedUrl(source) {
   }
 }
 
-const gitLabel = data.system?.git?.commit ? ` · 版本 ${data.system.git.commit}` : "";
-text("generatedAt", `更新于 ${data.generated_at || "未生成"}${gitLabel}`);
+text("generatedAt", data.generated_at ? `更新于 ${data.generated_at.slice(5, 16)}` : "等待更新");
 bindInteractiveControls();
 renderDaily();
 renderDirectDaily();
