@@ -75,7 +75,7 @@ def section(title: str, stores: list[dict], adjust_count: dict, max_bid: int) ->
 def build(period: str, now: datetime) -> str:
     day, window = now.strftime("%F"), WINDOWS[period]
     lx = load(LONGXIA / "fleet-public-status.json", {})
-    mt_stores = [s for s in lx.get("stores", []) if s.get("day") == day]
+    mt_stores = [s for s in lx.get("stores", []) if s.get("day") == day and not s.get("paused")]
     mt_adj: dict[str, int] = {}
     for e in events(LONGXIA / "fleet-events.jsonl", day, window):
         if "已保存并回读确认" in str(e.get("message")):

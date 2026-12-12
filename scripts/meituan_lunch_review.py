@@ -56,6 +56,8 @@ def check(root, fleet, now):
     if not status.get("stores"):
         return {"龙虾店长": "未读到门店列表"}
     for item in status.get("stores", []):
+        if item.get("paused"):
+            continue
         store = name(item["name"])
         if not re.fullmatch(r"[a-zA-Z0-9-]+", item["id"]):
             continue
@@ -146,6 +148,8 @@ def review(root, fleet, now):
     stores = {name(i["name"]):i for i in status.get("stores",[]) if i.get("day")==day}
     report = {}
     for j in sorted(set(budget)|set(stores)|set(mid[day])):
+        if any(i.get("paused") and name(i["name"]) == j for i in status.get("stores",[])):
+            continue
         item = stores.get(j,{})
         spend = item.get("spend")
         at = datetime.fromtimestamp((item.get("snapshotAt") or 0)/1000)

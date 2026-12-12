@@ -1,0 +1,134 @@
+"""Emit short-lived control limits only. No credentials, platform or budget writes."""
+import csv
+import fcntl
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timedelta
+from statistics import mean
+
+if __package__:
+    from . import longxia_advisor as ai
+else:
+    import longxia_advisor as ai
+
+OUT = ai.ROOT / "outputs/bid_ai"
+SLOTS = [*range(625, 750, 15), *range(1015, 1200, 15)]
+
+
+def short(name):
+    return name.replace("丽泽门店", "丽泽").rstrip("店")
+
+
+def collect(now):
+    today = now.date().isoformat()
+    dates = [(now.date()-timedelta(days=n)).isoformat() for n in (1,8,15,22,29,36)]
+    history = {}
+    for file in (ai.ROOT/"business-report-dashboard/data").glob("*unified_daily.csv"):
+        with file.open(encoding="utf-8-sig") as f:
+            for row in csv.DictReader(f):
+                if row["date"] not in dates:
+                    continue
+                history[row["platform"],short(row["store"]),row["date"]] = [
+                    float(row[k]) if row.get(k) else None for k in
+                    ("orders","impressions","visit_conversion","order_conversion","new_customer_orders")]
+    mt = ai.meal.load(ai.FLEET/"fleet-public-status.json")
+    el = ai.meal.load(ai.BASE/"xiong-eleme-fleet/eleme-fleet-status.json")
+    allow = ai.meal.load(ai.BASE/"xiong-eleme-fleet/mode.json")
+    result = {}
+    for tag,platform,doc,field in [('mt','美团',mt,'id'),('el','饿了么',el,'shopId')]:
+        for s in doc.get("stores",[]):
+            if s.get("paused") or s.get("status") == "inspection_paused":
+                continue
+            if tag == "el" and str(s[field]) not in allow.get("shops",[]):
+                continue
+            name = short(s["name"])
+            values = [history.get((platform,name,d),[None]*5) for d in dates]
+            avg = []
+            for column in zip(*values[1:]):
+                known = [x for x in column if x is not None]
+                avg.append(round(mean(known),4) if len(known)>=3 else None)
+            timestamp = (s.get("snapshotAt") if tag=="mt" else doc.get("generatedAt")) or 0
+            live = None
+            if (doc.get("day")==today and -5<=now.timestamp()-timestamp/1000<=600
+                    and not doc.get('error') and not s.get("pending")
+                    and all(type(s.get(k)) is int for k in ("spend","expected","bid"))):
+                live = [s[k] for k in ("spend","expected","bid")]
+            key = tag+":"+str(s[field])
+            if key in result:
+                raise ValueError("duplicate")
+            result[key] = [tag,live,values[0],avg]
+    return result
+
+
+def parse(raw,keys):
+    rows = json.loads(raw)
+    if not isinstance(rows,dict) or set(rows)!=set(map(str,range(len(keys)))):
+        raise ValueError()
+    out = {}
+    for i,key in enumerate(keys):
+        r = rows[str(i)]
+        if (not isinstance(r,list) or len(r)!=3 or any(type(x) is not int for x in r)
+                or r[0] not in (0,10,20) or r[1] not in (10,20) or not 0<=r[2]<=6):
+            raise ValueError()
+        out[key] = r
+    return out
+
+
+def build(now,data,live):
+    lunch = now.hour<15
+    doc = dict(schema=1,mode="live" if live else "preview",at=int(now.timestamp()*1000),
+               day=now.date().isoformat(),meal="lunch" if lunch else "dinner",rows={},errors={},provider=None)
+    if not data:
+        return doc
+    prompt = ("禁止工具。按每个编号独立选择未来15分钟的条件调价策略。严格只输出JSON对象，"
+              "每个编号一个数组[落后时允许加几分,超前时降几分,依据编号]，如{\"0\":[10,20,0]}。"
+              "加价选0/10/20，降价选10/20。依据0按计划，1转化弱，2成本高，3承接好，4曝光弱，5样本不足，6消耗快。"
+              "优先均匀跟随各自模板累计目标，防止提前烧完。超前明显选降20，落后但转化差可暂缓加价，"
+              "禁止因缺失数据判断销量为零。数据为[平台,当前[消耗分,目标分,出价分],昨日,之前五周同期均值]，"
+              "经营列为单量、曝光、进店率、下单率、新客订单。mt美团，el饿了么。"
+              + ("午餐加价只选0或10，给午高峰留预算。" if lunch else "晚餐同样控速。")
+              + now.strftime("%H:%M")+json.dumps(dict(enumerate(data.values())),allow_nan=False))
+    for provider in ("Codex","Antigravity"):
+        try:
+            rows = parse(ai.invoke(provider,prompt),data)
+            for row in rows.values():
+                if lunch:
+                    row[0] = min(row[0],10)
+            doc.update(provider=provider,rows=rows)
+            break
+        except (RuntimeError,ValueError,OSError,subprocess.SubprocessError) as exc:
+            doc["errors"][provider] = type(exc).__name__
+    return doc
+
+
+def main():
+    now = datetime.now()
+    live = sys.argv[1:]==["--scheduled"]
+    if live and not any(0<=now.hour*60+now.minute-t<4 for t in SLOTS):
+        return
+    os.umask(0o077)
+    OUT.mkdir(parents=True,exist_ok=True)
+    with (OUT/("lock" if live else "test-lock")).open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_NB|fcntl.LOCK_EX)
+        try:
+            data = collect(now)
+            doc = build(now,data,live)
+        except Exception:
+            data = {}
+            doc = build(now,{},live)
+            doc["errors"]["input"] = "invalid"
+        path = OUT/("current.json" if live else "preview.json")
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(doc))
+        temp.replace(path)
+        if live:
+            with (OUT/(doc["day"]+".jsonl")).open("a") as log:
+                log.write(json.dumps(dict(doc,inputs=data))+"\n")
+        print(now.isoformat(),doc["provider"],doc["errors"],{tag:sum(k.startswith(tag+":") for k in doc["rows"]) for tag in ("mt","el")})
+        return 0 if doc["provider"] else 1
+
+
+if __name__=="__main__":
+    sys.exit(main())

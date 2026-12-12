@@ -42,6 +42,8 @@ def metrics(now, live):
                             rows[key][k] = float(r[k])
     result = {}
     for i, (n, s) in enumerate(zip(names, stores)):
+        if s.get("paused"):
+            continue
         prev = [rows.get((d,n), {}) for d in dates[7::7]]
         avg = {}
         for k in FIELDS:
