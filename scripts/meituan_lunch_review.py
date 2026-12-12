@@ -162,6 +162,8 @@ def review(root, fleet, now):
 def digest(report):
     def fmt(x):
         return "缺" if x is None else f"{x:g}"
+    def money(x):
+        return "缺数据" if x is None else f"{x:.2f}元"
     lines = ["【美团午餐复盘】12至13点单量 / 近10个同类日均值"]
     for j,r in report.items():
         if r["noon"] is not None:
@@ -172,9 +174,12 @@ def digest(report):
     early = [f'{j}{r["pause"]}' for j,r in report.items() if r["pause"] and r["pause"]<"12:30"]
     if early:
         lines.append("提前暂停："+"、".join(early))
-    lines.append("最近同类日全天数据｜推广进店成本、新客、扣推广后毛利")
+    if report:
+        date = next(iter(report.values()))["prior"][0]["date"]
+        lines.append(f"{date} 全天｜推广进店成本、新客、扣推广后毛利")
     for j in ("中关村","清河","双井","万象城","朝阳门"):
         if j in report:
             v=report[j]["prior"][0]
-            lines.append(f'{j} {fmt(v.get("visit_cost"))}元、{fmt(v.get("new"))}人次、{fmt(v.get("after_ads"))}元')
+            new = "缺数据" if v.get("new") is None else f'{v["new"]}人次'
+            lines.append(f'{j} {money(v.get("visit_cost"))}、{new}、{money(v.get("after_ads"))}')
     return "\n".join(lines)
