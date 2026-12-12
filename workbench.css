@@ -154,20 +154,27 @@ h1, h2, h3, p {
 }
 
 .brand-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  font-size: 19px;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.36);
   flex: 0 0 auto;
+  transition: transform 160ms ease, box-shadow 160ms ease;
 }
 
-.brand-emoji {
+.brand:hover .brand-mark {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(221, 169, 85, 0.22);
+}
+
+.brand-logo {
+  width: 100%;
+  height: 100%;
   display: block;
-  line-height: 1;
 }
 
 .brand-text {
