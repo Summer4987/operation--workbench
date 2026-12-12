@@ -19,9 +19,9 @@ def platforms(values):
 def headline(report):
     _,diff,_ = report['metrics']['orders']
     n = report['count']
-    scope = f'{n}家店' if n==len(report['stores']) else f'有上周记录的{n}家店'
+    scope = f'{n}家店' if n==len(report['stores']) else f'只看有上周记录的{n}家店，'
     comparison = '和上周同期一样' if diff==0 else '比上周同期'+change(diff)
-    return f'{scope}的总单量{comparison}。{platforms(report["platforms"])}。'
+    return f'{scope}总单量{comparison}。{platforms(report["platforms"])}。'
 
 
 def gap(p,k):
@@ -40,6 +40,12 @@ def customer_story(p):
     values = [(label,gap(p,key)) for label,key in [('老客','old_customer_orders'),('新客','new_customer_orders')]]
     known = [(label,n) for label,n in values if n is not None]
     known.sort(key=lambda pair:-abs(pair[1]))
+    if len(known)==2 and sum(n for _,n in known)!=p['diff']:
+        (first,x),(second,y)=known
+        if abs(x)>2*abs(y):
+            return f'{first}订单{change(x)}，{second}订单变化较小'
+        if x*y>0:
+            return '新客和老客的订单都'+('增加了' if x>0 else '减少了')
     return '，'.join(f'{label}订单{change(n)}' for label,n in known)
 
 
@@ -69,7 +75,7 @@ def extra(p):
         notes.append(f"估算每花1元推广费带来的收入从{b['roi']:.2f}元变成{a['roi']:.2f}元")
     for k,label,unit in [('complaints','客诉','次'),('negative','差评','条')]:
         if a.get(k):
-            notes.append(f"收到{a[k]}{unit}{label}"+(f"（上周{b[k]}{unit}）" if k in b else ''))
+            notes.append(f"有{a[k]}{unit}{label}"+(f"（上周{b[k]}{unit}）" if k in b else ''))
     if a.get('topics'):
         notes.append('客诉涉及'+'、'.join(a['topics']))
     return '，'.join(notes)
@@ -77,6 +83,9 @@ def extra(p):
 
 def advice(r,p,profit,quick):
     a=p['now']
+    for part in r['parts']:
+        if '异物' in part['now'].get('topics',[]):
+            return part['platform']+'有顾客反映餐品里有异物。先请店长核实这单，确认顾客反馈和后厨排查都处理好了。'
     if not r['diff']:
         return '两边的变化抵消了，先看下次哪边还在掉单。' if p['diff'] else '两边单量都没变，先照常经营。'
     if quick:
@@ -92,7 +101,9 @@ def advice(r,p,profit,quick):
         return '先看顾客反映的是不是同一个问题。还不能断定这就是订单减少的原因。'
     old,new=gap(p,'old_customer_orders'),gap(p,'new_customer_orders')
     if r['diff']>0 and old and new is not None and old>abs(new)*2 and old>=p['diff']*.5:
-        return '先问店长老客这次常点哪些套餐，看看其他店有没有同样的机会。'
+        if p['driver']=='进店率':
+            return '先问店长有没有换过首图或给老客发券。弄清是哪项做法有效，再让其他店试。'
+        return '先看看老顾客最常回购哪款套餐，再挑一家客群相似的店试试。'
     if r.get('plainTip') and r.get('tip'):
         return r['tip'].rstrip('。')+'。'
     if r['diff']<0:
