@@ -224,7 +224,7 @@
         </div>
         <div class="roi-table-wrap">
           <table class="roi-table" aria-label="门店双平台毛利">
-            <thead><tr><th scope="col">门店</th><th scope="col">美团</th><th scope="col">淘宝闪购</th><th scope="col">双平台合计</th></tr></thead>
+            <thead><tr><th scope="col">门店</th><th scope="col" class="th-mt">美团</th><th scope="col" class="th-el">淘宝闪购</th><th scope="col">双平台合计</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>

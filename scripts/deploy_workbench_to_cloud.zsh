@@ -93,6 +93,7 @@ copy_tree_if_exists(root / "business-report-dashboard" / "direct-dashboard", sta
 if "$DEPLOY_MODE" != "data-only" and ui_root.resolve() != root.resolve():
     import importlib.util
     import json
+    import sys
     pr_path = ui_root / "business-report-dashboard" / "process_reports.py"
     if pr_path.exists():
         spec = importlib.util.spec_from_file_location("ui_process_reports", pr_path)
@@ -113,9 +114,21 @@ if "$DEPLOY_MODE" != "data-only" and ui_root.resolve() != root.resolve():
                         pr_mod.write_store_reports(payload)
                     finally:
                         pr_mod.DASHBOARD_DIR = orig_dir
+    cm_path = ui_root / "scripts" / "render_customer_messages.py"
+    if cm_path.exists():
+        scripts_dir = str(ui_root / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        spec = importlib.util.spec_from_file_location("ui_render_customer_messages", cm_path)
+        cm_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cm_mod)
+        cm_mod.ROOT = root
+        cm_mod.OUT = root / "outputs" / "customer_messages"
+        cm_mod.WEB = stage / "business-report-dashboard" / "direct-dashboard" / "customer-messages"
+        cm_mod.build()
 copy_tree_if_exists(root / "franchise-contract-generator", stage / "franchise-contract-generator")
 copy_tree_if_exists(root / "floor-plan-designer", stage / "floor-plan-designer")
-copy_tree_if_exists(root / "account-permissions", stage / "account-permissions")
+copy_tree_if_exists(ui_root / "account-permissions", stage / "account-permissions")
 for name in ("latest.json", "unified_daily.csv", "unified_reviews.csv", "direct-latest.json", "direct_unified_daily.csv", "direct_unified_reviews.csv"):
     copy_if_exists(root / "business-report-dashboard" / "data" / name, stage / "business-report-dashboard" / "data" / name)
 for name in ("index.html", "meituan-budget.html", "styles.css", "app.js", "latest.json", "latest-data.js", "budget-editor.html"):

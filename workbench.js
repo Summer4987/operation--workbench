@@ -1099,7 +1099,7 @@ function renderPageReviews({ review, sectionId, statusId, countId, summaryId, co
     const negatives = d.status === "ready" ? `昨日差评 ${d.negative_count} 条` : `昨日差评：${d.status === "stale" ? "数据过期" : "未完成采集"}`;
     return `<strong class="${stale ? "review-stale" : ""}">${hasRating ? value.toFixed(1) : "—"}</strong><small>${hasRating ? (stale ? "上次评分 · 本次未更新" : escapeHtml(delta)) : "评分未获取"}</small><small>${escapeHtml(collected || "等待采集")}</small><small>${escapeHtml(negatives)}</small>`;
   };
-  ratingBox.innerHTML = `<h3>门店当前评分</h3><p class="review-source-note">取自平台评价页的门店总评分；各平台独立展示。变化对比上次采集日，首次采集不计算涨跌。</p><div class="review-score-scroll"><table class="review-score-table"><thead><tr><th>门店</th><th>美团</th><th>淘宝闪购</th></tr></thead><tbody>${entries.map(([store, item]) => `<tr><th>${escapeHtml(store)}</th>${platforms.map((p) => `<td>${scoreCell(item.platforms[p] || {})}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  ratingBox.innerHTML = `<h3>门店当前评分</h3><p class="review-source-note">取自平台评价页的门店总评分；各平台独立展示。变化对比上次采集日，首次采集不计算涨跌。</p><div class="review-score-scroll"><table class="review-score-table"><thead><tr><th>门店</th><th class="th-mt">美团</th><th class="th-el">淘宝闪购</th></tr></thead><tbody>${entries.map(([store, item]) => `<tr><th>${escapeHtml(store)}</th>${platforms.map((p) => `<td>${scoreCell(item.platforms[p] || {})}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 
   const filterId = `${rowsId}Filters`;
   let filters = document.getElementById(filterId);
@@ -2264,8 +2264,8 @@ function renderHomeFocusBody(rtStores, compareMap, lastWeekCompareMap, latestRec
               <th>门店</th>
               <th class="num">昨日总营业额</th>
               <th class="num">总单量</th>
-              <th class="num">美团</th>
-              <th class="num">淘宝闪购</th>
+              <th class="num th-mt">美团</th>
+              <th class="num th-el">淘宝闪购</th>
             </tr>
           </thead>
           <tbody>
@@ -2277,8 +2277,8 @@ function renderHomeFocusBody(rtStores, compareMap, lastWeekCompareMap, latestRec
                   <td><strong>${escapeHtml(shortStore(s.store))}</strong></td>
                   <td class="num"><strong>${yuan(s.income)}</strong></td>
                   <td class="num">${num(s.orders)} 单</td>
-                  <td class="num">${mt ? `${yuan(mt.income)} <small class="muted-inline">(${num(mt.orders)}单)</small>` : '<span class="muted-inline">—</span>'}</td>
-                  <td class="num">${el ? `${yuan(el.income)} <small class="muted-inline">(${num(el.orders)}单)</small>` : '<span class="muted-inline">—</span>'}</td>
+                  <td class="num">${mt ? `<span class="plat-tag mt">${yuan(mt.income)} (${num(mt.orders)}单)</span>` : '<span class="muted-inline">—</span>'}</td>
+                  <td class="num">${el ? `<span class="plat-tag el">${yuan(el.income)} (${num(el.orders)}单)</span>` : '<span class="muted-inline">—</span>'}</td>
                 </tr>`;
               })
               .join("")}

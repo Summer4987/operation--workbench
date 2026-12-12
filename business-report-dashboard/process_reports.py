@@ -1033,7 +1033,7 @@ def write_dashboard(payload: dict) -> Path:
     .strong {{ font-weight: 700; }}
     .money {{ font-weight: 600; }}
     .eleme-text {{ color: #1d4ed8; }}
-    .meituan-text {{ color: #b45309; }}
+    .meituan-text {{ color: #c2410c; }}
     .status {{ display: inline-block; min-width: 54px; margin-right: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; text-align: center; font-weight: 600; }}
     .status.good {{ color: #059669; background: #ecfdf5; }}
     .status.ok {{ color: #475569; background: #f1f5f9; }}
@@ -1693,7 +1693,7 @@ def write_store_reports(payload: dict) -> list[Path]:
             platform_rows = '<tr><td colspan="9" class="empty-cell">今日没有该门店平台数据。</td></tr>'
 
         platform_cards_html = "\n".join(
-            f"""<div class="platform-card">
+            f"""<div class="platform-card {'platform-meituan' if row.get('platform') == '美团' else 'platform-eleme'}">
         <div class="platform-card-head">
           <strong>{html_lib.escape(row['platform'])}{' · 经营数据页兜底' if row.get('source') == 'business_page_fallback' else ''}</strong>
           <span>{fmt_money(float(row.get('income') or 0))} / {fmt_int(row.get('orders') or 0)} 单</span>
@@ -1781,6 +1781,10 @@ def write_store_reports(payload: dict) -> list[Path]:
     .panel {{ padding: 18px 20px; }}
     .platform-cards {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }}
     .platform-card {{ padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }}
+    .platform-card.platform-meituan {{ border-top: 3px solid #ea580c; }}
+    .platform-card.platform-meituan .platform-card-head strong {{ color: #c2410c; }}
+    .platform-card.platform-eleme {{ border-top: 3px solid #2563eb; }}
+    .platform-card.platform-eleme .platform-card-head strong {{ color: #1d4ed8; }}
     .platform-card-head {{ display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); }}
     .platform-card-head strong {{ font-size: 15.5px; font-weight: 650; }}
     .platform-card-head span {{ color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }}

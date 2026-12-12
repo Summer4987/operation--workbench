@@ -50,8 +50,18 @@
   --green-soft: #ecfdf5;
   --green-line: #a7f3d0;
 
-  --mt-dot: #eab308;
+  /* 平台品牌识别色：美团橙 + 淘宝蓝 */
+  --mt-color: #ea580c;
+  --mt-dot: #f97316;
+  --mt-text: #c2410c;
+  --mt-soft: #fff7ed;
+  --mt-line: #fed7aa;
+
+  --el-color: #2563eb;
   --el-dot: #2563eb;
+  --el-text: #1d4ed8;
+  --el-soft: #eff6ff;
+  --el-line: #bfdbfe;
 
   --radius-sm: 7px;
   --radius: 11px;
@@ -1090,7 +1100,7 @@ h1, h2, h3, p {
   font-weight: 700;
 }
 
-/* Clean Monochrome Platform Chips with Crisp 6px Dot */
+/* Platform Chips — Distinct Meituan Orange & Taobao Blue */
 .plat-tag {
   display: inline-flex;
   align-items: center;
@@ -1101,7 +1111,7 @@ h1, h2, h3, p {
   border: 1px solid var(--line);
   color: var(--ink-2);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1112,8 +1122,33 @@ h1, h2, h3, p {
   border-radius: 999px;
 }
 
+.plat-tag.mt {
+  background: var(--mt-soft);
+  border-color: var(--mt-line);
+  color: var(--mt-text);
+}
 .plat-tag.mt::before { background: var(--mt-dot); }
+
+.plat-tag.el {
+  background: var(--el-soft);
+  border-color: var(--el-line);
+  color: var(--el-text);
+}
 .plat-tag.el::before { background: var(--el-dot); }
+
+.th-mt { color: var(--mt-text) !important; }
+.th-el { color: var(--el-text) !important; }
+.th-mt::before, .th-el::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.th-mt::before { background: var(--mt-dot); }
+.th-el::before { background: var(--el-dot); }
 
 .platform-split-cell {
   display: flex;
@@ -1405,9 +1440,13 @@ h1, h2, h3, p {
 
 .platform-breakdown { display: grid; gap: 5px; }
 .platform-row { padding: 6px 9px; border-radius: 7px; border: 1px solid var(--line-soft); background: var(--surface-2); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
-.platform-row span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink-2); }
+.platform-row span { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; color: var(--ink-2); }
 .platform-row span::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: var(--muted-2); }
+.platform-eleme { border-color: var(--el-line); border-left: 3px solid var(--el-color); background: #f8fbff; }
+.platform-eleme span { color: var(--el-text); }
 .platform-eleme span::before { background: var(--el-dot); }
+.platform-meituan { border-color: var(--mt-line); border-left: 3px solid var(--mt-color); background: #fffbf7; }
+.platform-meituan span { color: var(--mt-text); }
 .platform-meituan span::before { background: var(--mt-dot); }
 .platform-figures { display: inline-flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
 .platform-row strong { color: var(--ink); font-weight: 700; }
@@ -1434,9 +1473,13 @@ h1, h2, h3, p {
 .overview-daily-store-head em { color: var(--ink-2); font-size: 12px; font-style: normal; font-weight: 650; white-space: nowrap; }
 .overview-daily-platforms { display: grid; grid-template-columns: 1fr; gap: 4px; }
 .overview-daily-platform { padding: 4px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line-soft); display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11.5px; white-space: nowrap; }
-.overview-daily-platform span { display: inline-flex; align-items: center; gap: 5px; font-weight: 550; color: var(--muted); }
-.overview-daily-platform span::before { content: ""; width: 5px; height: 5px; border-radius: 999px; }
+.overview-daily-platform span { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--muted); }
+.overview-daily-platform span::before { content: ""; width: 6px; height: 6px; border-radius: 999px; }
+.overview-daily-platform.platform-eleme { border-left: 2.5px solid var(--el-color); background: #f9fbff; }
+.overview-daily-platform.platform-eleme span { color: var(--el-text); }
 .overview-daily-platform.platform-eleme span::before { background: var(--el-dot); }
+.overview-daily-platform.platform-meituan { border-left: 2.5px solid var(--mt-color); background: #fffcf8; }
+.overview-daily-platform.platform-meituan span { color: var(--mt-text); }
 .overview-daily-platform.platform-meituan span::before { background: var(--mt-dot); }
 .overview-daily-platform strong { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); }
 
@@ -1470,6 +1513,11 @@ h1, h2, h3, p {
 .tag.testing { background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); }
 .tag.planning, .tag.preset { background: var(--amber-soft); border-color: var(--amber-line); color: var(--amber-text); }
 .tag.danger { background: var(--red); border-color: var(--red); color: #ffffff; }
+
+#bidding .module-head p,
+#promo-roi .module-head p { color: var(--mt-color); }
+#bidding .big-number { border-color: var(--mt-line); border-left-color: var(--mt-color); background: linear-gradient(180deg, #fffaf5 0%, #ffffff 100%); }
+#eleme-bidding .module-head p { color: var(--el-color); }
 
 .module-body { min-width: 0; display: grid; gap: 14px; }
 .big-number { padding: 14px 16px; border-radius: 10px; background: linear-gradient(180deg, #fafcff 0%, #ffffff 100%); border: 1px solid #c7d7f4; border-left: 3.5px solid var(--brand); color: var(--ink); font-size: 26px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }

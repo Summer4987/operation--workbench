@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>熊小小AI管理系统</title>
-    <link rel="stylesheet" href="./workbench.css?v=20261212-stripe-v4" />
+    <link rel="stylesheet" href="./workbench.css?v=20261212-stripe-v5" />
   </head>
   <body>
     <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
@@ -126,7 +126,7 @@
               </button>
             </h2>
             <div class="nav-subgroup">
-              <a href="./account-permissions/">账号与权限</a>
+              <a href="#account-permissions">账号与权限</a>
             </div>
           </section>
         </nav>
@@ -660,12 +660,27 @@
           </div>
         </section>
 
+        <section class="center-section report-section" id="account-permissions" hidden>
+          <div class="section-head">
+            <p>系统管理</p>
+            <h2>账号与权限</h2>
+            <div class="section-head-links">
+              <a class="chip-link" href="./account-permissions/" target="_blank" rel="noreferrer">独立打开 ↗</a>
+            </div>
+          </div>
+          <iframe
+            class="tool-page-frame account-permissions-frame"
+            data-tool-src="./account-permissions/?embed=1"
+            title="账号与权限"
+          ></iframe>
+        </section>
+
       </section>
     </main>
     <script src="./account-session.js?v=20261120"></script>
     <script src="./workbench-data.js?v=20260615-fresh-alerts"></script>
-    <script src="./workbench.js?v=20261211-ui-redesign"></script>
-    <script src="./eleme-bidding.js?v=20261211-ui-redesign"></script>
-    <script src="./order-margin.js?v=20261211-ui-redesign"></script>
+    <script src="./workbench.js?v=20261212-stripe-v5"></script>
+    <script src="./eleme-bidding.js?v=20261212-stripe-v5"></script>
+    <script src="./order-margin.js?v=20261212-stripe-v5"></script>
   </body>
 </html>
