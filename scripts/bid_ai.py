@@ -14,7 +14,7 @@ else:
     import longxia_advisor as ai
 
 OUT = ai.ROOT / "outputs/bid_ai"
-SLOTS = [*range(625, 750, 15), *range(1015, 1200, 15)]
+SLOTS = [*range(625, 675, 5), *range(675, 750, 15), *range(1015, 1200, 15)]
 
 
 def short(name):
@@ -36,6 +36,8 @@ def collect(now):
     mt = ai.meal.load(ai.FLEET/"fleet-public-status.json")
     el = ai.meal.load(ai.BASE/"xiong-eleme-fleet/eleme-fleet-status.json")
     allow = ai.meal.load(ai.BASE/"xiong-eleme-fleet/mode.json")
+    prior = ai.meal.load(OUT/"current.json")
+    last = prior.get("samples",{}) if prior.get("day")==today and prior.get("meal")==("lunch" if now.hour<15 else "dinner") else {}
     result = {}
     for tag,platform,doc,field in [('mt','美团',mt,'id'),('el','饿了么',el,'shopId')]:
         for s in doc.get("stores",[]):
@@ -58,7 +60,16 @@ def collect(now):
             key = tag+":"+str(s[field])
             if key in result:
                 raise ValueError("duplicate")
-            result[key] = [tag,live,values[0],avg]
+            # Compare distinct platform observations, never count a repeated snapshot twice.
+            sample = None
+            change = None
+            if live is not None:
+                sample = [timestamp,*live,s.get("platformBudget")]
+                old = last.get(key)
+                if old and old[4]==sample[4] and 60000<=timestamp-old[0]<=1200000 and live[0]>=old[1]:
+                    change = [round((timestamp-old[0])/60000,1),live[0]-old[1],live[1]-old[2],live[2]-old[3]]
+                live = [*live,sample[4]-live[0] if type(sample[4]) is int else None]
+            result[key] = [tag,live,values[0],avg,change,sample]
     return result
 
 
@@ -69,8 +80,8 @@ def parse(raw,keys):
     out = {}
     for i,key in enumerate(keys):
         r = rows[str(i)]
-        if (not isinstance(r,list) or len(r)!=3 or any(type(x) is not int for x in r)
-                or r[0] not in (0,10,20) or r[1] not in (10,20) or not 0<=r[2]<=6):
+        if (not isinstance(r,list) or len(r)!=4 or any(type(x) is not int for x in r)
+                or r[0] not in (0,10,20) or r[1] not in (10,20) or not 0<=r[2]<=6 or r[3] not in (3,5,10)):
             raise ValueError()
         out[key] = r
     return out
@@ -82,18 +93,24 @@ def build(now,data,live):
                day=now.date().isoformat(),meal="lunch" if lunch else "dinner",rows={},errors={},provider=None)
     if not data:
         return doc
-    prompt = ("禁止工具。按每个编号独立选择未来15分钟的条件调价策略。严格只输出JSON对象，"
-              "每个编号一个数组[落后时允许加几分,超前时降几分,依据编号]，如{\"0\":[10,20,0]}。"
+    doc["samples"] = {k:v[-1] for k,v in data.items() if v[-1]}
+    inputs = [v[:-1] for v in data.values()]
+    prompt = ("禁止工具。按每个编号独立选择下一轮的条件调价策略。严格只输出JSON对象，"
+              "每个编号一个数组[落后时允许加几分,超前时降几分,依据编号,加价后观察分钟]，如{\"0\":[10,20,0,5]}。"
               "加价选0/10/20，降价选10/20。依据0按计划，1转化弱，2成本高，3承接好，4曝光弱，5样本不足，6消耗快。"
+              "观察分钟只选3/5/10。开场落后且增量缓慢、有转化支撑才选3；已加价见效、速度快或证据不足选5或10。"
+              "虽落后但消耗增量已快于目标增量时先算追平时间，10分钟可追上则选加0；避免先压低后猛追。"
               "优先均匀跟随各自模板累计目标，防止提前烧完。超前明显选降20，落后但转化差可暂缓加价，"
-              "禁止因缺失数据判断销量为零。数据为[平台,当前[消耗分,目标分,出价分],昨日,之前五周同期均值]，"
+              "禁止因缺失数据判断销量为零。数据为[平台,当前[消耗分,目标分,出价分,平台剩余分],昨日,之前五周同期均值,相对上次[间隔分钟,新增消耗分,新增目标分,出价变化分]]，"
               "经营列为单量、曝光、进店率、下单率、新客订单。mt美团，el饿了么。"
               + ("午餐加价只选0或10，给午高峰留预算。" if lunch else "晚餐同样控速。")
-              + now.strftime("%H:%M")+json.dumps(dict(enumerate(data.values())),allow_nan=False))
+              + now.strftime("%H:%M")+json.dumps(dict(enumerate(inputs)),allow_nan=False))
     for provider in ("Codex","Antigravity"):
         try:
             rows = parse(ai.invoke(provider,prompt),data)
-            for row in rows.values():
+            for key,row in rows.items():
+                if row[3]==3 and (not data[key][4] or not 630<=now.hour*60+now.minute<675):
+                    row[3]=5
                 if lunch:
                     row[0] = min(row[0],10)
             doc.update(provider=provider,rows=rows)
