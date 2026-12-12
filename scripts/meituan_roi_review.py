@@ -378,9 +378,11 @@ def collect_store(task, helpers, pw, contexts, launched, accounts, cache, promo)
                 page.close()
 
 
-def publish(output):
+def publish(output, feed="promo_roi"):
+    if feed not in {"promo_roi", "eleme_roi"}:
+        raise ValueError("未知复盘目录")
     server = os.environ.get("OPERATION_CLOUD_SERVER", "ubuntu@139.155.148.169")
-    target = os.environ.get("OPERATION_CLOUD_REMOTE_DIR", "/var/www/html/operation-workbench") + "/outputs/promo_roi"
+    target = os.environ.get("OPERATION_CLOUD_REMOTE_DIR", "/var/www/html/operation-workbench") + "/outputs/" + feed
     identity = Path.home()/".ssh/xiong_operation_cloud_ed25519"
     options = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new"]
     if identity.exists():

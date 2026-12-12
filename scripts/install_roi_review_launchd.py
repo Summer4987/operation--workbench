@@ -17,7 +17,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-root", type=Path, default=Path.home()/"Library/Application Support/xiong-operation/production")
     parser.add_argument("--roi-only", action="store_true", help="仅重装 ROI 定时任务，保留现有云端发布入口")
+    parser.add_argument("--eleme", action="store_true", help="只安装淘宝闪购独立复盘")
     args = parser.parse_args()
+    label = "com.summer.operation.eleme-roi-review" if args.eleme else LABEL
+    script = "eleme_roi_review.py" if args.eleme else "meituan_roi_review.py"
     source = Path(__file__).resolve().parents[1]
     if sys.platform != "darwin" or "mini" not in socket.gethostname().lower():
         parser.error("正式定时任务只能安装在 Mac mini")
@@ -35,7 +38,7 @@ def main():
         parser.error("生产Python环境不存在")
     # Existing hourly publishers also send index.html. Use the GitHub checkout
     # for UI assets so a later data-only publication cannot remove the new page.
-    if not args.roi_only:
+    if not args.roi_only and not args.eleme:
         launcher = Path.home()/"Library/Scripts/xiong-operation/deploy_workbench_to_cloud.zsh"
         if launcher.exists():
             backup = launcher.with_name(launcher.name+".before-roi")
@@ -49,14 +52,14 @@ def main():
                             "exec /bin/zsh " + shlex.quote(str(source/"scripts/deploy_workbench_to_cloud.zsh")) + ' "$@"\n')
         launcher.chmod(0o700)
     directory = Path.home()/"Library/LaunchAgents"
-    logs = Path.home()/"Library/Logs/xiong-operation/promo_roi"
+    logs = Path.home()/"Library/Logs/xiong-operation"/("eleme_roi" if args.eleme else "promo_roi")
     directory.mkdir(parents=True, exist_ok=True)
     logs.mkdir(parents=True, exist_ok=True)
-    plist = directory/(LABEL+".plist")
+    plist = directory/(label+".plist")
     # Keep launchd's program identity stable when the venv's Python target is updated.
-    program = ["/bin/zsh", "-fc", 'exec "$@"', LABEL, str(python),
-               str(source/"scripts/meituan_roi_review.py"), "--runtime-root", str(runtime), "--publish"]
-    payload = dict(Label=LABEL, ProgramArguments=program,
+    program = ["/bin/zsh", "-fc", 'exec "$@"', label, str(python),
+               str(source/"scripts"/script), "--runtime-root", str(runtime), "--publish"]
+    payload = dict(Label=label, ProgramArguments=program,
                    WorkingDirectory=str(runtime), StartCalendarInterval=dict(Hour=21, Minute=0),
                    EnvironmentVariables=dict(TZ="Asia/Shanghai", PYTHONUNBUFFERED="1", PYTHONNOUSERSITE="1", AI_BUSINESS_CENTER_ENV="production", PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"),
                    StandardOutPath=str(logs/"review.out.log"), StandardErrorPath=str(logs/"review.err.log"), ProcessType="Background")
@@ -65,11 +68,11 @@ def main():
     subprocess.run(["plutil", "-lint", str(temporary)], check=True)
     temporary.replace(plist)
     domain = f"gui/{os.getuid()}"
-    subprocess.run(["launchctl", "bootout", domain+"/"+LABEL], capture_output=True)
+    subprocess.run(["launchctl", "bootout", domain+"/"+label], capture_output=True)
     subprocess.run(["launchctl", "bootstrap", domain, str(plist)], check=True)
-    subprocess.run(["launchctl", "enable", domain+"/"+LABEL], check=True)
-    subprocess.run(["launchctl", "print", domain+"/"+LABEL], check=True)
-    print("美团ROI复盘已安装：每天北京时间21:00；未提前触发正式任务。")
+    subprocess.run(["launchctl", "enable", domain+"/"+label], check=True)
+    subprocess.run(["launchctl", "print", domain+"/"+label], check=True)
+    print(("淘宝闪购" if args.eleme else "美团")+"ROI复盘已安装：每天北京时间21:00；未提前触发正式任务。")
 
 
 if __name__ == "__main__":
