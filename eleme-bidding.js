@@ -71,11 +71,14 @@
       }
       fetchError = next.error && !snapshot.error ? ' 本轮读取失败。' : '';
     } catch { fetchError = ' 看板更新失败，请刷新或检查登录状态。'; }
-    finally { clearTimeout(timer); busy = false; render(); }
+    finally { clearTimeout(timer); busy = false; render();
+      if (window.WORKBENCH_DATA) window.WORKBENCH_DATA.elemeFeedFailed = !!fetchError;
+      if (typeof renderHomeDashboard === 'function') renderHomeDashboard();
+     }
   }
   render();
   setInterval(() => {
-    if (!window.location || window.location.hash === '#eleme-bidding') refresh();
+    if (!window.location || ['', '#home', '#eleme-bidding'].includes(window.location.hash)) refresh();
   }, 15000);
   window.addEventListener?.('hashchange', () => {
     if (window.location.hash === '#eleme-bidding') refresh();

@@ -259,7 +259,9 @@ def realtime_snapshot(realtime: dict) -> dict | None:
     generated_at = realtime.get("generated_at")
     if not generated_at:
         return None
+    direct = (realtime.get("pospal") or {}).get("today") or {}
     return {
+        **({"pospal_stores": direct["stores"]} if direct.get("date") == generated_at[:10] and direct.get("stores") else {}),
         "generated_at": generated_at,
         "status": realtime.get("status"),
         "summary": realtime.get("summary") or {},
