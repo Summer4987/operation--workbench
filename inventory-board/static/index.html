@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>库存看板</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20261212-row-v12" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261212-cover-v13" />
   </head>
   <body>
     <main class="shell stock-board">
@@ -26,8 +26,11 @@
           <strong id="productCount">0</strong>
         </div>
         <div>
-          <span>预警项</span>
+          <span>数量预警</span>
           <strong id="warningCount">0</strong>
+        </div>
+        <div title="安全可用天数已达到或低于备货周期">
+          <span>到期备货</span><strong id="dueCount">—</strong>
         </div>
       </section>
 
@@ -35,7 +38,8 @@
         <input id="searchInput" type="search" placeholder="搜索品名或编码" />
         <select id="statusFilter">
           <option value="all">全部</option>
-          <option value="warning">只看预警</option>
+          <option value="warning">数量预警</option>
+          <option value="due">到期备货</option>
           <option value="negative">只看负库存</option>
         </select>
       </section>
@@ -119,7 +123,17 @@
           <div id="movementsList" class="list"></div>
         </div>
       </section>
+      <dialog id="forecastDialog" aria-labelledby="forecastName">
+        <header><h2 id="forecastName"></h2><button type="button" class="close-forecast" aria-label="关闭">×</button></header>
+        <div id="forecastDetails"></div>
+        <form id="leadForm">
+          <label>备货周期 <input type="number" id="leadDays" required min="0" max="365" step="1"> 天</label>
+          <button type="submit" class="primary-button">保存周期</button>
+          <p>安全天数减去备货周期，即为建议下单前可等待的天数。仅影响此商品的看板提醒。</p>
+          <small role="status"></small>
+        </form>
+      </dialog>
     </main>
-    <script src="/static/app.js?v=20261212-row-v12"></script>
+    <script src="/static/app.js?v=20261212-cover-v13"></script>
   </body>
 </html>

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 from decimal import Decimal
 from pathlib import Path
 
@@ -94,6 +95,8 @@ def init_db() -> None:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(products)").fetchall()}
         if "unit_cost" not in columns:
             conn.execute("ALTER TABLE products ADD COLUMN unit_cost REAL DEFAULT 0")
+        if "lead_days" not in columns:
+            conn.execute("ALTER TABLE products ADD COLUMN lead_days INTEGER NOT NULL DEFAULT 7")
         import_columns = {row["name"] for row in conn.execute("PRAGMA table_info(import_files)").fetchall()}
         if "source" not in import_columns:
             conn.execute("ALTER TABLE import_files ADD COLUMN source TEXT NOT NULL DEFAULT 'manual_upload'")
@@ -179,8 +182,59 @@ def finish_import(conn: sqlite3.Connection, import_id: int, *, status: str, line
     )
 
 
-def inventory_summary() -> list[dict]:
+def _delivery_totals(conn, today):
+    # Use complete Shanghai business days, including days with no shipments.
+    rows = conn.execute("""
+        WITH shipments AS (
+            SELECT m.sku, m.quantity, COALESCE(NULLIF(m.document_date,''), substr(m.created_at,1,10)) AS day,
+                   TRIM(COALESCE(m.store_name,'')) NOT IN ('','未识别门店') AS identified
+            FROM movements m JOIN import_files f ON f.id=m.import_file_id
+            WHERE m.movement_type='outbound' AND f.status='success'
+              AND f.source IN ('cloud_order','manual_upload','manual_screenshot_outbound')
+              AND f.message NOT LIKE '%盘点%' AND f.message NOT LIKE '%调整%'
+              AND m.signed_quantity < 0 AND m.quantity > 0
+              AND m.id NOT IN (
+                  SELECT CAST(substr(r.row_key, instr(r.row_key, ':restore:') + 9) AS INTEGER)
+                  FROM movements r JOIN import_files c ON c.id=r.import_file_id
+                  WHERE c.source='order_cancellation' AND c.status='success' AND instr(r.row_key, ':restore:')>0
+              )
+        )
+        SELECT sku, SUM(CASE WHEN identified AND day>=? THEN quantity ELSE 0 END) AS week,
+               SUM(CASE WHEN identified THEN quantity ELSE 0 END) AS month,
+               SUM(CASE WHEN NOT identified THEN quantity ELSE 0 END) AS excluded
+        FROM shipments WHERE day>=? AND day<? GROUP BY sku
+    """, tuple((today - timedelta(days=n)).isoformat() for n in (7, 30, 0)))
+    return {row['sku']: row for row in rows}
+
+
+def _forecast(item, totals, today):
+    week, month, excluded = (totals[k] for k in ('week', 'month', 'excluded')) if totals else (0, 0, 0)
+    # Combine fractions before flooring so exact whole days don't lose a day to rounding.
+    daily = (Fraction(str(week)) * 2 / 7 + Fraction(str(month)) * 3 / 30) / 5
+    stock = max(Fraction(str(item['balance'])), 0)
+    days = stock // (daily * 6 / 5) if daily else None
+    lead = item.pop('lead_days')
+    enabled = item['warning_threshold'] != -1
+    def date_after(n):
+        return (today + timedelta(days=n)).isoformat() if n <= (date.max - today).days else None
+    return dict(week=week, month=month, excluded=excluded, daily=float(daily),
+                through=date_after(-1), lead_days=lead, safe_days=days, enabled=enabled,
+                due=enabled and days is not None and days <= lead,
+                runout=date_after(stock // daily) if daily else None,
+                reorder=date_after(max(0, days - lead)) if enabled and daily else None)
+
+
+def set_lead_days(sku: str, days: int) -> bool:
     with connect() as conn:
+        return conn.execute("UPDATE products SET lead_days=? WHERE sku=?", (days, sku)).rowcount == 1
+
+
+def inventory_summary(*, forecast=False) -> list[dict]:
+    with connect() as conn:
+        if forecast:
+            conn.execute("BEGIN")
+            today = datetime.now(timezone(timedelta(hours=8))).date()
+            totals = _delivery_totals(conn, today)
         rows = conn.execute(
             """
             SELECT
@@ -190,7 +244,7 @@ def inventory_summary() -> list[dict]:
                 p.unit,
                 p.warehouse,
                 p.unit_cost,
-                p.warning_threshold,
+                p.warning_threshold, p.lead_days,
                 COALESCE(SUM(m.signed_quantity), 0) AS balance,
                 COALESCE(SUM(m.signed_quantity), 0) * COALESCE(p.unit_cost, 0) AS inventory_value,
                 MAX(CASE WHEN m.movement_type = 'inbound' THEN m.created_at END) AS last_inbound_at,
@@ -210,7 +264,13 @@ def inventory_summary() -> list[dict]:
                 p.sku
             """
         ).fetchall()
-    return [dict(row) for row in rows]
+    items = [dict(row) for row in rows]
+    for item in items:
+        if forecast:
+            item["forecast"] = _forecast(item, totals.get(item["sku"]), today)
+        else:
+            item.pop("lead_days")
+    return items
 
 
 def inventory_warning_items(skus: list[str] | set[str] | tuple[str, ...]) -> list[dict]:

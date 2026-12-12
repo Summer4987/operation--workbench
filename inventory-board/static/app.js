@@ -255,6 +255,7 @@ async function loadAll() {
   state.inventory = summary.items;
   state.inboundTemplate = templateStatus;
   els.productCount.textContent = summary.stats.product_count;
+  document.querySelector("#dueCount").textContent = summary.stats.due_count ?? "—";
   els.warningCount.textContent = summary.stats.warning_count;
   renderInventory();
   renderImports(imports.items);
@@ -282,6 +283,83 @@ function stockAppearance(item) {
   return { zone, icon };
 }
 
+const forecastDialog = document.querySelector("#forecastDialog");
+const leadForm = document.querySelector("#leadForm");
+const leadInput = document.querySelector("#leadDays");
+
+function forecastButton(item) {
+  const f = item.forecast;
+  if (!f) return "";
+  const n = f.safe_days;
+  const tone = !f.enabled || n == null ? "quiet" : n <= 3 ? "urgent" : n <= 7 || f.due ? "soon" : n <= 14 ? "watch" : "plenty";
+  const text = n == null ? "近期无配送" : `安全可用 ${n} 天`;
+  const tip = [
+    !f.enabled ? "天数提醒已关闭" : f.due ? "已到备货日" : "配送预测",
+    `近 7 天 ${formatNumber(f.week)} · 近 30 天 ${formatNumber(f.month)} ${item.unit}`,
+    `日均 ${formatNumber(f.daily)} ${item.unit} · 需求上浮 20%`,
+    `预计用完 ${f.runout || "—"} · 建议下单 ${f.reorder || "—"}`,
+    "点击查看详情和设置备货周期",
+  ].join("\n");
+  return `<button type="button" class="coverage ${tone}" title="${escapeHtml(tip)}" aria-haspopup="dialog">
+    <span>${text}</span><b>${!f.enabled ? "免提醒" : f.due ? "备货" : ""} ›</b>
+  </button>`;
+}
+
+els.grid.addEventListener("click", event => {
+  const button = event.target.closest(".coverage");
+  if (!button) return;
+  const item = state.inventory.find(x => x.sku === button.closest(".sku-card").dataset.sku);
+  const f = item.forecast;
+  const unit = escapeHtml(item.unit || "");
+  const level = f.safe_days == null ? "暂无预测" : f.safe_days <= 3 ? "尽快补货" :
+    f.safe_days <= 7 ? "建议补货" : f.safe_days <= 14 ? "留意库存" : "库存充足";
+  const note = !f.enabled ? "预警值为 -1，天数提醒已关闭" : f.due ? "已到备货日，建议今天下单" : level;
+  document.querySelector("#forecastName").textContent = item.name.replace(/^熊小小牛排饭-/, "");
+  document.querySelector("#forecastDetails").innerHTML = `
+    <div class="cover-summary"><strong>${f.safe_days == null ? "近 30 天无配送" : "安全可用 " + f.safe_days + " 天"}</strong>
+      <span>${note}</span></div>
+    <dl>
+      <dt>近 7 天配送</dt><dd>${formatNumber(f.week)} ${unit}</dd>
+      <dt>近 30 天配送</dt><dd>${formatNumber(f.month)} ${unit}</dd>
+      <dt>加权日均消耗</dt><dd>${formatNumber(f.daily)} ${unit}</dd>
+      <dt>含余量日均需求</dt><dd>${formatNumber(f.daily * 1.2)} ${unit}</dd>
+      <dt>预计用完</dt><dd>${f.runout || "—"}</dd>
+      <dt>建议下单</dt><dd>${f.reorder || "—"}</dd>
+    </dl>
+    <p>截至 ${f.through}，按近 7 天和 30 天日均配送量的 40% 和 60% 加权。预计用完按日均消耗计算，安全天数按需求上浮 20% 后向下取整。</p>
+    ${f.excluded ? `<p class="excluded">近 30 天另有 ${formatNumber(f.excluded)} ${unit}出库未识别门店，未计入预测。</p>` : ""}`;
+  leadForm.dataset.sku = item.sku;
+  leadInput.value = f.lead_days;
+  leadForm.querySelector("[role=status]").textContent = "";
+  forecastDialog.showModal();
+});
+
+forecastDialog.querySelector(".close-forecast").onclick = () => forecastDialog.close();
+leadForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const save = leadForm.querySelector("button");
+  const message = leadForm.querySelector("[role=status]");
+  save.disabled = true;
+  try {
+    const response = await fetch(`/api/products/${encodeURIComponent(leadForm.dataset.sku)}/lead-days`, {
+      method: "PATCH", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({lead_days: leadInput.valueAsNumber}),
+    });
+    if (!response.ok || (await response.json()).status !== "success") throw new Error();
+  } catch {
+    message.textContent = "保存失败，请重试";
+    return;
+  } finally {
+    save.disabled = false;
+  }
+  try {
+    await loadAll();
+    forecastDialog.close();
+  } catch {
+    message.textContent = "已保存，请刷新看板";
+  }
+});
+
 function renderInventory() {
   const term = els.search.value.trim().toLowerCase();
   const filter = els.filter.value;
@@ -290,6 +368,7 @@ function renderInventory() {
     const balance = Number(item.balance);
     const threshold = Number(item.warning_threshold);
     if (!matchText) return false;
+    if (filter === "due") return item.forecast?.due;
     if (filter === "warning") return balance <= threshold;
     if (filter === "negative") return balance < 0;
     return true;
@@ -303,7 +382,6 @@ function renderInventory() {
       const startsRow = state.rowStarts.has(item.sku);
       const {zone, icon} = stockAppearance(item);
       const label = status === "danger" ? "负库存" : "需补货";
-      const ratio = threshold > 0 ? Math.max(0, Math.min(100, (balance / threshold) * 100)) : balance > 0 ? 100 : 0;
       return `
         <article class="sku-card zone-${zone} ${status}${startsRow ? " starts-row" : ""}" data-sku="${escapeHtml(item.sku)}">
           ${state.reordering ? `<div class="card-order-controls">
@@ -322,7 +400,7 @@ function renderInventory() {
             <strong>${formatNumber(balance)}</strong>
             <span>${escapeHtml(item.unit || "")}</span>
           </div>
-          <div class="meter"><span style="width:${ratio}%"></span></div>
+          ${forecastButton(item)}
           <div class="sku-meta">
             <span>${escapeHtml(item.spec || "无规格")}</span>
             <label>预警 <input class="warning-input" type="number" required min="-1" step="1" title="库存小于或等于预警值时提醒。设为 -1 时，库存为 0 不提醒。" value="${formatNumber(threshold)}" data-sku="${escapeHtml(item.sku)}" /></label>

@@ -36,6 +36,7 @@ from .db import (
     recent_imports,
     recent_movements,
     set_warning_threshold,
+    set_lead_days,
     store_delivery_summary,
     upsert_product,
 )
@@ -279,13 +280,14 @@ async def agent_mobile_send(request: Request, payload: dict):
 
 @app.get("/api/summary")
 def summary():
-    items = inventory_summary()
+    items = inventory_summary(forecast=True)
     warning_count = sum(1 for item in items if float(item["balance"]) <= float(item["warning_threshold"]))
     return {
         "items": [_public_inventory_item(item) for item in items],
         "stats": {
             "product_count": len(items),
             "warning_count": warning_count,
+            "due_count": sum(item["forecast"]["due"] for item in items),
             "total_balance": sum(float(item["balance"]) for item in items),
         },
     }
@@ -492,6 +494,16 @@ async def import_file(movement_type: str = Form(...), file: UploadFile = File(..
     return {"status": "success", "line_count": inserted}
 
 
+@app.patch("/api/products/{sku}/lead-days")
+def update_lead_days(sku: str, payload: dict):
+    days = payload.get("lead_days")
+    if type(days) is not int or not 0 <= days <= 365:
+        raise HTTPException(status_code=400, detail="备货周期须为 0 到 365 天的整数")
+    if not set_lead_days(sku, days):
+        raise HTTPException(status_code=404, detail="没有找到这个商品")
+    return {"status": "success"}
+
+
 @app.patch("/api/products/{sku}/warning")
 async def update_warning(sku: str, payload: dict):
     try:
@@ -610,6 +622,7 @@ def _public_inventory_item(item: dict) -> dict:
         "unit",
         "warehouse",
         "warning_threshold",
+        "forecast",
         "balance",
         "last_inbound_at",
         "last_outbound_at",
