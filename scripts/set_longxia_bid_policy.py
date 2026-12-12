@@ -1,4 +1,4 @@
-"""Apply the owner's 0.30–1.00 bid range (2026-11-27 policy); opening 0.50 is enforced by Longxia 0.8.26."""
+"""Apply the owner's 0.30–1.10 bid range (2026-12-12 policy); opening 0.50 is enforced by Longxia 0.8.32."""
 import argparse
 import copy
 import inspect
@@ -15,7 +15,7 @@ def updated_config(data):
         if type(template.get('maxBid')) is not int or template['maxBid'] < 10:
             raise ValueError('模板出价范围无效，保留原配置')
         template['minBid'] = 30
-        template['maxBid'] = 100
+        template['maxBid'] = 110
     return updated
 
 
@@ -39,11 +39,11 @@ if request['apply'] and updated!=data:
  new_defaults=request['defaults']
  assert {r['profileId']:r['key'] for r in new_defaults['stores']}=={r['profileId']:r['key'] for r in module.DEFAULT['stores']},'默认绑定变动'
  if defaults_path.read_text()!=json.dumps(new_defaults,ensure_ascii=False,indent=2)+'\n':
-  defaults_path.with_name(defaults_path.name+'.backup-bid-policy-50-100-'+str(time.time_ns())).write_bytes(defaults_path.read_bytes())
-  defaults_tmp=defaults_path.with_name(defaults_path.name+'.bid-policy-50-100.tmp');defaults_tmp.write_text(json.dumps(new_defaults,ensure_ascii=False,indent=2)+'\n');defaults_tmp.replace(defaults_path)
- backup=p.with_name(p.name+'.backup-bid-policy-50-100-'+str(time.time_ns()))
+  defaults_path.with_name(defaults_path.name+'.backup-bid-policy-30-110-'+str(time.time_ns())).write_bytes(defaults_path.read_bytes())
+  defaults_tmp=defaults_path.with_name(defaults_path.name+'.bid-policy-30-110.tmp');defaults_tmp.write_text(json.dumps(new_defaults,ensure_ascii=False,indent=2)+'\n');defaults_tmp.replace(defaults_path)
+ backup=p.with_name(p.name+'.backup-bid-policy-30-110-'+str(time.time_ns()))
  backup.write_bytes(original)
- tmp=p.with_name(p.name+'.bid-policy-50-100.tmp');tmp.write_text(json.dumps(updated,ensure_ascii=False,indent=2)+'\n');tmp.replace(p)
+ tmp=p.with_name(p.name+'.bid-policy-30-110.tmp');tmp.write_text(json.dumps(updated,ensure_ascii=False,indent=2)+'\n');tmp.replace(p)
 '''
 
 

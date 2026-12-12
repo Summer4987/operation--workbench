@@ -6,17 +6,18 @@
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import sys
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("OPERATION_ROOT", Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(ROOT / "scripts"))
 APP = Path.home() / "Library/Application Support"
 LONGXIA = APP / "xiong-dianjin-fleet-test"
 ELEME = APP / "xiong-eleme-fleet"
-WINDOWS = {"午餐": (10 * 60 + 20, 12 * 60 + 40), "晚餐": (16 * 60 + 55, 20 * 60 + 10)}
+WINDOWS = {"午餐": (10 * 60 + 5, 12 * 60 + 40), "晚餐": (16 * 60 + 55, 20 * 60 + 10)}
 
 
 def load(path: Path, default):
@@ -92,12 +93,47 @@ def build(period: str, now: datetime) -> str:
         if not stores:
             lines.append(f"{title}：今天没有调价数据")
             continue
-        sec, fl = section(title, stores, adj, 100)
+        sec, fl = section(title, stores, adj, 110)
         lines += sec
         flags += fl
     if flags:
         lines += ["", "需要留意："] + [f"• {f}" for f in flags[:8]]
     return "\n".join(lines)
+
+
+def lunch_review(now, dry_run):
+    # Use the same release as this entry point while reading production data only.
+    from meituan_lunch_review import check, digest, review
+    day = now.date().isoformat()
+    out = ROOT / "outputs/meituan_lunch_review"
+    sent = out / f"{day}.sent.json"
+    prior = load(sent, {})
+    if now.hour < 13:
+        current = check(ROOT, LONGXIA, now)
+        changed = {j:v for j,v in current.items() if prior.get(j) != v}
+        if not changed:
+            return 0
+        text = "【美团午餐核对】请核查平台上限和开场价，未自动加预算。\n" + "\n".join(
+            f"{j}：{v}" for j,v in changed.items())
+        prior.update(changed)
+    else:
+        if prior.get("review") and not dry_run:
+            return 0
+        report = review(ROOT, LONGXIA, now)
+        text = digest(report) if report else "【美团午餐复盘】未取到门店数据，请核对采集状态。"
+        if not dry_run:
+            out.mkdir(parents=True, exist_ok=True)
+            (out / f"{day}.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
+        prior["review"] = True
+    if dry_run:
+        print(text)
+        return 0
+    import ops_notify
+    delivered, _ = ops_notify.notify_with_result(text)
+    if delivered:
+        out.mkdir(parents=True, exist_ok=True)
+        sent.write_text(json.dumps(prior, ensure_ascii=False))
+    return 0 if delivered else 1
 
 
 def main() -> int:
@@ -107,6 +143,8 @@ def main() -> int:
     args = ap.parse_args()
     now = datetime.now()
     period = args.period if args.period != "auto" else ("午餐" if now.hour < 16 else "晚餐")
+    if args.period == "auto" and 10 <= now.hour < 14 and (now.hour != 13 or now.minute >= 6):
+        return lunch_review(now, args.dry_run)
     text = build(period, now)
     if args.dry_run:
         print(text)
