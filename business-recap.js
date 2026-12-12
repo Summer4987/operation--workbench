@@ -41,6 +41,31 @@
       ${Object.keys(p.impacts).length?`<p>估算单量贡献 · ${Object.entries(p.impacts).map(([k,v])=>esc(k)+' '+sign(v)).join(' / ')}</p>`:''}
       ${a.samples||b.samples?`<p>评价样本 · 上周 ${num(b.samples)} 条，本期 ${num(a.samples)} 条</p>`:''}</article>`;
   }
+  function candidate(r){
+    return r.diff>0 && r.parts.some(p=>r.summary.startsWith(p.platform)&&p.diff>0&&p.driver)
+      && r.parts.every(p=>p.now.profit!=null&&p.base.profit!=null)
+      && r.parts.reduce((sum,p)=>sum+p.now.profit-p.base.profit,0)>0;
+  }
+  function library(){
+    const days=data.reports.slice(index).filter(x=>x.period==='全天').slice(0,7);
+    const history=new Map();
+    for(const day of days){
+      for(const s of day.stores.filter(candidate)){
+        const group=history.get(s.store)||[];
+        group.push({s,day});
+        history.set(s.store,group);
+      }
+    }
+    const entries=[...history.values()].sort((a,b)=>b.length-a.length).map(group=>{
+      const {s,day}=group[0];
+      const profit=s.parts.reduce((sum,p)=>sum+p.now.profit-p.base.profit,0);
+      return `<button data-day="${data.reports.indexOf(day)}" data-store="${esc(s.store)}">
+        <strong>${esc(s.store)} · ${group.length} 次入选</strong>　${label(day)}　${delta(s.diff)} 单　毛利 +¥${num(profit)}
+        <div>${esc(s.summary)} · ${tip(s)}</div></button>`;
+    });
+    return `<p>近 ${days.length} 期全天复盘中，订单和毛利同时增长且主要平台有可比漏斗数据的门店。展示最近一次入选。先核实动作，再选相似店验证。</p>
+      <div class="br-library">${entries.join('')||'暂无符合条件的案例'}</div>`;
+  }
   function store(r,report,previous) {
     const old=previous?.stores.find(s=>s.store===r.store);
     const k='recap:'+report.day+report.period+r.store;
@@ -59,11 +84,10 @@
     const previous=data.reports.slice(index+1).find(x=>x.period===r.period);
     const [orders,diff]=r.metrics.orders, base=orders-diff;
     const up=all.filter(x=>x.diff>0),down=all.filter(x=>x.diff<0);
-    const cases=up.filter(x=>x.parts.some(p=>x.summary.startsWith(p.platform)&&p.diff>0&&p.driver)
-      && x.parts.every(p=>p.now.profit!=null&&p.base.profit!=null)
-      && x.parts.reduce((sum,p)=>sum+p.now.profit-p.base.profit,0)>0);
+    const cases=up.filter(candidate);
+    const dailyIndex=data.reports.findIndex((x,i)=>i>=index&&x.period==='全天');
     const focus=(title,s)=>s?`<button class="br-focus" data-store="${esc(s.store)}"><small>${title}　</small><strong>${esc(s.store)} ${delta(s.diff)} 单</strong><div>${esc(s.summary)}</div><span>${tip(s)}</span></button>`:'';
-    const choices={'重点':all.slice(0,3),'下降':down,'增长':up,'案例候选':cases,'全部':all};
+    const choices={'重点':all.slice(0,3),'下降':down,'增长':up,'全部':all};
     const overview=Object.entries(r.metrics).map(([k,[v,d,count]])=>`<div><small>${esc(data.fields[k])} · ${count}/${all.length*2} 组</small><strong>${k==='orders'?'':'¥'}${num(v)}</strong><span>${k==='spend'?sign(d):delta(d)}</span></div>`).join('');
     host.innerHTML=`<header><div><strong>AI 经营复盘</strong> <small>${esc(r.provider)}</small></div>
       <select aria-label="复盘日期和时段" id="brPeriod">${data.reports.map((x,i)=>`<option value="${i}" ${i===index?'selected':''}>${label(x)}</option>`).join('')}</select></header>
@@ -71,9 +95,11 @@
       <p>${r.day} ${r.stamp} 对比 ${r.base} ${r.baseStamp}　${all.length} 家双平台共 ${num(r.orders)} 单　增长 ${up.length} · 下降 ${down.length} · 持平 ${r.count-up.length-down.length} · 缺基准 ${all.length-r.count}</p>
       <div class="br-metrics">${overview}</div>
       <div class="br-pair">${focus('优先排查',down[0])}${focus(cases.length?'值得验证':'增长观察',cases[0]||up[0])}</div>
-      <div class="br-tabs">${Object.entries(choices).map(([k,v])=>`<button data-filter="${k}" aria-pressed="${filter===k}">${k} ${v.length}</button>`).join('')}</div>
-      ${filter==='案例候选'?'<p>订单和毛利均增长，主要增长平台有可比漏斗数据。先核对推广、毛利和实际动作，再选相似店试验，尚未证实可复制。</p>':''}
-      ${choices[filter].map(s=>store(s,r,previous)).join('')||'<p>本期暂无符合条件的门店</p>'}
+      <div class="br-tabs">${Object.entries(choices).map(([k,v])=>`<button data-filter="${k}" aria-pressed="${filter===k}">${k} ${v.length}</button>`).join('')}
+        <button data-filter="案例库" aria-pressed="${filter==='案例库'}">案例库</button>
+        ${r.stamp&&dailyIndex>=0?`<button data-day="${dailyIndex}">看 ${data.reports[dailyIndex].day.slice(5)} 全天诊断 →</button>`:''}
+      </div>
+      ${filter==='案例库'?library():choices[filter].map(s=>store(s,r,previous)).join('')||'<p>本期暂无符合条件的门店</p>'}
       <footer>只计美团和淘宝闪购，每组为一家店的一个平台，仅汇总两期都有的指标。— 表示资料不足。${r.stamp?'快报取整点后五分钟内的快照，转化与客群见全天复盘。':'推广与毛利取各自晚间快照。样本均分不代表门店评分，客诉仅覆盖已分析会话。漏斗贡献为估算，口径差为未解释部分。'}</footer>`;
     host.hidden=false;
   }
@@ -85,7 +111,9 @@
     const b=e.target.closest('button');
     if(!b)return;
     openStore=b.dataset.store||'';
-    filter=b.dataset.filter||'全部';render();
+    if(b.dataset.day!=null)index=Number(b.dataset.day);
+    filter=b.dataset.filter||(openStore?'全部':'重点');render();
+    if(!openStore&&b.dataset.day!=null)host.scrollIntoView({block:'start'});
     if(openStore)host.querySelector('details[open]')?.scrollIntoView({block:'center'});
   });
   fetch('./business-recap.json',{cache:'no-store'}).then(res=>res.json()).then(d=>{

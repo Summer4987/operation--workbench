@@ -44,3 +44,7 @@
   #businessRecap summary span:last-child {grid-column:1/5; grid-row:2; color:#586879; font-size:13px}
   #businessRecap :is(td,th) {padding:4px 1px; font-size:12px}
 }
+
+#businessRecap .br-library {display:grid; gap:8px}
+#businessRecap .br-library div {font-size:13px; color:#526376}
+#businessRecap .br-tabs button[data-day] {color:#096454; border-color:#b2d8ce}
