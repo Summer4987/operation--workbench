@@ -261,6 +261,12 @@ if [[ "$DEPLOY_MODE" != "data-only" ]]; then
   validate_franchise_daily_deploy
 fi
 
+# Publish only the read-only catalogue before the dashboard that embeds it.
+if grep -q 'id="skills"' "$STAGE_DIR/index.html"; then
+  rsync -az --checksum --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+    -e "ssh ${SSH_OPTS[*]}" "$UI_SOURCE_ROOT/ops-skills/index.html" "$SERVER:$REMOTE_DIR/ops-skills/"
+fi
+
 if [[ "$DEPLOY_MODE" == "full" ]]; then
   rsync -az --delete \
     -e "ssh ${SSH_OPTS[*]}" \
