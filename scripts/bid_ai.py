@@ -29,7 +29,7 @@ def collect(now):
     for file in (ai.ROOT/"business-report-dashboard/data").glob("*unified_daily.csv"):
         with file.open(encoding="utf-8-sig") as f:
             for row in csv.DictReader(f):
-                if row["date"] not in dates:
+                if row["date"] not in dates or row["platform"] != "美团":
                     continue
                 history[row["platform"],short(row["store"]),row["date"]] = [
                     float(row[k]) if row.get(k) else None for k in
@@ -47,11 +47,14 @@ def collect(now):
             if tag == "el" and str(s[field]) not in allow.get("shops",[]):
                 continue
             name = short(s["name"])
-            values = [history.get((platform,name,d),[None]*5) for d in dates]
-            avg = []
-            for column in zip(*values[1:]):
-                known = [x for x in column if x is not None]
-                avg.append(round(mean(known),4) if len(known)>=3 else None)
+            yesterday, avg = None, None
+            if tag == "mt":
+                values = [history.get((platform,name,d),[None]*5) for d in dates]
+                avg = []
+                for column in zip(*values[1:]):
+                    known = [x for x in column if x is not None]
+                    avg.append(round(mean(known),4) if len(known)>=3 else None)
+                yesterday = values[0]
             timestamp = (s.get("dataUpdatedAt",s.get("snapshotAt")) if tag=="mt" else doc.get("generatedAt")) or 0
             live = None
             if (doc.get("day")==today and -5<=now.timestamp()-timestamp/1000<=300
@@ -70,7 +73,7 @@ def collect(now):
                 if old and old[4]==sample[4] and 60000<=timestamp-old[0]<=1200000 and live[0]>=old[1]:
                     change = [round((timestamp-old[0])/60000,1),live[0]-old[1],live[1]-old[2],live[2]-old[3]]
                 live = [*live,sample[4]-live[0] if type(sample[4]) is int else None]
-            result[key] = [tag,live,values[0],avg,change,sample]
+            result[key] = [tag,live,yesterday,avg,change,sample]
     return result
 
 
@@ -114,14 +117,16 @@ def build(now,data,live):
     if not data:
         return doc
     doc["samples"] = {k:v[-1] for k,v in data.items() if v[-1]}
-    inputs = [v[:-1] for v in data.values()]
+    inputs = [[tag,current,None,None,change] if tag=="el" else [tag,current,yesterday,avg,change]
+              for tag,current,yesterday,avg,change,_ in data.values()]
     prompt = ("禁止工具。按每个编号独立选择下一轮的条件调价策略。严格只输出JSON对象，"
               "每个编号一个数组[落后时允许加几分,超前时降几分,依据编号,加价后观察分钟]，如{\"0\":[10,20,0,5]}。"
               "加价选0/10/20，降价选10/20。依据0按计划，1转化弱，2成本高，3承接好，4曝光弱，5样本不足，6消耗快。"
-              "观察分钟只选3/5/10。开场落后且增量缓慢、有转化支撑才选3；已加价见效、速度快或证据不足选5或10。"
-              "虽落后但消耗增量已快于目标增量时先算追平时间，10分钟可追上则选加0；避免先压低后猛追。"
-              "优先均匀跟随各自模板累计目标，防止提前烧完。超前明显选降20，落后但转化差可暂缓加价，"
+              "观察分钟只选3/5/10。以下经营指标和转化判断仅适用于mt。mt开场落后且增量缓慢、有转化支撑才选3；已加价见效、速度快或证据不足选5或10。"
+              "mt虽落后但消耗增量已快于目标增量时先算追平时间，10分钟可追上则选加0；避免先压低后猛追。"
+              "优先均匀跟随各自模板累计目标，防止提前烧完。超前明显选降20，mt落后但转化差可暂缓加价，"
               "禁止因缺失数据判断销量为零。数据为[平台,当前[消耗分,目标分,出价分,平台剩余分],昨日,之前五周同期均值,相对上次[间隔分钟,新增消耗分,新增目标分,出价变化分]]，"
+              "el只按分时消耗达成调价，不考虑任何经营指标。el落后时午餐允许加10、晚餐加10或20，依据只选0；开场增量慢选3，否则选5。能否追平由执行端实时判断。"
               "经营列为单量、曝光、进店率、下单率、新客订单。mt美团，el饿了么。"
               + ("午餐加价只选0或10，给午高峰留预算。" if lunch else "晚餐同样控速。")
               + now.strftime("%H:%M")+json.dumps(dict(enumerate(inputs)),allow_nan=False))
@@ -129,6 +134,12 @@ def build(now,data,live):
         try:
             rows = parse(ai.invoke(provider,prompt,timeout=75),data)
             for key,row in rows.items():
+                if data[key][0] == "el":
+                    # Live gap, pace, freshness and cooldown checks stay in the runner.
+                    # Never let a model veto a needed raise on this platform.
+                    row[0] = 10 if lunch else (row[0] or 20)
+                    row[2] = 0
+                    row[3] = min(row[3],5)
                 if row[3]==3 and (not data[key][4] or not 630<=now.hour*60+now.minute<675):
                     row[3]=5
                 if lunch:

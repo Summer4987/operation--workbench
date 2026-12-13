@@ -11,7 +11,7 @@ class BidAI(unittest.TestCase):
     def test_cap_and_fallback(self):
         with patch.object(b.ai,'invoke',side_effect=['{"0":[30,10,2]}','{"0":[20,20,3,3],"1":[0,10,1,5]}']) as f:
             doc=b.build(self.now,self.data,True)
-            self.assertEqual(doc['rows'],{'mt:5':[10,20,3,5],'el:5':[0,10,1,5]})
+            self.assertEqual(doc['rows'],{'mt:5':[10,20,3,5],'el:5':[10,10,0,5]})
             self.assertEqual(doc['provider'],'Antigravity')
             self.assertEqual(f.call_args_list[0].args[0],"Codex")
             self.assertNotIn('mt:5',f.call_args.args[1])
@@ -53,5 +53,14 @@ class BidAI(unittest.TestCase):
             self.assertEqual(strategy(current)[0],0)
         for reason in (0,1,2,3,4,6):
             self.assertEqual(strategy(behind,reason=reason),[0,20,reason,10])
-        self.assertEqual(strategy(tag="el"),[0,20,5,10])
+        self.assertEqual(strategy(tag="el"),[10,20,0,5])
         self.assertEqual(strategy(now=self.now.replace(hour=17)),[0,20,5,10])
+
+    def test_eleme_spend_only(self):
+        data={"el:1":["el",[210,2000,50,6790],[98765],[87654],[3,10,200,0],None]}
+        with patch.object(b.ai,"invoke",return_value='{"0":[0,10,1,10]}') as invoke:
+            for hour,cap in [(11,10),(17,20)]:
+                doc=b.build(self.now.replace(hour=hour),data,True)
+                self.assertEqual(doc["rows"]["el:1"],[cap,10,0,5])
+                for token in ("98765","87654"):
+                    self.assertNotIn(token,invoke.call_args.args[1])

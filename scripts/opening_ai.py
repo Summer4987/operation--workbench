@@ -75,7 +75,7 @@ def prepare(now,meal,data):
         # Incomplete days may contribute the last confirmed price, never a fake zero.
         inputs[key] = [tag,base,records[0] if records and records[0][0]==1 else None,
                        len(speeds),round(median(speeds),2) if speeds else None,
-                       [r[3] for r in recent],value[2],value[3],confirmed]
+                       [r[3] for r in recent],*([None,None] if tag=="el" else value[2:4]),confirmed]
     return inputs
 
 
@@ -86,7 +86,8 @@ def plan(now,meal,inputs,live):
         raise ValueError("no stores")
     prompt = ("仅作此次"+("午餐" if meal=="lunch" else "晚餐")+"开场价判断，禁止工具。按每个编号独立决定相对上次开场价调几档。"
               "只输出JSON对象，键为全部编号字符串，值只能是整数-1、0或1，每档一角。"
-              "目标按分时计划均匀花费，留足高峰预算。以近期同餐段实际速度为主，昨日及转化为辅。"
+              "目标按分时计划均匀花费，留足高峰预算。el只看同餐段消耗速度和出价，持续慢则加、显著快则降，不参考经营指标，经营列为空不影响判断。"
+              "仅mt以近期同餐段实际速度为主，昨日及转化为辅。"
               "速度显著快于1优先降，持续慢且转化稳才加；相互矛盾或不足则维持。"
               "输入[平台,上次开场分,昨日[距今天数,开场分,前40分钟内实际与计划消耗比,期间典型出价分,是否同类日],"
               "近期样本数,近期速度中位数,对应典型出价分列表,昨日全天指标,过去五周同星期均值,有完整实盘开场记录的天数]。实盘不足3天时速度包含平台观察值，不推断因果。"
