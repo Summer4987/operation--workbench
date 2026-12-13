@@ -79,6 +79,21 @@ def run(args, cwd, stdin="", timeout=100):
         return out.strip()
 
 
+usage_sink = None
+
+
+def token_usage(events):
+    for line in events.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "turn.completed":
+            usage = event.get("usage")
+            if isinstance(usage, dict):
+                yield {k:v for k,v in usage.items() if k.endswith("_tokens") and type(v) is int and v>=0}
+
+
 def invoke(provider, prompt, timeout=100):
     with tempfile.TemporaryDirectory() as tmp:
         if provider == "Codex":
@@ -89,9 +104,11 @@ def invoke(provider, prompt, timeout=100):
                 if exc.returncode == 3:
                     raise RuntimeError("额度用尽")
             output = Path(tmp)/"reply"
-            run([BASE/"xiong-operation/codex-cli/codex", "exec", "--ignore-user-config",
+            events = run([BASE/"xiong-operation/codex-cli/codex", "exec", "--json", "--ignore-user-config",
                  "--ephemeral", "--skip-git-repo-check", "--disable", "shell_tool",
                  "-s","read-only","-c",'model_reasoning_effort="low"',"-o",output,"-"], tmp, prompt, timeout=timeout)
+            if usage_sink is not None:
+                usage_sink.extend(token_usage(events))
             return output.read_text()
         agy = Path.home()/".local/bin/agy"
         try:
