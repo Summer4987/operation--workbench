@@ -88,6 +88,25 @@ def parse(raw,keys):
     return out
 
 
+def allow_lunch_catchup(entry, row):
+    # This is a ceiling for the runner's independent live decision, never an order.
+    tag, current, _, _, change, _ = entry
+    if tag != "mt" or row[2] != 5 or row[0] != 0:
+        return
+    if current is not None:
+        spend, target, bid, remaining = current
+        gap = target - spend
+        if gap < 100 or bid >= 110 or remaining is None or remaining <= 0:
+            return
+        if change:
+            minutes, spent, planned, _ = change
+            if planned < 0 or (spent - planned) * 10 >= gap * minutes:
+                return
+    # Missing AI observations defer to the engine's gap and pace checks.
+    row[0] = 10
+    row[3] = 5
+
+
 def build(now,data,live):
     lunch = now.hour<15
     doc = dict(schema=1,mode="live" if live else "preview",at=int(now.timestamp()*1000),
@@ -114,6 +133,8 @@ def build(now,data,live):
                     row[3]=5
                 if lunch:
                     row[0] = min(row[0],10)
+                    if 628 <= now.hour*60+now.minute < 750:
+                        allow_lunch_catchup(data[key], row)
             doc.update(provider=provider,rows=rows)
             break
         except (RuntimeError,ValueError,OSError,subprocess.SubprocessError) as exc:
