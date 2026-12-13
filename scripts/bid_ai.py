@@ -126,9 +126,9 @@ def build(now,data,live):
               "mt虽落后但消耗增量已快于目标增量时先算追平时间，10分钟可追上则选加0；避免先压低后猛追。"
               "优先均匀跟随各自模板累计目标，防止提前烧完。超前明显选降20，mt落后但转化差可暂缓加价，"
               "禁止因缺失数据判断销量为零。数据为[平台,当前[消耗分,目标分,出价分,平台剩余分],昨日,之前五周同期均值,相对上次[间隔分钟,新增消耗分,新增目标分,出价变化分]]，"
-              "el只按分时消耗达成调价，不考虑任何经营指标。el落后时午餐允许加10、晚餐加10或20，依据只选0；开场增量慢选3，否则选5。能否追平由执行端实时判断。"
+              "el只按分时消耗达成调价，不考虑任何经营指标。el加价字段填10占位，执行端按实时差距分10、20、30三档，依据只选0；开场增量慢选3，否则选5。能否追平由执行端实时判断。"
               "经营列为单量、曝光、进店率、下单率、新客订单。mt美团，el饿了么。"
-              + ("午餐加价只选0或10，给午高峰留预算。" if lunch else "晚餐同样控速。")
+              + ("mt午餐加价只选0或10，给午高峰留预算。" if lunch else "晚餐同样控速。")
               + now.strftime("%H:%M")+json.dumps(dict(enumerate(inputs)),allow_nan=False))
     for provider in ("Codex","Antigravity"):
         try:
@@ -137,12 +137,12 @@ def build(now,data,live):
                 if data[key][0] == "el":
                     # Live gap, pace, freshness and cooldown checks stay in the runner.
                     # Never let a model veto a needed raise on this platform.
-                    row[0] = 10 if lunch else (row[0] or 20)
+                    row[0] = 30  # ceiling in cents, not a requested step
                     row[2] = 0
                     row[3] = min(row[3],5)
                 if row[3]==3 and (not data[key][4] or not 630<=now.hour*60+now.minute<675):
                     row[3]=5
-                if lunch:
+                if lunch and data[key][0] == "mt":
                     row[0] = min(row[0],10)
                     if 628 <= now.hour*60+now.minute < 750:
                         allow_lunch_catchup(data[key], row)
