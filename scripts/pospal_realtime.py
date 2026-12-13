@@ -114,6 +114,45 @@ def dashboard(page):
             and url.path.lower() == '/dashboard/catering')
 
 
+def signin(page):
+    url = urlsplit(page.url)
+    return url.scheme == "https" and url.netloc == "beta6.pospal.cn" and url.path.lower() == "/account/signin"
+
+
+def resume_saved_login(page):
+    """Use the existing form once per signed-out session. Never extract credentials."""
+    if not signin(page):
+        return False
+    try:
+        button = page.locator("#submitLoginBtn")
+        button.wait_for(state="visible", timeout=3000)
+        ready = button.evaluate(r"""button => {
+          if (location.origin !== 'https://beta6.pospal.cn' ||
+              location.pathname.toLowerCase() !== '/account/signin' ||
+              sessionStorage.getItem('xiongLoginAttempt')) return false;
+          const visible = e => e && e.getClientRects().length && getComputedStyle(e).visibility === 'visible';
+          const filled = selector => {
+            const e = document.querySelector(selector);
+            return visible(e) && !e.disabled && !!e.value.trim();
+          };
+          if (!filled('#txt_userName') || !filled('#txt_password[type=password]') ||
+              visible(document.querySelector('#txt_cashierJobName')) ||
+              /验证码|安全验证|滑块|验证失败|密码错误|账号已锁/.test(document.body.innerText) ||
+              [...document.querySelectorAll('iframe:not([src^="https://advertsystem.pospal.cn/"]), [id*="captcha" i]')].some(visible) ||
+              !/^登\s*录$/.test(button.innerText.trim())) return false;
+          sessionStorage.setItem('xiongLoginAttempt', '1');
+          return true;
+        }""")
+        if not ready:
+            return False
+        button.click(timeout=2500)
+        page.wait_for_url(re.compile(r"^https://beta6\.pospal\.cn/Dashboard/Catering(?:[?#].*)?$", re.I),
+                          wait_until="domcontentloaded", timeout=12000)
+        return bool(dashboard(page))
+    except Exception:
+        return False
+
+
 def collect():
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
@@ -130,10 +169,12 @@ def collect():
         context = browser.contexts[0]
         page = next((p for p in context.pages if dashboard(p)), None)
         if not page:
-            if any(urlsplit(p.url).path.lower() == '/account/signin' for p in context.pages):
+            page = next((p for p in context.pages if signin(p)), None)
+            if not page:
+                page = context.new_page()
+                page.goto(DASHBOARD, wait_until="domcontentloaded", timeout=10000)
+            if signin(page) and not resume_saved_login(page):
                 return {"status": "login"}
-            page = context.new_page()
-            page.goto(DASHBOARD, wait_until="domcontentloaded", timeout=10000)
         if not dashboard(page):
             return {"status": "login"}
         options = page.locator('li[title*="熊小小"][optionvalue]')
@@ -145,6 +186,7 @@ def collect():
             rows = page.evaluate(QUERY, {"shops": shops, "date": day, "range": str(10 + offset)})
             return {"date": day, "stores": parse_rows(rows)}
         result = dict(status="ok", today=read(0), generated_at=datetime.now(SHANGHAI).strftime("%Y-%m-%d %H:%M:%S"))
+        page.evaluate("sessionStorage.removeItem('xiongLoginAttempt')")
         try:
             channels = dict(page.evaluate(CHANNEL_QUERY, {"shops": shops, "date": today.strftime("%Y.%m.%d")}))
             for row in result["today"]["stores"]:

@@ -27,3 +27,38 @@ def test_delivery_sources_are_separate_from_total():
         "美团": {"orders": 7, "income": 147.45}, "饿了么": {"orders": 0, "income": 0}}
     assert channel_metrics([["淘宝闪购", "3", "-"]]) == {"饿了么": {"orders": 3}}
     assert channel_metrics([["美团外卖", "7", "100"], ["美团", "7", "100"]]) == {}
+
+
+def test_pospal_saved_login_on_simulated_form():
+    from scripts.pospal_realtime import resume_saved_login, DASHBOARD
+    pw = pytest.importorskip("playwright.sync_api")
+    with pw.sync_playwright() as driver:
+        try:
+            browser = driver.chromium.launch(channel="chrome")
+        except pw.Error:
+            pytest.skip("requires Chrome for the offline form test")
+        page = browser.new_page()
+        # Fulfill every request locally, including the simulated dashboard.
+        form = """
+          <input id="txt_userName" value="demo">
+          <input id="txt_password" type="password" value="sample">
+          <iframe src="https://advertsystem.pospal.cn/demo"></iframe>
+          <div id="submitLoginBtn" onclick="location.href='/Dashboard/Catering'">登 录</div>
+        """
+        page.route("**/*", lambda route: route.fulfill(
+            content_type="text/html; charset=utf-8", body=form if route.request.url.endswith("/Account/Signin") else "ok"))
+        page.goto("https://other.invalid/Account/Signin")
+        assert not resume_saved_login(page)
+        page.goto("https://beta6.pospal.cn/Account/Signin")
+        password = page.locator("#txt_password")
+        password.fill("")
+        assert not resume_saved_login(page)
+        password.fill("sample")
+        page.evaluate("document.body.insertAdjacentHTML('beforeend','<div id=challenge>安全验证</div>')")
+        assert not resume_saved_login(page)
+        page.locator("#challenge").evaluate("e => e.remove()")
+        assert resume_saved_login(page)
+        assert page.url == DASHBOARD
+        page.goto("https://beta6.pospal.cn/Account/Signin")
+        assert not resume_saved_login(page)
+        browser.close()
