@@ -27,6 +27,12 @@ class WorkbenchFrontendTests(unittest.TestCase):
         self.assertIn('id="realtimeLastWeekCompare"', (ROOT / "index.html").read_text(encoding="utf-8"))
         self.assertIn("realtimeStoreLastWeekCompare", (ROOT / "workbench.js").read_text(encoding="utf-8"))
 
+    def test_overview_yesterday_brief_stretches_with_realtime_column_on_desktop(self) -> None:
+        css = (ROOT / "workbench.css").read_text(encoding="utf-8")
+        self.assertIn("#overview .priority-stack > .summary-card", css)
+        self.assertIn("#overview .overview-daily-store-grid", css)
+        self.assertIn("max-height: none;", css)
+
 
 if __name__ == "__main__":
     unittest.main()
