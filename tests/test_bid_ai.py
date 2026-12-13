@@ -9,9 +9,9 @@ class BidAI(unittest.TestCase):
     data = {"mt:5":["mt",None,[],[],None,None],"el:5":["el",None,[],[],None,None]}
 
     def test_cap_and_fallback(self):
-        with patch.object(b.ai,'invoke',side_effect=['{"0":[30,10,2]}','{"0":[20,20,3,3],"1":[0,10,1,5]}']) as f:
+        with patch.object(b.ai,'invoke',side_effect=['{"0":[30,10,2]}','{"0":[20,20,0,3],"1":[0,10,1,5]}']) as f:
             doc=b.build(self.now,self.data,True)
-            self.assertEqual(doc['rows'],{'mt:5':[10,20,3,5],'el:5':[30,10,0,5]})
+            self.assertEqual(doc['rows'],{'mt:5':[10,20,0,5],'el:5':[30,10,0,5]})
             self.assertEqual(doc['provider'],'Antigravity')
             self.assertEqual(f.call_args_list[0].args[0],"Codex")
             self.assertNotIn('mt:5',f.call_args.args[1])
@@ -36,7 +36,7 @@ class BidAI(unittest.TestCase):
             data=b.collect(self.now)
         self.assertEqual(data['mt:a'][4],[5,300,600,10])
         self.assertEqual(data['mt:a'][1][-1],11000)
-        with patch.object(b.ai,'invoke',return_value='{"0":[10,20,3,3]}'):
+        with patch.object(b.ai,'invoke',return_value='{"0":[10,20,0,3]}'):
             self.assertEqual(b.build(self.now,data,True)['rows']['mt:a'][3],3)
 
     def test_meituan_sample_hold_defers_to_live_lunch_engine(self):
@@ -51,8 +51,10 @@ class BidAI(unittest.TestCase):
         self.assertEqual(strategy(behind,[5,600,300,0])[0],0)
         for current in ([1000,1040,50,900],[1200,1040,50,900],[0,600,110,900],[0,600,50,0]):
             self.assertEqual(strategy(current)[0],0)
-        for reason in (0,1,2,3,4,6):
-            self.assertEqual(strategy(behind,reason=reason),[0,20,reason,10])
+        for reason in (1,2,3,4):
+            self.assertEqual(strategy(behind,reason=reason),[10,10,0,5])
+        for reason in (0,6):
+            self.assertEqual(strategy(behind,reason=reason),[0,20,reason,5])
         self.assertEqual(strategy(tag="el"),[30,20,0,5])
         self.assertEqual(strategy(now=self.now.replace(hour=17)),[0,20,5,10])
 
@@ -63,4 +65,13 @@ class BidAI(unittest.TestCase):
                 doc=b.build(self.now.replace(hour=hour),data,True)
                 self.assertEqual(doc["rows"]["el:1"],[cap,10,0,5])
                 for token in ("98765","87654"):
+                    self.assertNotIn(token,invoke.call_args.args[1])
+
+    def test_mt_no_business_input_or_legacy_veto(self):
+        data={"mt:1":["mt",[200,3000,60,8000],[98765],[87654],[3,0,300,0],None]}
+        with patch.object(b.ai,"invoke",return_value='{"0":[0,20,1,10]}') as invoke:
+            for hour,cap in [(11,10),(17,20)]:
+                result=b.build(self.now.replace(hour=hour),data,True)
+                self.assertEqual(result["rows"]["mt:1"],[cap,10,0,5])
+                for token in ("98765","87654","转化","进店率","下单率"):
                     self.assertNotIn(token,invoke.call_args.args[1])

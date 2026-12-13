@@ -34,9 +34,14 @@ class Opening(unittest.TestCase):
             self.assertEqual(d['provider'],'history')
             self.assertTrue(all(r['bid']==50 for r in d['rows'].values()))
 
-    def test_eleme_opening_excludes_business_history(self):
+    def test_both_openings_exclude_business_history(self):
         data={tag+":1":[tag,None,[98765],[87654],None,None] for tag in ("el","mt")}
         with patch.object(o.ai.meal,"load",return_value={}):
             inputs=o.prepare(self.now,"lunch",data)
         self.assertEqual(inputs["el:1"][6:8],[None,None])
-        self.assertEqual(inputs["mt:1"][6:8],[[98765],[87654]])
+        self.assertEqual(inputs["mt:1"][6:8],[None,None])
+        inputs["mt:1"][6:8]=[[98765],[87654]]
+        with patch.object(o.ai,"invoke",return_value='{"0":0,"1":0}') as invoke:
+            o.plan(self.now,"dinner",inputs,False)
+            for token in ("98765","87654","转化","进店率","下单率"):
+                self.assertNotIn(token,invoke.call_args.args[1])
