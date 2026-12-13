@@ -1,0 +1,32 @@
+import unittest
+from datetime import datetime
+from scripts import bid_funds as f
+
+
+class Funds(unittest.TestCase):
+    def test_balance(self):
+        self.assertEqual(f.check(0,1,2,200),"已用尽")
+        self.assertEqual(f.check(0,1,1300000,200),"待核实")
+        self.assertEqual(f.check(None,1,2,200),"待核实")
+        self.assertEqual(f.check(100,1,2,200),"偏低")
+        self.assertEqual(f.check(200,1,2,200),"")
+        self.assertEqual(f.check(200,3,2,200),"待核实")
+
+    def test_opening(self):
+        s = {"openingBids":{"abc|2026-12-14|preDinner":{"target":50,"bid":50}}}
+        self.assertFalse(f.opening_ok(s,"2026-12-14","dinner"))
+        self.assertTrue(f.opening_ok(s,"2026-12-14","preDinner"))
+
+    def test_flat(self):
+        rows = [dict(at=t*60000,actual=0,expected=t,type="decision",simulation=False) for t in [1,4,7]]
+        self.assertTrue(f.flat(dict(logs=rows),420000,0))
+        self.assertFalse(f.flat(dict(logs=rows),420000,120000))
+        rows[-1]["actual"]=2
+        self.assertFalse(f.flat(dict(logs=rows),420000,0))
+
+    def test_monday(self):
+        doc = dict(longxia=dict(calendar=dict(chinaHolidays={})),
+                   budgetSettings=dict(entries=[dict(name="清河店",platforms={"美团":{
+                       "weekday":{"lunchBudget":14000},"weekend":{"lunchBudget":8400}}})]))
+        self.assertEqual(f.budget_map(doc,datetime(2026,12,14))["美团","清河店"]["lunchBudget"],14000)
+        self.assertEqual(f.budget_map(doc,datetime(2026,12,13))["美团","清河店"]["lunchBudget"],8400)

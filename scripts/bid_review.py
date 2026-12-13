@@ -66,6 +66,8 @@ def run(out,now,meal,shops,live,check):
     path = out/(prefix+("-exception" if check else "-review")+".json" if live else "preview-review.json")
     if live and path.exists():
         return 0
+    funds = ai.meal.load(out.parent/"bid_funds"/(prefix+".json"))
+    empty = set(funds.get("empty",[]))
     rows = {}
     for key,s in shops.items():
         tag,ident = key.split(":")
@@ -74,11 +76,12 @@ def run(out,now,meal,shops,live,check):
         r = summarize(state.get("logs",[]),now,meal)
         if check and (not r["flags"] or now.hour*60+now.minute-r["points"][-1][0]>7):
             continue
-        rows[key] = dict(r,name=s.get("name"),lastSnapshot=[s.get(k) for k in ("spend","expected","bid")])
+        rows[key] = dict(r,fundsExhausted=key in empty,name=s.get("name"),lastSnapshot=[s.get(k) for k in ("spend","expected","bid")])
     if not rows and check:
         return 0
-    valid = {k:v for k,v in rows.items() if v["points"]}
+    valid = {k:v for k,v in rows.items() if v["points"] and k not in empty}
     provider,advice = analyze(valid) if valid and live else (None,{})
+    advice.update({k:"当餐余额耗尽，排除调价效果评价" for k in rows if k in empty})
     doc = dict(at=now.isoformat(),meal=meal,rows=rows,provider=provider,advice=advice,usage=ai.usage_sink)
     if live and not check:
         calls = [ai.meal.load(out/(prefix+suffix+".json")) for suffix in ("","-exception")]+[doc]
@@ -92,4 +95,4 @@ def run(out,now,meal,shops,live,check):
     temp.write_text(json.dumps(doc,ensure_ascii=False))
     temp.replace(path)
     print(meal,"exception" if check else "review",len(valid),provider)
-    return int(live and not provider)
+    return int(live and not provider and bool(valid))
