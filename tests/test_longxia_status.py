@@ -19,6 +19,18 @@ class LongxiaStatusTests(unittest.TestCase):
  def write(self,data=None):self.file.write_text(json.dumps(self.data if data is None else data))
  def test_live_and_stale(self):
   self.write();self.assertTrue(m.read(self.file,NOW)['online']);self.assertFalse(m.read(self.file,NOW+90001)['online']);self.assertTrue(m.read(self.file,NOW+90001)['available'])
+ def test_platform_update_time(self):
+  row=self.data['stores'][0]
+  for value in [NOW-60000,None]:
+   row['dataUpdatedAt']=value
+   self.write()
+   result=m.read(self.file,NOW)
+   self.assertTrue(result['online'])
+   self.assertEqual(result['stores'][0]['dataUpdatedAt'],value)
+  for value in [True,-1,NOW+60001,'invalid',{}]:
+   row['dataUpdatedAt']=value
+   self.write()
+   self.assertFalse(m.read(self.file,NOW)['available'])
  def test_opening_bid_is_a_sanitized_money_field(self):
   self.data['openingBid']=60;self.write();self.assertEqual(m.read(self.file,NOW)['openingBid'],60)
   for value in ['60',True,-1,55,10001,{'cookie':'secret'}]:

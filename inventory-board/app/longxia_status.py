@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from .longxia_config import DEFAULT
 
-STORE_FIELDS={'id','name','bound','storeName','accountType','templateName','dailyBudget','lunchBudget','dinnerBudget','minBid','maxBid','platformBudget','spend','expected','gap','bid','bidScope','snapshotAt','day','status','pending','paused','promotionStatus','message','resultAt','nextDue','amounts','learning','accountBalance','accountBalanceAt','accountBalanceDay'}
+STORE_FIELDS={'id','name','bound','storeName','accountType','templateName','dailyBudget','lunchBudget','dinnerBudget','minBid','maxBid','platformBudget','spend','expected','gap','bid','bidScope','snapshotAt','dataUpdatedAt','day','status','pending','paused','promotionStatus','message','resultAt','nextDue','amounts','learning','accountBalance','accountBalanceAt','accountBalanceDay'}
 LEARNING_TEXT_FIELDS={'mode','status','message','note'}
 LEARNING_NUMBER_FIELDS={'samples','days','responseSamples','averageDailySpend','completeDays','suggestedBid','referenceBid','suggestedStep','suggestedWaitMinutes'}
 
@@ -34,6 +34,8 @@ def read(path,now=None):
         if set(raw)-TOP_FIELDS or any(set(s)-STORE_FIELDS for s in stores):raise ValueError('状态含未授权字段')
         if any(not valid_learning(s.get('learning')) for s in stores):raise ValueError('学习建议格式无效')
         for store in stores:
+            updated=store.get('dataUpdatedAt')
+            if updated is not None and (type(updated) is not int or updated<0 or updated>now+60000):raise ValueError('平台更新时间无效')
             balance=store.get('accountBalance')
             stamp=store.get('accountBalanceAt')
             day=store.get('accountBalanceDay')
