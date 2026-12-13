@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 客单价变化分析"
+  short_description: "熊小小 · 销售分析 · 分析｜客单价变化分析，两期客单、差额贡献与未解释部分"
+  default_prompt: "使用 $ticket-change，看看调价后客单为什么降了。"

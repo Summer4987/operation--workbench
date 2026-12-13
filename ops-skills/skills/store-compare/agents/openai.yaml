@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 多店经营对比"
+  short_description: "熊小小 · 销售分析 · 分析｜多店经营对比，同店排名、样本数、口径与异常店"
+  default_prompt: "使用 $store-compare，对比北京直营和加盟店表现。"

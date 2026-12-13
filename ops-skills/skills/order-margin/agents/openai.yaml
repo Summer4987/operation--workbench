@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 订单毛利统计"
+  short_description: "熊小小 · 订单营业 · 分析｜订单毛利统计，有效单量、可算率、毛利额及汇总毛利率"
+  default_prompt: "使用 $order-margin，算昨日各店每单毛利。"

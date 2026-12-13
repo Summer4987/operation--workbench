@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品毛利分析"
+  short_description: "熊小小 · 销售分析 · 分析｜菜品毛利分析，每份收入、成本、毛利、毛利率和缺成本名单"
+  default_prompt: "使用 $dish-profit，算双平台菲力饭每份毛利。"

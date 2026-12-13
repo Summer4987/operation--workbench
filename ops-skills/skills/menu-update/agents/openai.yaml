@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 批量修改商品"
+  short_description: "熊小小 · 商品管理 · 预览｜批量修改商品，变更清单、未动字段、原值恢复表和复核条件"
+  default_prompt: "使用 $menu-update，只换指定门店眼肉饭的图片和描述。"

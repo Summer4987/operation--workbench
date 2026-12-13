@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 推广异常诊断"
+  short_description: "熊小小 · 推广投放 · 只读｜推广异常诊断，异常店、最后有效读数、影响与恢复条件"
+  default_prompt: "使用 $promo-trouble，美团不花钱还是数据没更新。"

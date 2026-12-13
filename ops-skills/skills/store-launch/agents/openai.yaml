@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 新店上线"
+  short_description: "熊小小 · 综合任务 · 预览｜新店上线，开业必备项、责任分工、阻塞及逐平台验收单"
+  default_prompt: "使用 $store-launch，准备北京新店上线验收。"

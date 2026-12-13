@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 满减活动管理"
+  short_description: "熊小小 · 营销定价 · 预览｜满减活动管理，阶梯配置草案和边界订单明细"
+  default_prompt: "使用 $full-reduction，模拟满25减3和满40减6。"

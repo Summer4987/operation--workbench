@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品销售占比"
+  short_description: "熊小小 · 销售分析 · 分析｜菜品销售占比，主餐构成、基数和占比变化"
+  default_prompt: "使用 $dish-mix，上周眼肉饭占主餐多少。"

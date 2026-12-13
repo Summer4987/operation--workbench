@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 门店装修巡检"
+  short_description: "熊小小 · 装修素材 · 只读｜门店装修巡检，逐店证据时间、差异及优先级"
+  default_prompt: "使用 $decor-check，哪些门店还挂着旧海报。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 月度经营复盘"
+  short_description: "熊小小 · 综合任务 · 分析｜月度经营复盘，月度摘要、地区和店型贡献、风险及下月跟踪指标"
+  default_prompt: "使用 $month-review，复盘上月直营和加盟表现。"

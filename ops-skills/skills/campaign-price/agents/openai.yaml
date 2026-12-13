@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 活动定价测算"
+  short_description: "熊小小 · 营销定价 · 分析｜活动定价测算，推荐原价、折后价、实收和敏感项"
+  default_prompt: "使用 $campaign-price，参加八折活动想每份赚八元，该定多少。"

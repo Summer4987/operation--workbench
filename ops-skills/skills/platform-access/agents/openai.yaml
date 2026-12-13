@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 门店切换"
+  short_description: "熊小小 · 平台基础 · 受控｜门店切换，账号别名、目标与实际范围、已核店号和时间"
+  default_prompt: "使用 $platform-access，确认淘宝闪购当前是否覆盖全国。"

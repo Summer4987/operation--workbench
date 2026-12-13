@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 退款异常分析"
+  short_description: "熊小小 · 订单营业 · 分析｜退款异常分析，退款单率、损失、原因和重复售后"
+  default_prompt: "使用 $refund-audit，本周哪些商品退款最多。"

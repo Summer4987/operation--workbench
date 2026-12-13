@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 平台数据导出"
+  short_description: "熊小小 · 平台基础 · 受控｜平台数据导出，本地报表索引、覆盖与缺失区间，原始导出不提交仓库"
+  default_prompt: "使用 $platform-export，取上周美团直营日报。"

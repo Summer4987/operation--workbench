@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 平台登录状态检查"
+  short_description: "熊小小 · 平台基础 · 只读｜平台登录状态检查，账号别名、状态、检查时间与需人工处理项"
+  default_prompt: "使用 $login-health，哪些账号快到期了。"

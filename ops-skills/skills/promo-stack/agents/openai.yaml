@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 活动叠加检查"
+  short_description: "熊小小 · 营销定价 · 分析｜活动叠加检查，风险组合、最低毛利、触发条件与规则证据"
+  default_prompt: "使用 $promo-stack，折扣菜叠会员券会不会亏。"

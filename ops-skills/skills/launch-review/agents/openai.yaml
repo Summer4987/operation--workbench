@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 新品效果分析"
+  short_description: "熊小小 · 销售分析 · 分析｜新品效果分析，首周贡献、替代迹象及建议观察期"
+  default_prompt: "使用 $launch-review，看上新七天有没有挤掉老品。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 推广自动调价"
+  short_description: "熊小小 · 推广投放 · 预览｜推广自动调价，当前价、分时缺口、引擎决定、限制及回读状态"
+  default_prompt: "使用 $promo-bid，解释这轮淘宝为什么没有继续加价。"

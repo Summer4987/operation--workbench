@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 商品上下架"
+  short_description: "熊小小 · 商品管理 · 预览｜商品上下架，门店、商品、当前状态、目标状态、恢复条件及套餐影响"
+  default_prompt: "使用 $menu-availability，列出成都要暂停销售的土豆泥套餐。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品盘点"
+  short_description: "熊小小 · 商品管理 · 只读｜菜品盘点，逐规格保存原名、标准名、原价、折后价、打包费、状态及取数时间"
+  default_prompt: "使用 $menu-collect，列出两平台每家店所有菜品，包括下架的。"

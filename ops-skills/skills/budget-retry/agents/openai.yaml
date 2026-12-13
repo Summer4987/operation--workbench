@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 预算失败补跑"
+  short_description: "熊小小 · 推广投放 · 受控｜预算失败补跑，按店核原值与回读、任务账本及通知记录。未知结果不重发"
+  default_prompt: "使用 $budget-retry，核对晚餐失败店是否还可补跑。"

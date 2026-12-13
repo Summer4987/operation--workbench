@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 平台异常恢复"
+  short_description: "熊小小 · 平台基础 · 受控｜平台异常恢复，故障类型、影响门店、只读复核及剩余阻塞"
+  default_prompt: "使用 $platform-recover，淘宝点金提示系统被限流，先排查。"

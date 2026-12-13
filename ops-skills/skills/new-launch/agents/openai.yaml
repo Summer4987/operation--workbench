@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 新品上市"
+  short_description: "熊小小 · 综合任务 · 预览｜新品上市，分平台上市包、缺失资料、审核清单与首周跟踪表"
+  default_prompt: "使用 $new-launch，给成都门店准备一次双平台新品上市。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 未回复评价检查"
+  short_description: "熊小小 · 顾客评价 · 只读｜未回复评价检查，待处理列表、等待时长和平台状态"
+  default_prompt: "使用 $review-pending，列出还没回复的差评。"

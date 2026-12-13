@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 差评申诉辅助"
+  short_description: "熊小小 · 顾客评价 · 草稿｜差评申诉辅助，申诉草稿、附件索引与截止时间，不提交"
+  default_prompt: "使用 $appeal-draft，整理一份配送延误申诉材料。"

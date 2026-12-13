@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 差评回复拟稿"
+  short_description: "熊小小 · 顾客评价 · 草稿｜差评回复拟稿，可复制公开短稿及内部核查项，不发送"
+  default_prompt: "使用 $review-draft，给这条漏餐差评拟个回复。"

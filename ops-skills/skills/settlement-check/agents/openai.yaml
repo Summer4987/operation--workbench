@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 平台结算核对"
+  short_description: "熊小小 · 订单营业 · 分析｜平台结算核对，批次对账、差异明细和未配对流水，不发布财务数据"
+  default_prompt: "使用 $settlement-check，帮我核对上周到账差异。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 实时营业查询"
+  short_description: "熊小小 · 订单营业 · 只读｜实时营业查询，时间、逐店单量收入、覆盖率和可核合计"
+  default_prompt: "使用 $sales-now，今天到现在各店多少单，收入多少。"

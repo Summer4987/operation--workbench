@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品价格核查"
+  short_description: "熊小小 · 商品管理 · 只读｜菜品价格核查，每店双平台横表、价差、来源与待核项"
+  default_prompt: "使用 $menu-price-audit，逐店核对美团和淘宝闪购的折后价。"

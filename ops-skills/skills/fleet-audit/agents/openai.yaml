@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 全部门店菜单巡检"
+  short_description: "熊小小 · 综合任务 · 分析｜全部门店菜单巡检，全国覆盖矩阵、每店问题和复查样本"
+  default_prompt: "使用 $fleet-audit，把全国两平台菜单都过一遍。"

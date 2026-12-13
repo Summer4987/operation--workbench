@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 活动上线前检查"
+  short_description: "熊小小 · 综合任务 · 预览｜活动上线前检查，逐店可行性、风险样单、退出条件及待确认条款"
+  default_prompt: "使用 $campaign-gate，明天活动开跑前再检查一遍。"

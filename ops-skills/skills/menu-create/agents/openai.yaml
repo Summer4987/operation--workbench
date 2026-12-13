@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品上新"
+  short_description: "熊小小 · 商品管理 · 预览｜菜品上新，逐店建品表，含主图、每个规格的顾客可选组合和待审项"
+  default_prompt: "使用 $menu-create，在成都美团上黑椒牛小排饭，先给我看草稿。"

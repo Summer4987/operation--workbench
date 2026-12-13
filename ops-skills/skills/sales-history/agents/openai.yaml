@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 历史营业查询"
+  short_description: "熊小小 · 订单营业 · 只读｜历史营业查询，逐日明细、可比总额和缺日清单"
+  default_prompt: "使用 $sales-history，查上月双井每天营业收入。"

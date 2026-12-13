@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 平台分页采集"
+  short_description: "熊小小 · 平台基础 · 只读｜平台分页采集，页数、唯一数、重复数、断点和未覆盖范围"
+  default_prompt: "使用 $page-collect，检查评价有没有漏页。"

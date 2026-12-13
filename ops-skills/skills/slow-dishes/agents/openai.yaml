@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 滞销菜品分析"
+  short_description: "熊小小 · 销售分析 · 分析｜滞销菜品分析，候选清单、可售天数、贡献及验证建议"
+  default_prompt: "使用 $slow-dishes，找出近四周卖得慢的菜。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品同步"
+  short_description: "熊小小 · 商品管理 · 预览｜菜品同步，来源与目标编号映射、逐字段前后值及保留原因"
+  default_prompt: "使用 $menu-sync，把金融城店牛排饭同步到成都其他店，保留各店售价。"

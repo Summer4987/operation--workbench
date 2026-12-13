@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品规格识别"
+  short_description: "熊小小 · 商品管理 · 分析｜菜品规格识别，原名、建议标准名、规格、匹配依据和歧义清单"
+  default_prompt: "使用 $dish-match，把两平台的牛排饭名称对应起来。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 推广开场出价"
+  short_description: "熊小小 · 推广投放 · 预览｜推广开场出价，样本数、基准、建议开场及限幅原因"
+  default_prompt: "使用 $promo-opening，看看今晚各店建议开场价。"

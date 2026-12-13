@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 客服聊天采集"
+  short_description: "熊小小 · 顾客评价 · 只读｜客服聊天采集，逐店覆盖、匿名会话摘要与跳过原因"
+  default_prompt: "使用 $chat-collect，按店整理昨日顾客单聊。"

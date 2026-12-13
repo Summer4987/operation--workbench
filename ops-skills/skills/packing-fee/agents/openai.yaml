@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 打包费管理"
+  short_description: "熊小小 · 商品管理 · 预览｜打包费管理，计费方式、实收差额及建议调整表"
+  default_prompt: "使用 $packing-fee，检查哪些菜打包费异常。"

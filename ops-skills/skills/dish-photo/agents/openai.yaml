@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品图片制作"
+  short_description: "熊小小 · 装修素材 · 草稿｜菜品图片制作，分平台主图、原图对应关系与尺寸清单"
+  default_prompt: "使用 $dish-photo，用实拍图给眼肉饭做商品主图。"

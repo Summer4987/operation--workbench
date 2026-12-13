@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 推广进度检查"
+  short_description: "熊小小 · 推广投放 · 只读｜推广进度检查，快慢排名、金额、统计时刻与数据缺口"
+  default_prompt: "使用 $promo-pace，午餐哪些店花慢了。"

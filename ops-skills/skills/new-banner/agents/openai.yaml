@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 新品Banner制作"
+  short_description: "熊小小 · 装修素材 · 草稿｜新品Banner制作，两版横幅或缺素材时的排版稿，附文案和尺寸"
+  default_prompt: "使用 $new-banner，给两款新品做双平台横幅。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 门店经营日报"
+  short_description: "熊小小 · 订单营业 · 分析｜门店经营日报，一页经营摘要、三项主要变化与处理建议"
+  default_prompt: "使用 $sales-daily，出一份双井昨天经营日报。"

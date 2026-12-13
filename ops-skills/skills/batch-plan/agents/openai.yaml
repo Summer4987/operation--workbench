@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 批量任务管理"
+  short_description: "熊小小 · 平台基础 · 预览｜批量任务管理，总数等于成功、失败、跳过、未知及待执行之和，输出续跑候选及阻塞"
+  default_prompt: "使用 $batch-plan，上次同步一半断了，整理续跑清单。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品原料消耗"
+  short_description: "熊小小 · 销售分析 · 分析｜菜品原料消耗，按原料汇总理论量、配方版本和损耗假设"
+  default_prompt: "使用 $dish-material，按安贞店一周销量推算牛肉用量。"

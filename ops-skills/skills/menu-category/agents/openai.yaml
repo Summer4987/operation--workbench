@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 商品分类管理"
+  short_description: "熊小小 · 商品管理 · 预览｜商品分类管理，分类树前后对照与首屏预览"
+  default_prompt: "使用 $menu-category，把新品放进主餐第一屏，看看顺序。"

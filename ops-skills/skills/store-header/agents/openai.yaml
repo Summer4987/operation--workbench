@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 门店招牌制作"
+  short_description: "熊小小 · 装修素材 · 草稿｜门店招牌制作，分槽位成稿或制作说明、可视范围与版本"
+  default_prompt: "使用 $store-header，给新店做招牌和头图。"

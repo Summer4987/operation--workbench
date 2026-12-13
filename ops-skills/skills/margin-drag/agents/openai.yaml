@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 低毛利订单排查"
+  short_description: "熊小小 · 订单营业 · 分析｜低毛利订单排查，脱敏订单排名、影响额与待核成本"
+  default_prompt: "使用 $margin-drag，找出昨天最拖利润的订单。"

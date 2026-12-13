@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 推广ROI分析"
+  short_description: "熊小小 · 推广投放 · 分析｜推广ROI分析，各平台ROI、成本、可比性和样本覆盖"
+  default_prompt: "使用 $promo-roi，比较本周两平台推广投入产出。"

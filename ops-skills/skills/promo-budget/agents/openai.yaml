@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 推广预算设置"
+  short_description: "熊小小 · 推广投放 · 预览｜推广预算设置，逐店原值、计划、差额、跳过原因及总额"
+  default_prompt: "使用 $promo-budget，按今天方案预览午餐预算。"

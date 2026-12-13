@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 门店综合经营诊断"
+  short_description: "熊小小 · 综合任务 · 分析｜门店综合经营诊断，经营损失估计、可信原因排序和下周验证计划"
+  default_prompt: "使用 $store-deep-review，综合订单推广差评诊断双井下滑。"

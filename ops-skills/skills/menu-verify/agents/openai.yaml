@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 操作结果验收"
+  short_description: "熊小小 · 平台基础 · 只读｜操作结果验收，每店目标、读回值、时间、差异与未确认项，禁止自动补提"
+  default_prompt: "使用 $menu-verify，复查上新后哪些门店真正生效。"

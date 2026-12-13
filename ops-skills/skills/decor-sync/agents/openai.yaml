@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 门店装修同步"
+  short_description: "熊小小 · 装修素材 · 预览｜门店装修同步，逐店替换预览、保留项与回退素材索引"
+  default_prompt: "使用 $decor-sync，把新版头图同步给成都各店看看。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 门店经营诊断"
+  short_description: "熊小小 · 销售分析 · 分析｜门店经营诊断，主要贡献项、证据、反例和下一步核查"
+  default_prompt: "使用 $store-diagnosis，双井最近生意为什么掉了。"

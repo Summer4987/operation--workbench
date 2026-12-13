@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 客服质量检查"
+  short_description: "熊小小 · 顾客评价 · 分析｜客服质量检查，匿名证据、首回耗时、待跟进与建议话术"
+  default_prompt: "使用 $chat-quality，哪些店昨天漏回顾客了。"

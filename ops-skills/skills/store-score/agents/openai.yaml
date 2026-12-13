@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 门店评分查询"
+  short_description: "熊小小 · 顾客评价 · 只读｜门店评分查询，当前分、前值、变化及失效标记"
+  default_prompt: "使用 $store-score，今天哪家店评分下降。"

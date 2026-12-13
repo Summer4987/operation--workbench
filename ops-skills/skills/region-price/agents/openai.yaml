@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 地区价格管理"
+  short_description: "熊小小 · 商品管理 · 预览｜地区价格管理，城市价格矩阵及逐店建议调整额"
+  default_prompt: "使用 $region-price，列出成都和杭州主餐定价差别。"

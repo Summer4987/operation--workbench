@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品销量统计"
+  short_description: "熊小小 · 销售分析 · 分析｜菜品销量统计，店、平台、菜名、销量、订单数与未匹配量"
+  default_prompt: "使用 $dish-sales，清河上周每道主餐卖了多少份。"

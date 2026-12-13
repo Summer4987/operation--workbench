@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 菜品横向对比"
+  short_description: "熊小小 · 商品管理 · 只读｜菜品横向对比，双边匹配、单边项、歧义、价格及状态差异"
+  default_prompt: "使用 $menu-compare，对照清河和中关村菜单，哪里规格不一样。"

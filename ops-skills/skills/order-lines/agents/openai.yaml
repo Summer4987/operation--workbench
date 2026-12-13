@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 订单明细采集"
+  short_description: "熊小小 · 订单营业 · 只读｜订单明细采集，订单表、商品行表和无法关联项"
+  default_prompt: "使用 $order-lines，整理昨天各店订单商品明细。"
