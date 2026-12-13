@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mac mini 内存守护：每分钟检查一次内存，危险时按步骤自动释放并通知。
+"""Mac mini 内存守护：每分钟检查一次内存，每天 08:00、14:00、21:45 检查闲置页面。黄灯连续 10 分钟清理，再持续 15 分钟提醒。
 
 背景：2026-12-01 06:00 左右 Mac mini 因内存耗尽（16GB 用尽、压缩区段 100%、44 个交换文件）
 整机卡死约 3 小时，09:22 被内核看门狗强制重启。最大占用是动态壁纸的视频解码服务
@@ -24,7 +24,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("OPERATION_ROOT") or Path(__file__).resolve().parents[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 STATE_PATH = ROOT / "outputs" / "memory_guard" / "state.json"
@@ -108,16 +108,20 @@ def log(line: str) -> None:
         f.write(f"[{stamp}] {line}\n")
 
 
-def notify(text: str, dry_run: bool) -> None:
+def notify(text: str, dry_run: bool) -> bool:
     if dry_run:
         print("[通知预览]\n" + text)
-        return
+        return True
     try:
         import ops_notify
+        ops_notify.CONFIG_PATH = ROOT / "config" / "ops_notify.json"
+        ops_notify.SEND_LOG_DIR = ROOT / "outputs" / "ops_notify"
         ok, out = ops_notify.notify_with_result(text)
         log(f"通知{'已送达' if ok else '失败'}：{out[:120]}")
+        return ok
     except Exception as error:  # 通知失败不影响守护动作
         log(f"通知异常：{type(error).__name__}")
+        return False
 
 
 def message(conclusion: str, reason: str, next_step: str) -> str:
@@ -176,13 +180,54 @@ def restart_longxia(dry_run: bool) -> str:
     return "已关闭龙虾店长，1 分钟内由定时任务自动拉起"
 
 
+def safe_scan(dry_run: bool) -> dict:
+    args = [sys.executable, str(Path(__file__).with_name("memory_tabs.py"))]
+    if not dry_run:
+        args.append("--apply")
+    try:
+        return json.loads(sh(args, timeout=45))
+    except ValueError:
+        return {"count": 0, "deferred": ["检查未完成"]}
+
+
 def cleanup_chrome(dry_run: bool) -> str:
-    python = sys.executable
-    args = [python, str(ROOT / "scripts" / "cleanup_chrome_tabs.py")]
-    if dry_run:
-        args.append("--dry-run")
-    out = sh(args, timeout=60)
-    return "已清理 Chrome 重复标签页" if out else "已尝试清理 Chrome 重复标签页"
+    result = safe_scan(dry_run)
+    return f"清理闲置页面 {result['count']} 个" + ("，部分检查暂缓" if result["deferred"] else "")
+
+
+def preventive(state, now, status, metrics, procs, dry_run):
+    if status != "warn" or not 0 <= now - state.get("last_run", now) <= 120:
+        for key in ("warn_since", "warn_scan", "warn_sent", "warn_attempt"):
+            state.pop(key, None)
+    if status == "danger":
+        return ""
+    local = datetime.fromtimestamp(now)
+    minute = local.hour * 60 + local.minute
+    slot = next((f"{local:%F}-{s}" for s in (480, 840, 1305) if 0 <= minute - s < 15), None)
+    scheduled = slot and slot != state.get("clean_slot")
+    warning = status == "warn" and now - state.setdefault("warn_since", now) >= 600
+    note = ""
+    if scheduled or (warning and "warn_scan" not in state):
+        result = safe_scan(dry_run)
+        note = f"{'定时' if scheduled else '黄灯'}检查，清理 {result['count']} 页"
+        if result["deferred"]:
+            note += f" 暂缓 {result['deferred']}"
+        else:
+            if scheduled:
+                state["clean_slot"] = slot
+            if warning:
+                state["warn_scan"] = now
+    if warning and not state.get("warn_sent"):
+        # 若任务一直占用浏览器，也不能无限期静默。
+        start = state.get("warn_scan", state["warn_since"] + 600)
+        if now - start >= 900 and now - state.get("warn_attempt", 0) >= 300:
+            state["warn_attempt"] = now
+            reason = "安全清理检查后仍持续黄灯" if "warn_scan" in state else "部分页面检查暂缓，内存压力持续偏高"
+            sent = notify(message("内存压力持续偏高，请查看",
+                                  f"{reason}，交换内存 {metrics['swap_used_mb']}MB，占用最多：{top_text(procs)}",
+                                  "请查看闲置程序，守护将继续监测"), dry_run)
+            state["warn_sent"] = sent
+    return note
 
 
 def top_text(procs: list[dict], n: int = 5) -> str:
@@ -243,6 +288,7 @@ def run(dry_run: bool) -> int:
         state["step"] = step
         state["last_step_at"] = now
 
+    note = preventive(state, now, status, metrics, procs, dry_run)
     if actions:
         if now - state.get("notified_at", 0) >= NOTIFY_COOLDOWN_SECONDS or status == "danger":
             notify(message("已自动释放内存：" + "；".join(actions),
@@ -258,12 +304,12 @@ def run(dry_run: bool) -> int:
             state.pop(key, None)
 
     state.update(last_run=now, last_status=status, last_metrics=metrics)
-    log(f"{status} 空闲{metrics['free_pct']}% 压力{metrics['level']} 交换{metrics['swap_used_mb']}MB/{metrics['swapfiles']}个 "
-        f"龙虾{lx_mb}MB | {top_text(procs)}" + (f" | 动作：{'；'.join(actions)}" if actions else ""))
     if not dry_run:
+        log(f"{status} 空闲{metrics['free_pct']}% 压力{metrics['level']} 交换{metrics['swap_used_mb']}MB/{metrics['swapfiles']}个 "
+            f"龙虾{lx_mb}MB | {top_text(procs)}" + (f" | 动作：{'；'.join(actions)}" if actions else "") + (f" | {note}" if note else ""))
         save_state(state)
     else:
-        print(json.dumps({"status": status, "metrics": metrics, "actions": actions, "state": state}, ensure_ascii=False, indent=2))
+        print(json.dumps({"status": status, "metrics": metrics, "actions": actions, "preventive": note, "state": state}, ensure_ascii=False, indent=2))
     return 0
 
 

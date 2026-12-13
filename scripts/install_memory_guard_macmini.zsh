@@ -2,7 +2,8 @@
 # 安装 Mac mini 内存守护（每 60 秒检查一次）。只在 Mac mini 生产目录运行。
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+code="$(cd "$(dirname "$0")/.." && pwd)"
+root="${OPERATION_ROOT:-$code}"
 expected="$HOME/Library/Application Support/xiong-operation/production"
 [[ "$(hostname | tr '[:upper:]' '[:lower:]')" == *mini* ]] || { print -u2 -- '只能在 Mac mini 上安装'; exit 2; }
 [[ "$root" == "$expected" ]] || { print -u2 -- '请在生产目录运行'; exit 2; }
@@ -13,7 +14,7 @@ python="$root/business-report-dashboard/.venv/bin/python"
 logdir="$HOME/Library/Logs/xiong-operation/memory-guard"
 mkdir -p "$logdir"
 [[ -x "$python" ]]
-"$python" "$root/scripts/memory_guard.py" --dry-run > /dev/null
+OPERATION_ROOT="$root" "$python" "$code/scripts/memory_guard.py" --dry-run > /dev/null
 
 cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -24,10 +25,11 @@ cat > "$plist" <<PLIST
 	<key>ProgramArguments</key>
 	<array>
 		<string>$python</string>
-		<string>$root/scripts/memory_guard.py</string>
+		<string>$code/scripts/memory_guard.py</string>
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
+		<key>OPERATION_ROOT</key><string>$root</string>
 		<key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string>
 		<key>PYTHONNOUSERSITE</key><string>1</string>
 		<key>TZ</key><string>Asia/Shanghai</string>
