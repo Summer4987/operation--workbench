@@ -1,0 +1,15 @@
+{
+  "wiki_token": "SFpAwszEqimeuhkfZs6cOrhfnCh",
+  "sheet_id": "y3cx9E",
+  "sheet_title": "月均评分排名20%",
+  "date_mode": "target_date",
+  "morning_window": {
+    "start_hhmm": "08:00",
+    "partial_flush_hhmm": "10:45",
+    "end_hhmm": "11:30"
+  },
+  "platform_aliases": {
+    "美团": ["美团", "美团外卖"],
+    "饿了么": ["淘宝闪购", "饿了么"]
+  }
+}
