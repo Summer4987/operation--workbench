@@ -88,3 +88,9 @@
 - 2026-12-14 起美团 0.8.45 保留 10:05 开场和 10:30 盘中起点，已到期的未确认门店餐前优先，晚餐仍按 16:30 预设、17:00 独立复核。Mac mini 的 lunch-release 用 OPERATION_ROOT 指向生产目录并运行 zsh scripts/install_bid_funds.zsh 安装余额巡检。按生产预算日历和账户实读比较余额与当餐剩余目标。09:49、16:10 起每三分钟检查本机记录，淘宝经总部 9222 锁和全国校验采集16店余额，常规约15分钟、持续停花或空户约6分钟复核。美团沿用店长门店锁、绑定和余额读取。零余额不改价，偏低提示，缺失或超过20分钟不追价。余额恢复后重新决策，禁止自动充值。提醒统一用生产 ops_notify.py，确认耗尽的店当餐不参与模型调价效果评价。淘宝同预算调价后首轮轻微反向信号等下一轮，严重偏差保留快速纠正。不得将日预算余量当作余额。
 
 - 2026-12-13 起直营店每日评分自动录入飞书表格：`scripts/sync_feishu_direct_ratings.py` 与 `config/feishu_direct_rating_sync.json`（只读本地 `business-report-dashboard/data/direct-latest.json`，绝不触发二次抓平台）。Mac mini 的 `lunch-release` 用 `OPERATION_ROOT` 指向生产目录并运行 `zsh scripts/install_feishu_direct_ratings.zsh` 安装 `com.summer.operation.feishu-direct-ratings`，仅在上午 08:10–10:55 检测今日看板更新后按门店和平台覆盖目标日期行一次，并经 `outputs/feishu_direct_rating_sync/state.json` 保证同日不重复写入；写入后必须读回校验，失败提醒走生产 `ops_notify.py`。默认手工执行仅预览，`--commit` 才真实写入。
+
+## 新任务与运营技能库
+
+- 每次完成本项目的新任务时，主动判断是否有可重复使用的流程、判断标准或排错经验。适合复用就当次提炼，先查 ops-skills/skills，优先完善相关技能，独立场景再新增。一次性结论不单建技能。值守模式仍只按值守权限处理，不能改文件。
+- 沿用现有 SKILL.md 和 agents/openai.yaml 格式，写明适用场景、示例、所需材料、步骤、交付结果与执行边界。让其他 AI 缺少脚本或生产权限时能说明缺口并离线处理。不得写入密钥、顾客资料或临时现场数据。
+- 新增或更新后运行 python3 ops-skills/check.py --refresh 和 python3 ops-skills/check.py，核对看板中对应条目及复制内容，按上文同步 GitHub、Mac mini 和正式看板「AI 运营技能库」。同步已安装技能时先比对版本，保留独立改动。回复说明新增或更新了什么及验证结果。
