@@ -177,6 +177,22 @@ class AutoWatchTest(unittest.TestCase):
         self.assertFalse(self.calls)
 
 
+    def test_escalation_is_sanitized(self):
+        self.m.run_watch=lambda *a:78
+        self.run_once(runs(message="内部记录不可传递"))
+        self.run_once()
+        items=json.loads(self.m.STATE_PATH.read_text())["fallback"]
+        self.assertEqual(len(items),1)
+        self.assertNotIn("内部记录",str(items))
+        self.assertEqual(items[0]["category"],"执行")
+
+    def test_active_guard_stops_recovery(self):
+        self.m.write_json(self.m.ROOT/"outputs/platform_auth_guard/eleme.json",dict(status="blocked"))
+        with mock.patch.dict(self.m.os.environ,WATCH_PRODUCTION="1"),mock.patch.object(self.m,"contact") as contact:
+            self.run_once(runs())
+            contact.assert_called_once()
+        self.assertEqual(self.calls,[])
+
 class NotifierWordingTest(unittest.TestCase):
     def test_notifier_says_auto_watch_takes_over(self):
         sys.path.insert(0, str(ROOT / "scripts"))

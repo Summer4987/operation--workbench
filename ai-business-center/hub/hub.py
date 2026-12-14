@@ -18,7 +18,7 @@ ROOT = Path.home() / 'Library/Application Support/xiong-operation/hub-private'
 PAGE = Path(__file__).with_name('index.html')
 BASE = '/operation-workbench/hub/'
 ORIGIN = 'https://139.155.148.169'
-CATEGORIES = ['老板偏好', '门店', '商品', '经营决策', '经验', '系统']
+CATEGORIES = ['老板偏好', '门店', '商品', '经营决策', '经验', '系统', '推广经验', '技术经验']
 
 
 def now():
@@ -152,6 +152,20 @@ def change(db, b, owner=False, extra=None):
             raise ValueError('不支持的操作')
     if extra:
         r.update(extra)
+    if r.get('parent') or r.get('signal'):
+        center.write(db,'director-dirty',True)
+    if action in ('记忆','更新'):
+        import re
+        deadline=re.search(r'(?:有效期至|有效至|到期日)[：: ]*(\d{4}-\d{2}-\d{2})',r['content'])
+        if deadline:
+            from datetime import date
+            r['expires']=date.fromisoformat(deadline[1]).isoformat()
+        elif action=='更新':
+            r.pop('expires',None)
+        r['confidence']='本人确认' if owner else '来自记录，使用前复核'
+        r['conflicts']=[x['id'] for x in latest(db) if x['kind']=='memory' and x['scope']==r['scope'] and
+            x['status']=='有效' and x['id']!=r['id'] and x['category']==r['category'] and
+            x['content']!=r['content'] and len(set(re.findall(r'[一-龥]{2}',r['content'])) & set(re.findall(r'[一-龥]{2}',x['content'])))>=4]
     r.update(rev=r['rev']+1, actor=actor, time=now(), action=action, note=note)
     db.execute('INSERT INTO versions VALUES(?,?,?)', (r['id'], r['rev'], json.dumps(r,ensure_ascii=False)))
     return r
@@ -170,6 +184,10 @@ def run(body, root=ROOT, owner=False):
             rows = history(db, field(body,'id',24))
             return dict(packet=packet(rows),history=[tv.present(t) for t in rows],brief=tv.summary(rows[0]))
         h=sys.modules[__name__]
+        if action=='总经理':
+            import director
+            db.execute('BEGIN')
+            return director.view(db,h)
         if action=='老板工作台':
             db.execute('BEGIN')
             return team.view(db,h)
@@ -181,7 +199,11 @@ def run(body, root=ROOT, owner=False):
             return center.action(db,body,h,owner,root.parent/'production')
         with db:
             db.execute('BEGIN IMMEDIATE')
-            if action in ('联合调查','岗位跟进','关联实施','确认节点'):
+            if action in ('选择核查方案','补充材料'):
+                import director,materials
+                require(owner,'仅限老板操作')
+                result=director.choose(db,h,body) if action=='选择核查方案' else materials.submit(db,h,body)
+            elif action in ('联合调查','岗位跟进','关联实施','确认节点'):
                 require(owner,'仅限老板操作')
                 result=team.assign(db,h,body) if action=='联合调查' else team.follow(db,h,body,root.parent/'production')
             elif action=='改进立项':

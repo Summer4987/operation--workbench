@@ -55,3 +55,9 @@ print('Boss workbench, team schedule and skill verified')
 assert '推广学习' in panel and 'learning' in team
 assert '推广学习报告' in call('/operation-workbench/ops-skills/index.html')
 print('Verified promotion learning panel and skill')
+
+manager=json.loads(call(route,{'action':'总经理'}))
+assert all(label in panel for label in ['总经理','运行质量','补充核查材料','结算差异'])
+assert len(manager['skills'])>=79 and not manager['error']
+assert '单平台主餐' in call('/operation-workbench/ops-skills/index.html')
+print('Verified operating plan, evidence intake, recovery dashboard and skills')

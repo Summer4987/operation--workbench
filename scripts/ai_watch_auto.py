@@ -37,6 +37,7 @@ FAMILIES: dict[str, dict[str, Any]] = {
                   "labels": {"com.summer.operation.inventory-warning-daily"}, "collect": False},
     "roi": {"name": "美团推广 ROI 采集", "task_ids": set(),
             "labels": {"com.summer.operation.meituan-roi-review"}, "collect": False},
+    "eleme_roi": {"name":"淘宝闪购推广回报采集","task_ids":set(),"labels":{"com.summer.operation.eleme-roi-review"},"collect":False},
     "order_margin": {"name": "订单毛利统计", "task_ids": set(),
                      "labels": {"com.summer.operation.order-margin"}, "collect": True},
     "period_summary": {"name": "推广时段汇总", "task_ids": set(),
@@ -297,6 +298,12 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
 
     enabled = not DISABLED_FLAG.exists() and os.environ.get("AI_WATCH_AUTO_ENABLED", "1") == "1"
     if not args.seed and enabled and in_active_window(current):
+        stats=state.setdefault("recovery_stats",{})
+        if os.environ.get("WATCH_PRODUCTION")=="1":
+            guards=[p for p in ("meituan","eleme") if read_json(ROOT/"outputs/platform_auth_guard"/(p+".json"),{}).get("status")=="blocked"]
+            for c in candidates:
+                if guards and c["family"] not in ("period_summary","order_margin","login_expiry"):
+                    c["human"]=True
         # Let in-process and scheduled retries finish before spending an AI call.
         if os.environ.get("WATCH_PRODUCTION") == "1":
             observed = state.setdefault("observed", {})
@@ -312,6 +319,8 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
         margin = [c for c in candidates if c["family"] == "order_margin"]
         if margin or state.get("margin_retry", {}).get("done") is False:
             stage = retry_margin(state, current, rows, args.dry_run)
+            if stage in ("verified","escalate"):
+                stats[stage]=stats.get(stage,0)+1
             if stage in ("checking", "verified"):
                 result["action"] = stage
                 mark(margin, stage)
@@ -370,6 +379,8 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
                 request = "订单毛利已尝试本机重算，日期、明细或退出状态未通过。只排查与核实，不得再次补跑。"
             else:
                 request = build_request(family, items)
+            if family=="realtime" and read_json(ROOT/"outputs/realtime_order_income/last_failed.json",{}).get("retryable") is False:
+                request="本次实时采集标记不可重试。只读核实最新日期、目标门店及平台状态，不得补跑或提交。"
             result.update(action="run", family=family, request=request)
             if args.dry_run:
                 break
@@ -381,9 +392,22 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             if family == "order_margin" and state.get("margin_retry"):
                 state["margin_retry"]["escalated"] = True
             mark(items, f"watched-rc{rc}")
-            if rc != 0:
-                write_json(STATE_PATH, state)
-                contact(family)
+            category="超时" if rc==77 or any("超时" in x["detail"] for x in items) else "网络" if rc==76 else "执行"
+            if rc==79:
+                write_json(STATE_PATH,state)
+                if not auth_notice_exists(current,family):
+                    contact(family,auth=True)
+            elif rc != 0:
+                stats["fallback"]=stats.get("fallback",0)+1
+                if os.environ.get("WATCH_PRODUCTION")=="1" and "com.summer.operation.hub-worker" not in rows:
+                    write_json(STATE_PATH,state)
+                    contact(family)
+                else:
+                    state.setdefault("fallback",[]).append(dict(ref=str(time.time_ns()),category=category,day=today,
+                    name=FAMILIES[family]["name"],stage="主模型不可用" if rc==76 else "超时" if rc==77 else "现场未核实恢复"))
+                write_json(STATE_PATH,state)
+            else:
+                stats["reported"]=stats.get("reported",0)+1
             history.append(time.time())
             family_runs[family] = history
             state["runs"] = state.get("runs", 0) + 1

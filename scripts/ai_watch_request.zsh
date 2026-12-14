@@ -143,11 +143,11 @@ if [[ -r "$GUARD" ]] && grep -q '"status": *"blocked"' "$GUARD"; then
 fi
 
 CODEX="${CODEX_WATCH_BIN:-$HOME/Library/Application Support/xiong-operation/codex-cli/codex}"
-[[ -x "$CODEX" ]] || { ack "值守暂不可用：Mac mini 上没有找到 Codex。"; exit 0; }
+[[ -x "$CODEX" ]] || { [[ "$MODE" == auto ]] && exit 76; ack "值守暂不可用：Mac mini 上没有找到 Codex。"; exit 0; }
 PROXY="${CODEX_WATCH_PROXY:-http://127.0.0.1:7897}"
 # 只测代理能否连通（经代理打开 chatgpt.com 整页常要 8–10 秒，旧的 8 秒上限会误判），失败再重试一次。
 net_ok() { /usr/bin/curl -sI -o /dev/null --connect-timeout 10 --max-time 25 -x "$PROXY" https://chatgpt.com; }
-net_ok || { sleep 5; net_ok; } || { ack "值守暂不可用：Codex 网络通道没有连上。"; exit 0; }
+net_ok || { sleep 5; net_ok; } || { [[ "$MODE" == auto ]] && exit 76; ack "值守暂不可用：Codex 网络通道没有连上。"; exit 0; }
 # Codex 额度已确认用完：不空跑（额度提醒已由 codex_quota.py 发到通知助手群）。
 if ! quota_msg="$("$PY" "$ROOT/scripts/codex_quota.py" gate 2>/dev/null)"; then
   [[ "$MODE" == auto ]] && { note "${quota_msg}，跳过。"; exit 76; }
@@ -183,6 +183,7 @@ limit="${AI_WATCH_CHAT_TIMEOUT_SECONDS:-1080}"; waited=0
 while kill -0 "$pid" 2>/dev/null && (( waited < limit )); do sleep 5; waited=$(( waited + 5 )); done
 if kill -0 "$pid" 2>/dev/null; then
   kill -TERM "$pid" 2>/dev/null; sleep 3; kill -KILL "$pid" 2>/dev/null
+  [[ "$MODE" == auto ]] && exit 77
   reply "处理超过 18 分钟仍未完成，已停止。问题可能需要你或开发进一步看。"; note "超时终止：$RUN_LOG"; exit 0
 fi
 wait "$pid" 2>/dev/null; rc=$?
@@ -193,11 +194,17 @@ if [[ ! -s "$OUT" ]] && ! quota_msg="$("$PY" "$ROOT/scripts/codex_quota.py" gate
   note "Codex 额度用完（退出码 $rc）：$RUN_LOG"; exit 0
 fi
 if [[ -s "$OUT" ]]; then
+  if [[ "$MODE" == auto ]]; then
+    (( rc == 0 )) || exit 78
+    if head -1 "$OUT" | grep -Eq '^本人验证'; then exit 79; fi
+    if head -1 "$OUT" | grep -Eq '^已核实恢复'; then note "已恢复：$OUT"; exit 0; fi
+    exit 78
+  fi
   reply "处理结果：
 $(cat "$OUT")"
   note "完成（退出码 $rc）：$OUT"
 else
-  if [[ "$MODE" == auto ]]; then reply "这次自动排查没有得到明确结论，需要时可在工作助手发“值守：…”再查。"
+  if [[ "$MODE" == auto ]]; then exit 78
   else reply "这次没有得到明确结论，请换个说法再发一次，或稍后再试。"; fi
   note "无结论（退出码 $rc）：$RUN_LOG"
 fi

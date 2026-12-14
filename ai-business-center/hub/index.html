@@ -47,7 +47,7 @@ async function api(body){
  if(!response.ok)throw Error(out.error||'请求失败')
  return out
 }
-const categories=['老板偏好','门店','商品','经营决策','经验','系统']
+const categories=['老板偏好','门店','商品','经营决策','经验','系统','推广经验','技术经验']
 const words={待领取:'待安排',待接手:'等人接手',进行中:'正在处理',待验收:'等你确认',待修改:'需要修改',已验收:'已完成',领取:'我来做',进度:'更新进度',交接:'转交',提交:'提交结果',验收:'确认完成',退回:'退回修改',失效:'不再使用',更新:'修改记忆',建单:'新建任务',记忆:'添加记忆'}
 const say=k=>words[k]||k
 const titleOf=r=>r.displayTitle||r.title
@@ -96,6 +96,10 @@ function show({history,packet,brief}){
  const r=history[0],d=$('detail')
  node(d,'h2',titleOf(r))
  sub(d,[scopeOf(r),r.displayStatus||r.status,r.holder&&'负责人 '+r.holder,r.time.slice(0,16).replace('T',' ')].filter(Boolean).join(' · '))
+ if(r.kind==='memory'){
+  sub(d,(r.confidence||'历史记录')+' · '+(r.expires?'有效至 '+r.expires:'未设到期日'))
+  if(r.conflicts?.length)node(d,'p','有相似记录，请核对适用范围和例外。','neg')
+ }
  if(brief)node(d,'pre',brief)
  else if(r.systemWork&&!['系统已完成','已验收','待验收'].includes(r.status))node(d,'pre',r.progress||r.goal)
  const done=['待验收','已验收','系统已完成'].includes(r.status)

@@ -188,6 +188,11 @@ def review(c,rows,day):
 
 
 def chat(db,h,text,stores):
+    if text.rstrip('？?') in ('总经理','今日计划','今日工作计划','总经理汇报','我今天要做什么','今天有什么事情需要我处理'):
+        data=center.read(db,'director',{})
+        from director import brief
+        return ('经营日报 '+data.get('dataDay','待更新')+'，优先事项\n'+'\n'.join(brief(x) for x in list(data.get('plans',{}).values())[:4])+
+                '\n请在总经理页核对方案和证据。')
     if text in ('老板日报','老板工作台','团队进度','总经理日报'):
         data=view(db,h)
         return data['brief']+'\n'+'\n'.join(x['scope']+' '+x['platform']+' '+h.tv.label(x)+' '+x['plan'] for x in data['cases'][:4])
@@ -231,7 +236,15 @@ def live(root,day):
         return '未匹配到实时门店数据'
     def value(k):
         return num(ix.total(ix.number(r.get(k)) for r in items))
-    return f"{at[11:16]} 已收到 {n}/32 份门店数据（按平台分别统计），合计 {value('orders')} 单，{value('income')} 元。"
+    raw_targets=doc.get('target_stores') or []
+    targets={s.rstrip('店') for s in raw_targets if isinstance(s,str)}
+    expected={(s,p) for s in targets for p in ix.PLATFORMS}
+    if not expected or len(targets)!=len(raw_targets) or len(items)!=len(doc['items']) or not targets.issubset(ix.STORES) or seen-expected:
+        return f"{at[11:16]} 收到 {n} 份，采集范围待核实"
+    coverage=f"实时目标 {len(targets)} 店，收到 {n}/{len(expected)} 份，品牌共 {len(ix.STORES)} 店"
+    scope='合计' if seen==expected and doc.get('status')=='ok' and not doc.get('missing') and not doc.get('income_missing') else '待核实小计'
+    return f"{at[11:16]} {coverage}。{scope} {value('orders')} 单，{value('income')} 元。"
+
 
 
 def meal(root,day,period):
@@ -291,7 +304,8 @@ def view(db,h):
     if assignments and assignments[0]['day']>=ix.shift(stamp[:10],-2):
         w=assignments[0]
         brief+='\n运营经理 · '+w['day']+' 起跟进 '+str(sum(x['day']==w['day'] for x in assignments))+' 项，优先'+w['jobs'][0]['action']+'。'
-    return dict(assignments=assignments,learning=center.read(db,'bid-learning',{}),cases=cases,clock=CLOCK,roles=ROLES,plans=PLANS,late=late,runs=current,history=runs,brief=brief,
+    plans=center.read(db,'director',{}).get('plans',{})
+    return dict(planCount=len(plans),pastDue=sum(x.get('overdue',False) for x in plans.values()),assignments=assignments,learning=center.read(db,'bid-learning',{}),cases=cases,clock=CLOCK,roles=ROLES,plans=PLANS,late=late,runs=current,history=runs,brief=brief,
                 stamp=center.read(db,'team-stamp',''),error=center.read(db,'team-error',''))
 
 
@@ -304,7 +318,7 @@ def daily(root,board,day,slot,data):
     if slot=='20:30':
         return meal(root,day,'dinner')+' '+data['brief'].splitlines()[2]
     if slot=='21:00':
-        return data['brief']
+        return data['brief']+f'\n总经理跟进 {data.get("planCount",0)} 项，超时待补证 {data.get("pastDue",0)} 项。'
     if board.get('day')!=y or not board.get('trend'):
         return '缺昨日经营报表'
     r=board['trend'][-1]

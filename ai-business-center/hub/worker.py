@@ -10,6 +10,8 @@ import investigate
 import center
 import evolution
 import team
+import director
+import reliability
 
 PRODUCTION=hub.ROOT.parent/'production'
 
@@ -29,6 +31,7 @@ def work(db,force=False):
             raise
     with db:
         db.execute('BEGIN IMMEDIATE')
+        reliability.fallback(db,hub,PRODUCTION,stamp)
         deferred=center.read(db,'review-deferred')
         if deferred:
             evolution.queue_review(db,hub,deferred[0],stamp,deferred[1])
@@ -36,7 +39,10 @@ def work(db,force=False):
         for j in jobs:
             if j['status']=='分析中':
                 j.update(status='中断，未重试')
-        job=next((j for j in reversed(jobs) if j['status']=='排队中'),None)
+                if j['task']=='故障独立复核':
+                    reliability.finish_review(db,hub,j)
+        queued=[j for j in reversed(jobs) if j['status']=='排队中']
+        job=next((j for j in queued if j['task']=='故障独立复核'),queued[0] if queued else None)
         if job:
             job['status']='分析中'
         center.write(db,'jobs',jobs)
@@ -56,6 +62,7 @@ def work(db,force=False):
     with db:
         db.execute('BEGIN IMMEDIATE')
         jobs=center.read(db,'jobs',[])
+        reliability.finish_review(db,hub,job)
         evolution.release_plan(db,hub,job)
         center.write(db,'jobs',[job if j['id']==job['id'] else j for j in jobs])
 
@@ -67,6 +74,14 @@ if __name__=='__main__':
         try:
             work(db,'--refresh' in sys.argv)
         finally:
+            try:
+                director.tick(db,hub,PRODUCTION,'--refresh' in sys.argv)
+                reliability.notify(db,hub,lambda t:investigate.send_live(PRODUCTION,t))
+            except Exception:
+                with db:
+                    center.write(db,'director-error','岗位巡检未通过，保留上次结果，下一轮重试。')
+                import traceback
+                traceback.print_exc()
             try:
                 team.tick(db,hub,PRODUCTION,lambda t: investigate.send_live(PRODUCTION,t))
             except Exception:

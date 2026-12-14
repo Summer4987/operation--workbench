@@ -24,14 +24,19 @@ def redactable(text):
     return 0<len(text)<=380 and not SENSITIVE.search(text) and not QUOTED.search(text)
 
 
+def usable(r):
+    import hub,evolution
+    day=hub.now()[:10]
+    return r.get('expires',day)>=day and not evolution.expired(r.get('content',''),day)
+
 def relevant(records,text):
     words=set(re.findall(r'[\u4e00-\u9fff]{2}',text))
     words.update(text[i:i+2] for i in range(len(text)-1))
     def score(r):
         body=r['scope']+r['title']+r.get('content','')
         return sum(w in body for w in words if w not in ('帮我','一下','记忆','经营','任务','中枢','规则','哪些'))
-    matches=[x for x in records if x['kind']=='memory' and x['status']=='有效' and score(x)
-             and redactable(x['content']) and x['category'] in ('门店','商品','经营决策','经验','老板偏好')]
+    matches=[x for x in records if x['kind']=='memory' and x['status']=='有效' and usable(x) and score(x)
+             and redactable(x['content']) and x['category'] in ('门店','商品','经营决策','经验','老板偏好','技术经验','推广经验')]
     return sorted(matches,key=score,reverse=True)[:4]
 
 
@@ -64,7 +69,7 @@ def shared(records,text):
     tasks=selected_tasks(records,text)
     keys=store_names(text)
     ids=re.findall(r'T[0-9A-F]{10}',text.upper())
-    return dict(memories=[{'来源':x['id'],'日期':x['time'][:10],'经营要求':x['content'][:240]} for x in relevant(records,text)],
+    return dict(memories=[{'来源':x['id'],'日期':x['time'][:10],'经营要求':x['content'][:240],'适用':x['scope'],'有效至':x.get('expires','未指定'),'待核对':bool(x.get('conflicts'))} for x in relevant(records,text)],
                 tasks=[dict(id=x['id'],scope=x['scope'],title=x['title'],status=x['status'],rev=x['rev'])
                        for x in tasks if (keys or ids or x.get('signal') or '中枢' in text or '任务' in text)
                        and redactable(x['title']) and redactable(x['scope'])][:10])
@@ -114,7 +119,7 @@ def dispatch(db,h,text,channel):
     if text in ('中枢','中枢帮助','经营中枢','怎么用中枢'):
         return reply(HELP)
     if re.fullmatch(r'(?:查看|查下|看看|查询)?(?:经营|企业|中枢|工作)记忆.*',text) or re.search('之前.*(规则|怎么定|要求)|有哪些经营规则',text):
-        mem=[r for r in records if r['kind']=='memory' and r['status']=='有效' and not SENSITIVE.search(r['content'])]
+        mem=[r for r in records if r['kind']=='memory' and r['status']=='有效' and usable(r) and not SENSITIVE.search(r['content'])]
         if stores:
             mem=[r for r in mem if any(s in r['scope']+r['content'] for s in stores)]
         return reply('\n'.join(f"{r['id']} · {r['time'][:10]} {r['content'][:140]}" for r in mem[:10]) or '暂时没有匹配的有效经营记忆。')

@@ -139,6 +139,16 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.locator('#fbody [name=goal]').fill('模拟观察')
     confirm()
     page.wait_for_selector('text=查看已做的调整')
+    import director
+    with hub.connect(srv.root) as conn:
+        director.tick(conn,hub,srv.root.parent/'production',True)
+    for label,content in [('总经理','岗位证据和待补材料'),('运行质量','故障与恢复办法'),('经营资料','全店分摊后经营估算')]:
+        click(label)
+        page.get_by_text(content,exact=True).first.wait_for()
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),label
+    click('起送配送')
+    page.locator('#fbody textarea').fill('{"scene":"同地址午餐","minimum":14,"delivery":4}')
+    confirm()
     assert not errors,errors
     browser.close()
     srv.shutdown()

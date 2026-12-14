@@ -154,6 +154,9 @@ def finish(db,h,tasks,root,ai):
             method='本机计算与模型复核' if c is not None else '本机计算，未获得模型复核'
             lines=res['lines']+[method+'。建议'+advice+'。','这是变化拆解，不能确认因果。复查下一经营日同口径日报，未修改任何平台设置。']
             case=team.compile_case(root,t,res,c,provider,h.now())
+            import evidence
+            checks=evidence.investigate(root,t['scope'],case['platform'],t['observed'],cache[t['observed']],center.read(db,'materials',{}))
+            lines+=['岗位核验 · '+t['observed']+' 与上周同日']+[j['title']+' · '+j['status']+' · '+j['detail'] for j in checks]
             lines+=['联合调查 · '+case['focus']]+[x['role']+' · '+x['status']+' · '+x['detail'] for x in case['steps']]+[case['plan']]
             r=h.change(db,dict(action='提交',id=t['id'],rev=t['rev'],actor=dialogue.ACTOR,delivery='\n'.join(lines)))
             team.save(db,r,case)

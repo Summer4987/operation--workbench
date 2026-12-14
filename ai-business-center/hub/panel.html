@@ -45,7 +45,7 @@ body.in-workbench{background:#f5f7fb;--green:#2463d5;--line:#dce4ef}
 const labelsMetric={income:'收入',orders:'订单',profit:'订单毛利',spend:'推广花费'}
 const embedded=window.self!==window.top
 if(embedded)document.body.classList.add('in-workbench')
-const sections=['老板工作台','门店档案','决策追踪','主动诊断','协作','模型与费用','持续进化']
+const sections=['老板工作台','总经理','门店档案','经营资料','运行质量','决策追踪','主动诊断','协作','模型与费用','持续进化']
 let store='',period=30,channelFilter='全部',costProvider='全部'
 const fmt=(x,n=0)=>x==null?'—':Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n})
 const percent=x=>x==null?'—':(x>0?'+':'')+fmt(x,1)+'%'
@@ -88,7 +88,7 @@ function draw(){
  if(['门店档案','主动诊断'].includes(tab))sub(b,board.day+' · 美团和淘宝闪购')
  if(board.day!==new Date(Date.parse(board.today+'T00:00:00Z')-86400000).toISOString().slice(0,10))node(b,'p','数据跨日，等待重算。','neg')
  for(const msg of board.issues)node(b,'p',msg,'neg')
- ;[boss,stores,decisions,signals,null,models][sections.indexOf(tab)](b)
+ ;[boss,executive,stores,x=>detailsPage(x,false),x=>detailsPage(x,true),decisions,signals,null,models][sections.indexOf(tab)](b)
 }
 function metrics(b,t){
  const boxes=node(b,'div','','money'),last=t.at(-1),prev=t.at(-8)
@@ -291,6 +291,137 @@ function fold(p,title,open=false){
  node(el,'summary',title);el.open=open
  return el
 }
+function executive(host){
+ const wrap=node(host,'section','')
+ sub(wrap,'读取岗位核查和恢复记录…')
+ api({action:'总经理'}).then(d=>{
+  wrap.replaceChildren()
+  if(d.error)node(wrap,'p',d.error,'neg')
+  if(!d.stamp){sub(wrap,'等待首次自动核查。');return}
+  const top=panel(wrap,'今天先做什么')
+  const plans=Object.values(d.plans)
+  sub(top,d.dataDay+' 经营数据 · 更新于 '+d.stamp.slice(5,16).replace('T',' ')+' · 每 15 分钟重查缺项')
+  if(!d.current||Date.now()-Date.parse(d.stamp)>1800000)node(top,'p','最新数据待核实，以下保留最近一次结果。','neg')
+  const totals=node(top,'div','','money')
+  for(const [label,n] of [['调查单',plans.length],['核验通过',plans.reduce((a,p)=>a+p.passed,0)],['待补证',Object.values(d.gaps).reduce((a,n)=>a+n,0)],['今天已督办',Object.keys(d.reminders).length]]){
+   const v=panel(totals);node(v,'small',label);node(v,'b',n)
+  }
+  if(plans.length){
+   const p=plans.find(x=>x.overdue)||plans[0]
+   node(top,'b',p.store+' · '+p.platform+'　'+p.jobs[0].detail)
+   sub(top,p.jobs[1].detail+'。'+(p.passed===p.jobs.length?'可核对处理方案。':'先补 '+p.jobs.filter(j=>j.status!=='通过').map(j=>j.title).join('、')))
+  }else sub(top,'当前没有调查单。完整日报到齐后，10:55 起自动筛选重点。')
+  const actions=line(top)
+  button(actions,'补充核查材料',()=>go('经营资料'),'primary')
+  button(actions,'看系统运行',()=>go('运行质量'))
+  button(actions,'看经营决定',()=>go('决策追踪'))
+  for(const [i,p] of plans.entries()){
+   const card=panel(wrap,p.store+' · '+p.platform+'　'+p.passed+'/'+p.jobs.length+' 项通过')
+   sub(card,p.day+' 对比上周同日 · '+p.status+' · '+(p.overdue?'已督办':'核查期限 '+p.due.slice(5,16).replace('T',' ')))
+   const f=fold(card,'岗位证据和待补材料',i===0)
+   for(const x of p.jobs){
+    const part=node(f,'div','','entry')
+    node(part,'b',x.role+' · '+x.title+'　'+x.status,x.status==='通过'?'pos':'neg')
+    node(part,'p',x.detail)
+    sub(part,x.source+' · '+x.at.slice(5,16).replace('T',' ')+' · '+x.next+(x.depends.length?' · 依赖 '+x.depends.map(k=>p.jobs.find(j=>j.skill===k)?.title).join('、'):''))
+   }
+   const choices=fold(card,'比较方案并安排跟进')
+   sub(choices,'预期收益是核查目标，未预测增收。选择后只建立跟进任务。')
+   for(const opt of p.options){
+    const a=node(choices,'div','','entry')
+    node(a,'b',opt.title+' · '+(opt.ready?'有基础证据':'先补证据'))
+    node(a,'p',opt.benefit+'。'+opt.cost+'，核查风险'+opt.risk+'。')
+    if(!p.selection&&!p.decision&&['待验收','已验收'].includes(p.state))button(a,'安排这项核查',()=>flow('安排跟进','不会改动商品、活动或预算。',{action:'选择核查方案',id:p.id,rev:p.rev,version:p.version,option:opt.title},[['goal','核查标准','area',opt.benefit+'，提供同口径证据和复查日期']]))
+   }
+   if(p.selection){
+    sub(card,p.selection.title+' · '+p.selection.goal+(p.selection.version!==p.version?' · 证据更新，请复核':''))
+    button(card,'跟进单 · '+say(p.selection.status),()=>tasks('',p.selection.task))
+   }
+   const bar=line(card)
+   button(bar,'查看调查原单',()=>tasks('',p.id))
+   button(bar,p.decision?'查看实施效果':'回到今日待办登记已做的调整',()=>go(p.decision?'决策追踪':'老板工作台'))
+  }
+  const minor=fold(panel(wrap,'其他经营变化'),'单均收入等线索 · '+(d.minor||[]).length+' 项')
+  for(const x of d.minor||[]){
+   const m=node(minor,'div','','entry')
+   node(m,'b',x.store+x.platform+' · '+x.reason)
+   for(const j of x.jobs)sub(m,j.title+' · '+j.detail)
+  }
+  const todo=panel(wrap,'岗位安排与督办')
+  grid(todo,['优先级','岗位','工作','状态','复核期限','依赖'],d.queue.map(x=>[x.priority,x.role,td=>button(td,x.scope+' · '+x.title,()=>tasks('',x.id),'link'),x.state,x.due.slice(5,16).replace('T',' '),x.dependency]))
+  const reg=fold(panel(wrap,'技能和授权'),'展开 '+d.skills.length+' 项技能')
+  sub(reg,'目录包含流程说明和可运行的核查。只有上方带执行结果的项目代表本轮实际调用。')
+  grid(reg,['技能','权限'],d.skills.map(x=>[x.name,['','只读或草稿','按授权维护','原推广授权','发布前审批','财务独立确认'][x.level]]))
+ }).catch(()=>sub(wrap,'读取失败，请刷新核对。'))
+}
+
+function detailsPage(host,quality){
+ const box=node(host,'section','')
+ api({action:'总经理'}).then(d=>{
+  if(!d.stamp){sub(box,'等待首次巡检。');return}
+  if(d.error)node(box,'p',d.error,'neg')
+  if(quality){
+   const h=d.health,q=d.score
+   const a=panel(box,'运行质量 · 最近 30 天')
+   sub(a,'账本实际覆盖 '+h.days+' 天。同类同日相隔不超过 30 分钟的连续失败合并，成功后另计。推广预算午晚分开。')
+   const nums=node(a,'div','','money')
+   for(const [label,v] of [['终态事件成功率',h.events?fmt((1-h.failed/h.events)*100,1)+'%':'—'],['失败记录 / 合并后',h.failed+' / '+h.groups],['同类后续成功',h.closed+' / '+h.groups],['平均间隔',h.minutes==null?'—':h.minutes+' 分钟']]){
+    const c=panel(nums);node(c,'small',label);node(c,'b',v)
+   }
+   sub(a,'后续成功不等于原故障已自动修复。当前运行 '+(h.running.join('、')||'未见登记')+'。锁与验证 '+(h.locks.join('、')||'未见占用')+'。')
+   sub(a,'今日毛利重算已核实 '+(h.repairs.verified||0)+' 次，转人工智能复核 '+(h.repairs.fallback||0)+' 次。')
+   if(d.review.day)node(a,'p',d.review.day+' 独立复核 · '+d.review.reply)
+   for(const x of h.links)button(a,x.title+' · '+x.count+' 组',()=>tasks('系统记录',x.id))
+   const log=fold(a,'故障与恢复办法')
+   for(const r of h.history){
+    const e=node(log,'div','','entry')
+    node(e,'b',r.first.slice(5,16)+' '+r.name+' · '+r.types.join('、')+' · '+r.count+' 次')
+    sub(e,r.plan+'。'+(r.later?'后续成功 '+r.later.slice(5,16):'待核实'))
+   }
+   const r=h.comparison
+   if(r.day){
+    const c=panel(box,'最近版本 · '+r.day.slice(5,16))
+    grid(c,['窗口','覆盖天数','终态事件','失败记录','故障组'],[['前 7 天',r.before],['后 7 天',r.after]].map(([n,x])=>[n,x.days,x.total,x.failed,x.groups]))
+    sub(c,'按中枢部署时间切分，观察不满一周不评价改善，不推断因果。')
+   }
+   const p=panel(box,'经营跟进与用量')
+   node(p,'p','模型建议采用 '+q.adopted+'/'+q.rated+' 条已评价记录，决策复盘 '+q.closed+'/'+q.decisions+' 项，待你处理 '+q.owner+' 项。')
+   sub(p,'本月已计价部分估算 '+q.estimate+' 元，另有 '+q.unknown+' 条未计价。仅含已接入记录，不代表实际账单。')
+   button(p,'检查本周改进',()=>go('持续进化'))
+   return
+  }
+  const f=d.accounts
+  const a=panel(box,'补充核查材料')
+  sub(a,'仅保存到本机分析库，不写平台、账本或飞书。请使用真实脱敏数据。门店费用按全店每天填一次，排除已扣成本、推广和已知损耗。结算只填同一批次已核金额。')
+  const row=line(a)
+  for(const [kind,example] of Object.entries(d.templates)){
+   button(row,kind,()=>{
+    const fields=[['scope','门店',board.profiles.map(x=>x.store),store],['platform',kind==='门店日摊费用'?'全店分摊，平台选择不影响结果':'平台',['美团','淘宝闪购']],['day','材料对应日期','date',f.day],['replace','同日同类资料',['仅新增','更正并留存旧版']],['data','按下方示例粘贴核验数据','area']]
+    flow('录入'+kind,'保留字段名，金额单位为元。场景相同才比较，批次用脱敏短名。',{action:'补充材料',kind,version:d.version},fields)
+    const e=$('fbody').querySelector('textarea');e.rows=10;e.placeholder=JSON.stringify(example,null,2)
+    const help=fold($('fbody'),'查看示例和字段说明',true)
+    sub(help,'name 商品，price 售价，picture 有图，available 可售，variants 规格，required 应上清单。scene 场景，minimum 起送，threshold 门槛，delivery 配送，discount 优惠，merchant 商家承担。gross 货款，subsidy 补贴，commission 佣金，refund 退款，adjustment 有符号调整，received 实收。')
+    node(help,'pre',JSON.stringify(example,null,2))
+   })
+  }
+  sub(a,'提交后下一轮自动复核，通常约一分钟。')
+  const goods=panel(box,'新品与菜单核验')
+  if(!f.products.length)sub(goods,'未接入完整菜单或新品计划。可先在总经理页查看分平台销量。')
+  for(const x of f.products)node(goods,'p',x.day+' '+x.store+x.platform+' · '+x.label+' · '+x.result)
+  const check=panel(box,f.day+' · 经营账核对')
+  sub(check,f.ledger)
+  const rows=f.checks
+  node(check,'b', '品牌 '+rows.length+' 份，毛利明细有效 '+rows.filter(x=>x.count!=null).length+' 份，两表一致 '+rows.filter(x=>x.result==='一致').length+' 份。')
+  grid(check,['门店','平台','结果','日报单量','毛利单量','日报收入','预计收入','预订单','截点','订单毛利','推广'],rows.map(x=>[x.store,x.platform,x.result,x.orders,x.count,x.income,x.revenue,x.preorders,x.cutoff,x.profit,x.spend]))
+  const cost=panel(box,'全店分摊后经营估算')
+  sub(cost,'双平台单量与收入均一致、成本核算完整、费用齐全后，订单毛利减已知损耗、推广和日摊费用。不代表会计净利润。')
+  grid(cost,['门店','可算平台','日摊费用','估算 / 元'],f.results.map(x=>[x.store,x.coverage+'/2',x.expense?'已填':'待补',x.estimate]))
+  const settle=panel(box,'结算差异')
+  sub(settle,'应结为货款加补贴、减佣金配送和退款、加有符号调整。正差代表应结高于实收。')
+  grid(settle,['日期','门店','平台','批次','应结','实收','差额'],f.settlements.map(x=>[x.day,x.store,x.platform,x.batch,x.due,x.actual,x.gap]))
+ }).catch(()=>sub(box,'核查数据未加载，请刷新。'))
+}
+
 function boss(b){
  const host=node(b,'section','')
  sub(host,'正在读取待办…')
@@ -302,6 +433,7 @@ function boss(b){
   const due=board.decisions.filter(d=>!d.closed&&d.result.end<board.today)
   const header=line(host,true)
   sub(header,data.stamp?'更新于 '+data.stamp.slice(5,16).replace('T',' '):'正在等待首次更新')
+  button(header,'看总经理核查结果',()=>go('总经理'))
   button(header,'＋ 查一家店',()=>flow('查一家店','AI 会对比昨天和上周同一天的数据，找出可能的原因。不会修改店铺设置。',{action:'联合调查'},[
    ['scope','门店',board.profiles.map(x=>x.store),store],['platform','平台',['美团','淘宝闪购']],['focus','想查什么',data.plans]
   ],x=>tasks('',x.id)),'primary')
