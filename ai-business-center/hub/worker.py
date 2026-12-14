@@ -9,6 +9,7 @@ import hub
 import investigate
 import center
 import evolution
+import team
 
 PRODUCTION=hub.ROOT.parent/'production'
 
@@ -43,6 +44,7 @@ def work(db,force=False):
         longxia_advisor=None
     if not job:
         investigate.process(db,hub,PRODUCTION,longxia_advisor,lambda text:investigate.send_live(PRODUCTION,text))
+        team.backfill(db,hub,PRODUCTION,longxia_advisor)
         return
     try:
         center.execute(job,longxia_advisor)
@@ -61,6 +63,11 @@ if __name__=='__main__':
         try:
             work(db,'--refresh' in sys.argv)
         finally:
+            try:
+                team.tick(db,hub,PRODUCTION,lambda t: investigate.send_live(PRODUCTION,t))
+            except Exception:
+                with db:
+                    center.write(db,'team-error','团队巡检未完成，保留上次结果，请核实数据源。')
             try:
                 evolution.scan(db,hub,PRODUCTION,hub.now(),lambda t: investigate.send_live(PRODUCTION,t),'--refresh' in sys.argv)
             except Exception:

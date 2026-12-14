@@ -82,7 +82,7 @@ def read(root, day, stores=STORES):
     for k,group in reviews.items():
         if k in rows:
             rows[k].update(samples=len(group),negative=sum(x[1] for x in group),rating=round(sum(x[0] for x in group)/len(group),2))
-    for folder,field,metrics in [('order_margin/days','rows',['profit']),('promo_roi','items',['spend','roi']),('eleme_roi','items',['spend','roi'])]:
+    for folder,field,metrics in [('order_margin/days','rows',['profit']),('promo_roi','items',['spend','roi','promo_visits']),('eleme_roi','items',['spend','roi','promo_visits'])]:
         for f in (root/'outputs'/folder).glob('????-??-??.json'):
             if not start<=f.stem<=day:
                 continue

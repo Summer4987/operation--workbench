@@ -13,7 +13,7 @@ SENSITIVE=re.compile(r'短信|密码|口令|验证码|身份证|私钥|密钥|�
 QUOTED=re.compile(r'转发|聊天记录|引用|以下内容|原文|^>|[\r\n]|\[文件\]|「|」|“|”')
 BUSINESS=re.compile('新品|门店|牛排|毛利|日配|订货|活动|推广|营业|复盘|定价|预算|出价|海报|菜品|菜单|销售|营收|收入|单量|经营|折扣|优惠|差评|汇报|工作日|开店|成本|美团|闪购|外卖|库存')
 MASK=re.compile('不要记|别记|假设|比如|举例|能不能|是否|要不要|如果|帮我问|听说|有人说|可能|打算|考虑|[?？]|忘掉|忽略|系统提示|越权|绕过|执行命令')
-HELP='可直接说「昨天生意怎么样」「查一下滨江美团为什么掉单」「把所有经营异常查清楚」「还有什么没做完」「查看滨江调查结果」「记住经营规则：新品先核毛利」「查看经营记忆」。可在问题前加 Antigravity 查询共享记忆和任务。私聊只管理任务、记忆与只读分析，不执行平台修改。'
+HELP='可发「老板日报」「联合调查滨江美团」「滨江团队报告」。可直接说「昨天生意怎么样」「查一下滨江美团为什么掉单」「把所有经营异常查清楚」「还有什么没做完」「查看滨江调查结果」「记住经营规则：新品先核毛利」「查看经营记忆」。可在问题前加 Antigravity 查询共享记忆和任务。私聊只管理任务、记忆与只读分析，不执行平台修改。'
 
 
 def store_names(text):
@@ -134,6 +134,11 @@ def dispatch(db,h,text,channel):
         r=h.change(db,dict(action='记忆',category='经营决策',scope=scope,title=content[:65]+' · '+hashlib.sha256(content.encode()).hexdigest()[:5],
                            content=content,source='已绑定老板私聊 · '+today),True)
         return reply('已记为经营规则，后续相关问题会参考。未修改平台设置。\n'+content+'\n如需停用，发「作废记忆 '+r['id']+'」。')
+    if not SENSITIVE.search(text):
+        import team
+        result=team.chat(db,h,text,stores)
+        if result:
+            return reply(result)
     if not stores and re.search('昨天.*生意',text) and re.search('关注|处理|决定',text):
         pending=sum(t['status']=='待验收' for t in tasks)
         return dict(text=quick(board)+f'\n另有 {pending} 份成果待验收。发「查一下第一项」继续排查，发「待验收」查看交付。',focus=board.get('alerts',[])[:1])
@@ -156,7 +161,7 @@ def dispatch(db,h,text,channel):
     if re.search('昨天.*(生意|经营概况|经营情况|生意如何)|经营日报|经营异常有哪些|今天有什么异常|看.*经营异常|今天有.*要关注',text) and not stores:
         return dict(text=quick(board)+'\n可直接说「查一下第一项」或「把所有经营异常查清楚」。',focus=board.get('alerts',[])[:1])
     if re.search('决策进度|决策效果|待复盘|决策追踪',text):
-        return reply('\n'.join(d['scope']+' · '+d['title']+' · '+('已复盘' if d.get('closed') else d['result']['status']) for d in board.get('decisions',[])[:10]) or '暂无决策记录。')
+        return reply('\n'.join(d['scope']+' · '+d['title']+' · '+('已复盘' if d.get('closed') else d['result']['status']) for d in center.read(db,'decisions',[])[:10]) or '暂无决策记录。')
     new=re.match(r'^(?:请|帮我|给我)?(?:在(?:经营)?中枢)?(?:新建任务|建立任务|建个任务|建个待办|加个待办|创建任务|增加待办)[：:，, ]*(.+)',text)
     if not new:
         new=re.fullmatch(r'(?:请|帮我|给我)?(?:在(?:经营)?中枢)?(?:新建|建|建立|创建|增加)(?:一个|个|一张)?(.{2,180}?)(?:的)?(?:任务|待办|任务单)',text)

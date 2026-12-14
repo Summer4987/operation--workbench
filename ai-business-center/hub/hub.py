@@ -1,6 +1,7 @@
 """熊小小一期。每次修改新增完整版本，SQLite 事务内检查领取人和版本。"""
 import center
 import evolution
+import team
 import hashlib
 import json
 import os
@@ -150,6 +151,9 @@ def run(body, root=ROOT, owner=False):
             rows = history(db, field(body,'id',24))
             return dict(history=rows, packet=packet(rows))
         h=sys.modules[__name__]
+        if action=='老板工作台':
+            db.execute('BEGIN')
+            return team.view(db,h)
         if action=='内核进化':
             db.execute('BEGIN')
             return evolution.view(db,h)
@@ -158,7 +162,10 @@ def run(body, root=ROOT, owner=False):
             return center.action(db,body,h,owner,root.parent/'production')
         with db:
             db.execute('BEGIN IMMEDIATE')
-            if action=='改进立项':
+            if action in ('联合调查','岗位跟进','关联实施','确认节点'):
+                require(owner,'仅限老板操作')
+                result=team.assign(db,h,body) if action=='联合调查' else team.follow(db,h,body,root.parent/'production')
+            elif action=='改进立项':
                 require(owner,'仅限老板操作')
                 result=evolution.plan(db,h,body)
             elif action in ('记录决策','复盘','沉淀经验','追踪异常','设置费率','模型分析','评价分析'):

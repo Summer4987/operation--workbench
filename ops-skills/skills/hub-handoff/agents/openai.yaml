@@ -1,4 +1,4 @@
 interface:
   display_name: "熊小小 · 经营中枢任务交接"
-  short_description: "Codex、DeepSeek、Antigravity 共享任务、经营记忆和内核复盘"
+  short_description: "Codex、DeepSeek、Antigravity 共享任务、联合调查与内核复盘"
   default_prompt: "使用 $hub-handoff，接着上次的午餐活动方案做，先说做到哪一步了。"

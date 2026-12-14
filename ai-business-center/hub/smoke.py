@@ -45,3 +45,9 @@ assert '持续进化' in panel
 evo=json.loads(call(route,{'action':'内核进化'}))
 assert 'drafts' in evo and evo['releases']
 print('Evolution and release register available')
+
+assert '老板工作台' in panel and '交代联合调查' in panel
+team=json.loads(call(route,{'action':'老板工作台'}))
+assert len(team['roles'])==6 and len(team['clock'])==7 and not team['error']
+assert '联合调查' in call('/operation-workbench/ops-skills/index.html')
+print('Boss workbench, team schedule and skill verified')

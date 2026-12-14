@@ -5,6 +5,7 @@ import sys
 import os
 
 import center
+import team
 import dialogue
 import insights as ix
 
@@ -12,7 +13,7 @@ CHECKS=['核对当日营业与缺货时段','对照曝光来源和推广覆盖�
         '核对下单页库存、起送门槛和活动叠加','核对低价组合占比、折扣与商家实收',
         '核对成本模板、异常订单和优惠承担','核对低分评价中的商品和履约问题']
 METRICS={'orders':'订单','income':'收入','impressions':'曝光','visit_conversion':'进店率',
-         'order_conversion':'下单率','profit':'订单毛利','spend':'推广花费','negative':'样本差评'}
+         'order_conversion':'下单率','profit':'订单毛利','spend':'推广花费','roi':'估算投入产出比','promo_visits':'推广进店','negative':'样本差评'}
 CODES={'orders','ticket','profit','review','snapshot'}
 
 
@@ -61,15 +62,15 @@ def report(rows,t):
     return dict(lines=lines,facts=facts,check=check,summary=summary)
 
 
-def model_checks(db,h,items,ai):
+def model_checks(db,h,items,ai,provider='Codex'):
     jobs=center.read(db,'jobs',[])
     today=h.now()[:10]
     if not ai or sum(j['day']==today for j in jobs)>=6:
         return {}
-    key='巡检 · '+','.join(t['id'] for t,_ in items)
+    key=('巡检 · ' if provider=='Codex' else '团队复核 · ')+','.join(t['id'] for t,_ in items)
     if any(j['ref']==key for j in jobs):
         return {}
-    job=dict(id=items[0][0]['id']+'-'+str(items[0][0]['rev']),ref=key,day=today,provider='Codex',
+    job=dict(id=items[0][0]['id']+'-'+str(items[0][0]['rev'])+provider,ref=key,day=today,provider=provider,
              status='分析中',task='自动调查',created=h.now())
     with db:
         db.execute('BEGIN IMMEDIATE')
@@ -84,7 +85,7 @@ def model_checks(db,h,items,ai):
                 '数值数组为上周同日、昨日，three_days为同期三日，peers_pct是其他店订单百分比变化。缺数据不能当零。'
                 '方向编号'+json.dumps(dict(enumerate(CHECKS)),ensure_ascii=False)+'。样本'+
                 json.dumps({i:dict(code=t['signal'],**res['facts']) for i,(t,res) in enumerate(items)},allow_nan=False))
-        decoded=json.loads(ai.invoke('Codex',prompt,timeout=60))
+        decoded=json.loads(ai.invoke(provider,prompt,timeout=60))
         for i,(t,_) in enumerate(items):
             v=decoded[str(i)]
             if type(v) is not int or not 0<=v<len(CHECKS):
@@ -135,7 +136,11 @@ def finish(db,h,tasks,root,ai):
                                      progress='原始报表不完整，未作判断',next='补齐同平台、同店、同期日报后再核查'))
     if not items:
         return
-    choices=model_checks(db,h,items,ai)
+    provider='Codex'
+    choices=model_checks(db,h,items,ai,provider)
+    if not choices and ai:
+        provider='Antigravity'
+        choices=model_checks(db,h,items,ai,provider)
     with db:
         db.execute('BEGIN IMMEDIATE')
         batch=[]
@@ -148,7 +153,10 @@ def finish(db,h,tasks,root,ai):
                 advice+='；'+CHECKS[c]
             method='本机计算与模型复核' if c is not None else '本机计算，未获得模型复核'
             lines=res['lines']+[method+'。建议'+advice+'。','这是变化拆解，不能确认因果。复查下一经营日同口径日报，未修改任何平台设置。']
+            case=team.compile_case(root,t,res,c,provider,h.now())
+            lines+=['联合调查 · '+case['focus']]+[x['role']+' · '+x['status']+' · '+x['detail'] for x in case['steps']]+[case['plan']]
             r=h.change(db,dict(action='提交',id=t['id'],rev=t['rev'],actor=dialogue.ACTOR,delivery='\n'.join(lines)))
+            team.save(db,r,case)
             batch.append(dict(id=r['id'],summary=res['summary'],check=advice,day=t['observed']))
         if batch:
             queue=center.read(db,'notices',[])
