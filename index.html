@@ -171,10 +171,6 @@
             <a href="#home" aria-current="page">今日经营</a>
             <a href="#business-recap">经营复盘</a>
           </nav>
-          <nav class="workspace-switch" aria-label="AI 工作台视图" data-workspace="hub" hidden>
-            <a href="#hub">任务与协作</a>
-            <a href="#skills">运营技能库</a>
-          </nav>
           <div class="topbar-meta">
             <span class="sync-pill" id="generatedAt">等待数据</span>
             <a class="topbar-home-btn" id="backToHomeBtn" href="#home" hidden>← 返回总览</a>
@@ -183,12 +179,12 @@
 
         <nav class="subnav-bar" id="subNavBar" aria-label="当前业务中心分页" hidden></nav>
 
-        <section class="center-section" id="hub" aria-label="AI 经营中枢" hidden>
-          <iframe class="tool-page-frame" title="AI 经营中枢" data-tool-src="./hub/"></iframe>
+        <section class="center-section" id="hub" aria-label="AI 工作台" hidden>
+          <iframe class="tool-page-frame" title="AI 工作台" data-tool-src="./hub/"></iframe>
         </section>
         <section class="center-section" id="skills" aria-label="AI 运营技能库" hidden>
           <iframe class="tool-page-frame" title="AI 运营技能库"
-            data-tool-src="./ops-skills/index.html?embed=1&amp;v=20261214-simple"></iframe>
+            data-tool-src="./hub/#tools"></iframe>
         </section>
         <section class="center-section" id="business-recap" aria-label="AI 经营复盘" hidden><div id="businessRecap">正在加载经营复盘…</div></section>
         <!-- 全新品牌经营总览首页 -->

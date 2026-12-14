@@ -131,7 +131,10 @@ def compute(db,h,root,key,s,p,d,v,rows=None):
                 fingerprint=digest([key,s,p,d,v,meta['version'],context,text,state]))
 
 def view(db,h):
-    return dict(skills=catalog(),stores=list(ix.STORES),platforms=list(ix.PLATFORMS),today=h.now()[:10],
+    # Include the same offline copy instructions as the standalone catalogue.
+    folder=evidence.PROJECT/'ops-skills/skills'
+    tools=[dict(x,guide=(folder/x['skill']/'SKILL.md').read_text().split('## 处理步骤',1)[-1].strip()) for x in catalog()]
+    return dict(skills=tools,stores=list(ix.STORES),platforms=list(ix.PLATFORMS),today=h.now()[:10],
                 history=[{k:v for k,v in x.items() if k!='params'} for x in center.read(db,'skill-log',[])],
                 automatic=list(center.read(db,'skill-auto',{}).values()))
 

@@ -35,11 +35,6 @@ body.in-workbench{background:#f5f7fb;--green:#2463d5;--line:#dce4ef}
 #business .entry>.row{margin:12px 0}
 .sections{justify-content:flex-start;gap:clamp(8px,2vw,26px);margin-bottom:12px}
 .sections button.active{background:transparent;color:var(--green);border-color:var(--green)}
-#tools{background:white;border:1px solid var(--line);padding:12px;border-radius:12px;margin-bottom:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:8px}
-#tools button{text-align:left;border:none;background:#f5f8fb}
-#tools small,.inbox small{display:block;font-weight:400}
-.inbox{display:block;width:100%;text-align:left;border:none;border-radius:0;border-top:1px solid var(--line);padding:13px 0}
-.inbox span{color:var(--green);float:right;margin-left:8px}
 #business .welcome{margin:12px 0 18px}
 #business .welcome h2{font-size:22px;margin:0}
 #business .welcome .sub{margin:2px 0}
@@ -51,13 +46,20 @@ fieldset{border:1px solid var(--line);border-radius:10px;margin:12px 0;min-width
 label input[type=checkbox]{display:inline;width:auto;margin-right:8px}
 @media(min-width:1120px){.in-workbench .sections{margin-right:96px}}
 @media(max-width:600px){.sections{justify-content:space-between;gap:3px}.sections button{font-size:14px;padding:10px 0}.in-workbench header{margin:0}header{margin-bottom:4px}#business .welcome h2{font-size:19px}#business .welcome{margin-top:4px}.sections{flex-wrap:wrap}.row button{min-height:40px}}
+#detail .entry{border-top:1px solid var(--line);padding:12px 0}
+#detail .row{margin:12px 0}#detail .sub{margin:6px 0 12px}
+#business details{overflow-wrap:anywhere}#business>details{background:white;border:1px solid var(--line);padding:14px 18px;border-radius:12px;margin:12px 0}
+#business>details>summary{font-size:16px;font-weight:600}
+#business .skillbox :is(input,select){min-width:0}
+#original nav{margin:14px 0}
+@media(max-width:720px){#list{max-height:205px}#list button{padding:10px}#business>details{padding:10px}#original nav button{font-size:13px}#original nav input{min-width:100px;flex-basis:48%;order:0}#detail{scroll-margin-top:8px}}
 </style>
 <dialog id="flow"><form id="fedit"><h2 id="ftitle"></h2><p class="sub" id="fhint"></p><div id="fbody"></div><p id="ferror" role="alert"></p><div class="row"><button type="button" id="back">取消</button><button id="confirm" class="primary">确认</button></div></form></dialog>
 <script>
 const labelsMetric={income:'收入',orders:'订单',profit:'订单毛利',spend:'推广花费'}
 const embedded=window.self!==window.top
 if(embedded)document.body.classList.add('in-workbench')
-const sections=['老板工作台','总经理','门店档案','经营资料','运行质量','决策追踪','主动诊断','协作','模型与费用','持续进化']
+let teamData={},director={},storeView='',ledgerOpen=false,analysisOpen=false
 let store='',period=30,channelFilter='全部',costProvider='全部'
 const fmt=(x,n=0)=>x==null?'—':Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n})
 const percent=x=>x==null?'—':(x>0?'+':'')+fmt(x,1)+'%'
@@ -86,43 +88,89 @@ function grid(p,head,rows){
 }
 function go(name){tab=name;draw();window.scrollTo(0,0)}
 function tasks(filter='',id='',kind='task'){switchTo(kind,filter,id);go('协作')}
-function profile(name){store=name;go('门店档案')}
-const navItems=[['老板工作台','今日待办'],['主动诊断','看门店'],['协作','任务'],['决策追踪','看效果']]
-const extras=[
- ['技能中心','技能中心','按岗位运行核查、生成草案和查看复核记录'],
- ['模型与费用','AI 分析结果和费用','看 AI 的回答、使用记录和费用估算'],
- ['运行质量','系统运行情况','查看自动任务失败的原因和后续进展'],
- ['持续进化','改进建议和历史版本','看每周总结、保存经验或查看维护记录']
-]
+function profile(name){storeView=name;store=name||board.profiles[0].store;go('门店')}
+function ledger(name){
+ if(board.profiles.some(x=>x.store===name)){store=name;storeView=name}
+ ledgerOpen=true;go('门店')
+ $('ledger').scrollIntoView()
+}
+const navItems=[['协作','待办和任务'],['门店','看门店'],['决策追踪','看效果'],['技能中心','运营工具']]
 function draw(){
- const nav=$('sections'),tools=$('tools')
- nav.replaceChildren();tools.replaceChildren();tools.hidden=true
- const group=['门店档案','总经理','经营资料'].includes(tab)?'主动诊断':tab
+ const nav=$('sections')
+ nav.replaceChildren()
  for(const [key,label] of navItems){
-  const btn=button(nav,label,()=>key==='协作'?tasks():go(key),group===key?'active':'')
-  if(group===key)btn.setAttribute('aria-current','page')
+  const btn=button(nav,label,()=>key==='协作'?tasks():go(key),tab===key?'active':'')
+  if(tab===key)btn.setAttribute('aria-current','page')
  }
- const more=button(nav,'更多 ▾',()=>{
-  tools.hidden=!tools.hidden
-  more.setAttribute('aria-expanded',String(!tools.hidden))
- },extras.some(([key])=>tab===key)?'active':'')
- more.setAttribute('aria-expanded','false');more.setAttribute('aria-controls','tools')
- for(const [key,label,hint] of extras)node(button(tools,label,()=>go(key)),'small',hint)
- const b=$('business');b.replaceChildren();b.hidden=tab==='协作';$('original').hidden=!b.hidden
- if(b.hidden)return
- if(tab==='技能中心'){skillsPanel(b);return}
- if(tab==="持续进化"){evolutionPanel(b);return}
- if(board.health)node(b,'p',board.health,'neg')
- if(!board.profiles){sub(b,'经营日报还没准备好，请稍后刷新。');return}
+ const b=$('business');b.replaceChildren()
+ $('original').hidden=tab!=='协作'
+ if(!board.profiles?.length){sub(b,'正在读取门店和任务…');return}
  if(!store)store=board.profiles[0].store
- if(group==='主动诊断'){
-  const row=line(b)
-  for(const [key,label] of [['主动诊断','门店异常'],['门店档案','各店数据'],['总经理','调查进度'],['经营资料','补资料和对账']])button(row,label,()=>go(key),tab===key?'active':'')
+ if(tab==='协作'){
+  const header=line(b,true)
+  const n=all.filter(t=>t.kind==='task'&&!t.systemWork&&t.status==='待验收').length
+  node(header,'h2',n?'有 '+n+' 件事等你确认':'暂时没有需要确认的任务')
+  button(header,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
+  for(const issue of board.issues||[])sub(b,plain(issue))
+  if(!teamData.plans)sub(b,'暂时无法读取调查记录，请刷新后再试。')
+  return
  }
- if(['门店档案','主动诊断'].includes(tab))sub(b,board.day+' · 美团和淘宝闪购')
+ if(tab==='技能中心'){
+  skillsPanel(b)
+  const system=fold(b,'自动任务有没有出错？')
+  detailsPage(system,true)
+  evolutionPanel(system)
+  schedule(system)
+  return
+ }
+ if(board.health)node(b,'p',plain(board.health),'neg')
  if(board.day!==new Date(Date.parse(board.today+'T00:00:00Z')-86400000).toISOString().slice(0,10))node(b,'p','昨天的日报还没更新，下面显示的是最近一次的数据。','neg')
- for(const msg of board.issues)node(b,'p',msg,'neg')
- ;[boss,executive,stores,x=>detailsPage(x,false),x=>detailsPage(x,true),decisions,signals,null,models][sections.indexOf(tab)](b)
+ for(const msg of board.issues)node(b,'p',plain(msg),'neg')
+ if(tab==='决策追踪'){
+  decisions(b)
+  const natural=(teamData.cases||[]).filter(c=>!c.decision)
+  if(natural.length){
+   const group=panel(b,'还没有做调整的门店')
+   sub(group,'这里只看调查后订单和收入的变化，不能算作调整带来的效果。')
+   for(const c of natural){
+    const card=fold(group,c.scope+' · '+c.platform+' · '+c.day+' 的调查')
+    trackResult(card,c)
+    button(card,'回到调查任务',()=>tasks('',c.id))
+   }
+  }
+  learningCard(fold(b,'推广出价的调整记录'),teamData.learning)
+  return
+ }
+ const row=line(b,true)
+ choose(row,'门店',['所有门店',...board.profiles.map(x=>x.store)],storeView||'所有门店',v=>profile(v==='所有门店'?'':v))
+ sub(row,board.day+' · 美团和淘宝闪购')
+ const analysis=fold(b,'AI 的分析结果和费用',analysisOpen)
+ analysis.id='analysis'
+ models(analysis)
+ const book=fold(b,'补资料和对账',ledgerOpen)
+ book.id='ledger'
+ detailsPage(book,false)
+ for(const el of [analysis,book])el.ontoggle=()=>{
+  if(el.isConnected){analysisOpen=analysis.open;ledgerOpen=book.open}
+ }
+ if(storeView)stores(b)
+ else{
+  signals(b)
+  allStores(b)
+  graph(fold(b,'最近 14 天的订单变化'),board.trend)
+  if(director.minor?.length){
+   const minor=fold(b,'每单收入等其他变化')
+   for(const x of director.minor){
+    node(minor,'b',x.store+x.platform+' · '+plain(x.reason))
+    for(const j of x.jobs)sub(minor,j.title+' · '+plain(j.detail))
+   }
+  }
+ }
+
+}
+function showAnalysis(){
+ costProvider='全部';period=30;analysisOpen=true;go('门店')
+ $('analysis').scrollIntoView()
 }
 function metrics(b,t){
  const boxes=node(b,'div','','money'),last=t.at(-1),prev=t.at(-8)
@@ -132,7 +180,7 @@ function metrics(b,t){
   node(x,'small',label+(m==='orders'?' / 单':' / 元'))
   node(x,'b',fmt(last[m],m==='orders'?0:2))
   node(x,'small','较上周同日 '+percent(delta(last[m],prev[m])))
-  if(last.coverage[m]!==last.expected)node(x,'div','覆盖 '+last.coverage[m]+'/'+last.expected+' 份，小计 '+fmt(last.partial[m],m==='orders'?0:2),'sub')
+  if(last.coverage[m]!==last.expected)node(x,'div',last.coverage[m]?'只收到 '+last.coverage[m]+' 份报表，小计 '+fmt(last.partial[m],m==='orders'?0:2):'还没收到报表','sub')
  }
 }
 function graph(p,t){
@@ -154,17 +202,12 @@ function allStores(b){
  const table=panel(b,'门店经营概览')
  sub(table,'按收入较上周同日的变化金额排序。金额单位为元，缺失项显示为 —，点击店名查看档案。')
  const diff=x=>x.current.income!=null&&x.before.income!=null?x.current.income-x.before.income:Infinity
- grid(table,['门店','订单','订单变化','收入','收入变化额','订单毛利','推广花费','诊断'],[...board.profiles].sort((a,b)=>diff(a)-diff(b)).map(x=>[
-  td=>button(td,x.store+' ↗',()=>profile(x.store)),fmt(x.current.orders),percent(delta(x.current.orders,x.before.orders)),fmt(x.current.income,2),Number.isFinite(diff(x))?fmt(diff(x),2):'—',fmt(x.current.profit,2),fmt(x.current.spend,2),board.alerts.filter(a=>a.store===x.store).length]))
+ grid(table,['门店','订单','订单变化','收入','收入变化额','订单毛利','推广花费','异常数'],[...board.profiles].sort((a,b)=>diff(a)-diff(b)).map(x=>[
+  td=>button(td,x.store+' ↗',()=>profile(x.store)),fmt(x.current.orders),percent(delta(x.current.orders,x.before.orders)),fmt(x.current.income,2),Number.isFinite(diff(x))?fmt(diff(x),2):'—',fmt(x.current.profit,2),fmt(x.current.spend,2),x.current.orders==null?'—':board.alerts.filter(a=>a.store===x.store).length]))
 }
 function stores(b){
- {
-  const extra=node(b,'details','','all-stores')
-  node(extra,'summary','比较所有门店，查看近 14 天变化')
-  graph(panel(extra),board.trend);allStores(extra)
- }
  const x=board.profiles.find(x=>x.store===store),row=line(b,true)
- choose(row,'门店',board.profiles.map(x=>x.store),store,profile)
+ for(const a of board.alerts.filter(a=>a.store===store))signal(b,a)
  button(row,'＋ 记录一项调整',()=>newDecision(store),'primary')
  metrics(b,x.trend)
  const table=panel(b,store+' · 美团和淘宝闪购对比')
@@ -175,7 +218,7 @@ function stores(b){
  const pair=node(b,'div','','cols');graph(panel(pair),x.trend)
  const links=panel(pair,'门店记录')
  const matches=all.filter(r=>r.scope.replace(/店$/,'')===store&&r.status!=='已失效')
- for(const r of matches)button(node(links,'div','','entry'),say(r.status)+' · '+titleOf(r),()=>tasks('',r.id,r.kind),'link')
+ for(const r of matches)button(node(links,'div','','entry'),statusOf(r)+' · '+titleOf(r),()=>tasks('',r.id,r.kind),'link')
  for(const d of board.decisions.filter(x=>x.scope===store||x.control===store))button(node(links,'div','','entry'),'看效果 · '+decisionTitle(d),()=>effect(d.id),'link')
  if(links.children.length===1)sub(links,'暂无关联记录，在任务或要求里填上店名，就会显示在这里。')
  const ai=panel(b,'请 AI 查这家店')
@@ -184,7 +227,7 @@ function stores(b){
   const bar=line(ai);node(bar,'strong',ch.name)
   modelButtons(bar,{profile:store,platform:ch.name})
  }
- for(const a of board.alerts.filter(x=>x.store===store))signal(b,a)
+
 }
 function flow(title,hint,body,fields,after,readExtra){
  const verbs={'联合调查':'开始调查','关联实施':'保存并跟踪效果','岗位跟进':'添加跟进任务','确认节点':'保存结论','记录决策':'开始对比','复盘':'保存结论和经验','沉淀经验':'让 AI 记住','追踪异常':'添加排查任务','模型分析':'提交分析请求','设置费率':'保存估算单价','评价分析':'保存评价','选择核查方案':'创建跟进任务','补充材料':'保存资料','改进立项':'添加评估任务'}
@@ -235,6 +278,8 @@ function decisions(b){
   if(d.control)rows.push([d.control+'（对照）',fmt(r.controlBefore,2),fmt(r.controlAfter,2),percent(r.controlDelta)])
   grid(x,[labelsMetric[d.metric],'上周同期','观察期','变化'],rows)
   if(r.diff!=null)sub(x,'相对对照店变化 '+r.diff+' 个百分点')
+  const c=teamData.cases?.find(item=>item.decision===d.id)
+  if(c)trackResult(fold(x,'第 3、7、14 天的变化'),c)
   if(d.closed){node(x,'h3','效果总结 · 已保存');node(x,'pre',d.conclusion)}
   else if(r.end<board.today)button(x,'写下结论并让 AI 记住',()=>flow('总结效果 · '+decisionTitle(d),'写下效果和下一步。缺哪些数据也请注明。保存后 AI 可以参考这次经验。',{action:'复盘',id:d.id,result:r},[['content','效果总结','area']]))
  }
@@ -246,26 +291,26 @@ function signal(b,a){
  const x=panel(b),head=line(x,true)
  node(head,'h2',a.store+' · '+a.platform+' · '+plain(a.title))
  const task=all.find(t=>t.scope===a.store&&(t.title===a.platform+' · '+a.title||(t.signal===a.code&&t.title.startsWith(a.platform+' · ')))&&t.kind==='task'&&(t.status!=='已验收'||t.observed===a.day))
- node(head,'span',task?say(task.status):'待核对',task?'tag':'tag gold')
+ node(head,'span',task?statusOf(task):'待核对',task?'tag':'tag gold')
  node(x,'p',plain(a.evidence));sub(x,plain(a.check))
  const r=line(x)
- button(r,'看这家店的数据',()=>profile(a.store))
+ if(!storeView)button(r,'看这家店的数据',()=>profile(a.store))
  if(task)button(r,'查看任务',()=>tasks('',task.id),'primary')
  else button(r,'添加排查任务',()=>flow('添加排查任务',plain(a.evidence)+' 只安排调查，不改店铺设置。',{action:'追踪异常',alert:a},[],t=>tasks('',t.id)),'primary')
- modelButtons(r,{alert:a})
+ if(!storeView)modelButtons(r,{alert:a})
 }
 function modelButtons(r,request){
- for(const mode of ['诊断','复核']){
-  const provider=mode==='诊断'?'Codex':'Antigravity'
-  button(r,mode==='诊断'?'请 AI 分析原因':'请另一个 AI 再查一次',()=>flow(provider+' · '+(request.alert?.store||request.profile)+' · '+(request.alert?.platform||request.platform),'只发送匿名汇总数据，不改门店设置。两种分析合计每天最多 6 次。提交后在「更多」里的「AI 分析结果和费用」查看。',{action:'模型分析',...request,mode},[],()=>go('模型与费用')))
- }
+ const name=(request.alert?.store||request.profile)+' · '+(request.alert?.platform||request.platform)
+ button(r,'请 AI 分析原因',()=>flow(name,'只发送不含店名的汇总数字，不改门店设置。每天合计最多 6 次。提交后在「看门店」的「AI 的分析结果和费用」查看。',{action:'模型分析',...request},[
+  ['mode','希望怎么查？',[['诊断','分析可能的原因（Codex）'],['复核','请另一个 AI 独立检查（Antigravity）']]]
+ ],showAnalysis))
 }
 function signals(b){
  const p=panel(b,'需要关注的门店')
  const rules=fold(p,'哪些问题会自动排查？')
  sub(rules,'每天 10:55 后，日报齐了就查，最多查 3 项。优先看毛利为负、有两条以上差评，或连续三天掉单的店。')
  sub(rules,'连续三天比上周少单，合计少两成以上且上周至少 30 单，会安排排查。单日少两成以上、下单率下降至少 5 个百分点且上周同一天至少 20 单，也会排查。每单收入下降 15% 且两天各有至少 20 单时只提醒。')
- sub(rules,'有评价的门店和平台组合 '+board.reviewStores+'/'+board.trend.at(-1).expected+'。没收到评价不代表没有差评。')
+ sub(rules,'有评价的报表 '+board.reviewStores+'/'+board.trend.at(-1).expected+' 份。没有评价的店，暂时无法判断有没有差评。')
  if(board.notices?.length){
   const log=fold(p,'最近的通知')
   for(const n of board.notices.slice(-3).reverse())sub(log,n.created.slice(5,16).replace('T',' ')+' · '+n.items.map(t=>t.summary.split('，')[0]).join('、')+' · '+n.status)
@@ -273,18 +318,13 @@ function signals(b){
  const q=line(p)
  choose(q,'平台筛选',['全部','美团','淘宝闪购'],channelFilter,v=>{channelFilter=v;draw()})
  const items=board.alerts.filter(x=>channelFilter==='全部'||x.platform===channelFilter)
- if(!items.length)sub(p,'所选范围内没有发现异常。')
+ if(!items.length)sub(p,board.issues.length||board.health||board.trend.at(-1).orders==null?'数据还没收齐，暂时无法判断哪些店有异常。':'在已收到的数据里没有发现异常。')
  for(const a of items)signal(b,a)
- const open=all.filter(t=>t.signal&&t.status!=='已验收'&&t.observed!==board.day)
- if(open.length){
-  const follow=panel(b,'之前没做完的事')
-  for(const t of open)button(node(follow,'div','','entry'),t.observed+' · '+t.scope+' · '+titleOf(t)+' · '+say(t.status),()=>tasks('',t.id),'link')
- }
 }
 function models(b){
- const head=panel(b,'AI 分析结果和费用')
+ const head=panel(b)
  sub(fold(head,'哪些分析会用到 AI？'),'系统会把多家店的问题放在一起分析。自动分析和你发起的分析每天合计最多 6 次。用完后仍会对比报表。提交后约一分钟开始，请刷新查看结果。')
- sub(fold(head,'用量怎么算？'),'包含工作台分析、推广开场、异常、复盘及店长顾问的可用记录。历史任务按结果文件计数，不等同于调用次数。缓存输入已包含在输入中。')
+ sub(fold(head,'用量怎么算？'),'包含工作台分析、推广开场、异常、复盘及店长顾问的可用记录。历史任务按结果文件计数，不等同于调用次数。文字用量按 AI 服务的计费单位 Token 统计。已重复使用的内容包含在输入中。')
  const r=line(head)
  const from=new Date(Date.parse(board.today+'T00:00:00Z')-(period-1)*86400000).toISOString().slice(0,10)
  choose(r,'日期范围',['今天','近7天','近30天'],({1:'今天',7:'近7天',30:'近30天'})[period],v=>{period=({'今天':1,'近7天':7,'近30天':30})[v];draw()})
@@ -293,7 +333,7 @@ function models(b){
  const metered=list.filter(j=>j.input!=null),priced=list.filter(j=>j.cost!=null)
  const sum=(items,k)=>items.reduce((a,x)=>a+x[k],0)
  const boxes=node(head,'div','','money')
- for(const [name,value] of [['任务记录',list.length],['已计量 Token',metered.length?fmt(sum(metered,'input')+sum(metered,'output')):'—'],['未计量',list.length-metered.length],['已估算费用 / 元',priced.length?fmt(sum(priced,'cost'),4):'—']]){
+ for(const [name,value] of [['任务记录',list.length],['已统计的文字用量',metered.length?fmt(sum(metered,'input')+sum(metered,'output')):'—'],['缺用量记录',list.length-metered.length],['已估算费用 / 元',priced.length?fmt(sum(priced,'cost'),4):'—']]){
   const x=panel(boxes);node(x,'small',name);node(x,'b',value)
  }
  sub(head,'有费用估算 '+priced.length+'/'+list.length+' 条。按当前自填单价折算，未配置或缺少用量显示 —，与订阅实际账单可能不同。')
@@ -304,16 +344,17 @@ function models(b){
   button(row,'设置 '+provider+' 单价',()=>flow('设置估算单价','人民币元 / 百万 Token。保存后按当前单价重算展示期，不触发购买或充值。',{action:'设置费率',provider},[['input','非缓存输入','number',rate[0]],['cache','缓存输入','number',rate[1]],['output','输出','number',rate[2]]]))
  }
  const jobs=list.filter(j=>j.id)
+ if(!jobs.length)sub(b,'这段时间还没有门店分析结果。')
  for(const j of jobs){
-  const p=panel(b,j.ref+' · '+(j.task==='诊断'?'分析原因':j.task==='复核'?'再次检查':j.task))
+  const p=panel(b,plain(j.ref)+' · '+(j.task==='诊断'?'分析原因':j.task==='复核'?'再次检查':j.task))
   sub(p,j.day+' · '+j.provider+' · '+j.status+' · '+(j.rating||'未评价'))
-  if(j.reply)node(p,'pre',j.reply)
-  if(j.status==='已返回')for(const rating of ['采用','未采用'])button(p,rating,()=>flow('记录'+rating,'仅记录评价，不执行模型建议。',{action:'评价分析',id:j.id,rating},[]))
+  if(j.reply)node(p,'pre',plain(j.reply))
+  if(j.status==='已返回')for(const rating of ['采用','未采用'])button(p,rating==='采用'?'我采纳了建议':'我没有采纳',()=>flow('记录'+rating,'仅记录评价，不执行模型建议。',{action:'评价分析',id:j.id,rating},[]))
  }
- grid(fold(b,'查看用量明细'),['日期','来源','任务','执行端','结果','输入','缓存','输出','估算元'],list.map(x=>[x.day,x.ref,x.task,x.provider,x.status,fmt(x.input),fmt(x.cached_input),fmt(x.output),fmt(x.cost,5)]))
+ grid(fold(b,'查看用量明细'),['日期','来源','任务','使用的 AI','结果','输入','缓存','输出','估算元'],list.map(x=>[x.day,plain(x.ref),x.task,x.provider,x.status,fmt(x.input),fmt(x.cached_input),fmt(x.output),fmt(x.cost,5)]))
 }
 function learningCard(main,learning){
- const card=panel(main,'推广学习')
+ const card=panel(main,'推广出价回顾')
  card.id='learning'
 
  if(learning?.disabled)node(card,'p','应用已暂停，继续记录。','neg')
@@ -325,9 +366,9 @@ function learningCard(main,learning){
   sub(details,'可比较 '+sum('samples')+' 次，实际用过 '+sum('applied')+' 次。'+(valid.length<e.shops.length?'有 '+(e.shops.length-valid.length)+' 项未参与分析。':''))
   for(const r of valid)for(const x of r.decisions||[]){
     const t=Math.floor(x.half/2)+(x.half%2?':30':':00')
-    node(details,'p',r.name+' '+r.platform+' · '+t+' 起半小时，原价 '+fmt(x.bid/100,2)+' 元，'+(x.delta>0?'加':'降')+Math.abs(x.delta)+' 分改为 '+(Math.abs(x.delta)-10)+' 分。'+x.days+' 对历史记录，训练期平均偏差减少 '+fmt(x.gain*100,1)+'%，最近一对另行通过。')
+    node(details,'p',r.name+' '+r.platform+' · '+t+' 起半小时，原价 '+fmt(x.bid/100,2)+' 元，'+(x.delta>0?'加':'降')+Math.abs(x.delta)+' 分改为 '+(Math.abs(x.delta)-10)+' 分。'+x.days+' 对历史记录，前几次平均偏差减少 '+fmt(x.gain*100,1)+'%，最近两天的数据也有改善。')
   }
-  grid(details,['门店','平台','调价次数','加价后仍慢','降价后没再花','短时反向调价','计划减实耗（元）','可比较次数','次日可用规则'],[...e.shops].sort((a,b)=>(b.weak||0)-(a.weak||0)).map(r=>[r.name,r.platform,...(r.excluded?['已排除','—','—','—','—','—','—']:[r.edits,r.weak,r.flat,r.flip,fmt(r.endGap==null?null:r.endGap/100,2),r.samples,r.passed])]))
+  grid(details,['门店','平台','调价次数','加价后仍慢','降价后没再花','短时反向调价','计划减实耗（元）','可比较次数','第二天可参考的记录'],[...e.shops].sort((a,b)=>(b.weak||0)-(a.weak||0)).map(r=>[r.name,r.platform,...(r.excluded?['已排除','—','—','—','—','—','—']:[r.edits,r.weak,r.flat,r.flip,fmt(r.endGap==null?null:r.endGap/100,2),r.samples,r.passed])]))
  }
  sub(fold(card,'什么时候会调整？'),'午餐 13:25、晚餐 20:25 检查。至少比较三对不同日期的数据，前几对平均偏差减少两成以上，最近一对也有改善，才考虑少调一角。余额耗尽、数据不全时跳过。')
 }
@@ -337,37 +378,87 @@ function fold(p,title,open=false){
  node(el,'summary',title);el.open=open
  return el
 }
-function executive(host){
- const wrap=node(host,'section','')
- sub(wrap,'正在查看调查进度…')
- api({action:'总经理'}).then(d=>{
-  wrap.replaceChildren()
-  if(d.error)node(wrap,'p',d.error,'neg')
-  if(!d.stamp){sub(wrap,'等待首次自动核查。');return}
-  const top=panel(wrap,'门店调查进度')
-  const plans=Object.values(d.plans)
-  sub(top,d.dataDay+' 经营数据 · 更新于 '+d.stamp.slice(5,16).replace('T',' ')+' · 每 15 分钟检查一次资料有没有补齐')
-  if(!d.current||Date.now()-Date.parse(d.stamp)>1800000)node(top,'p','最新数据待核实，以下保留最近一次结果。','neg')
-  const totals=node(top,'div','','money')
-  for(const [label,n] of [['调查任务',plans.length],['已查清的项目',plans.reduce((a,p)=>a+p.passed,0)],['缺资料的项目',Object.values(d.gaps).reduce((a,n)=>a+n,0)],['今天已提醒',Object.keys(d.reminders).length]]){
-   const v=panel(totals);node(v,'small',label);node(v,'b',n)
+function schedule(wrap){
+ const d=director,data=teamData,side=wrap
+ if(d.services){
+  const jobs=fold(wrap,'自动任务下次运行时间 · '+d.services.length+' 项')
+  sub(jobs,'这里只显示计划时间和运行状态，结果请看对应的任务。')
+  grid(jobs,['下次计划','任务','负责岗位','状态','需要什么'],d.services.map(x=>[x.at,plain(x.title),x.role,plain(x.state),plain(x.resource)]))
+ }
+ if(!data.clock)return
+  const daily=fold(side,'每天几点自动检查？')
+  for(const [time,role,title] of data.clock){
+   const x=data.runs[time],el=fold(daily,time+'　'+title+(x?'':' · 等待中'))
+   if(x){
+    sub(el,role+' · '+x.at.slice(11,16)+' 更新'+(x.notice?' · '+x.notice:''))
+    node(el,'p',plain(x.body))
+   }
   }
-  if(plans.length){
-   const p=plans.find(x=>x.overdue)||plans[0]
-   node(top,'b',p.store+' · '+p.platform+'　'+p.jobs[0].detail)
-   sub(top,p.jobs[1].detail+'。'+(p.passed===p.jobs.length?'可以查看下一步建议。':'先补 '+p.jobs.filter(j=>j.status!=='通过').map(j=>j.title).join('、')))
-  }else sub(top,'当前没有调查单。完整日报到齐后，10:55 起自动筛选重点。')
-  const actions=line(top)
-  button(actions,'补充核查材料',()=>go('经营资料'),'primary')
-
-
-  for(const [i,p] of plans.entries()){
-   const card=panel(wrap,p.store+' · '+p.platform+'　'+p.passed+'/'+p.jobs.length+' 项通过')
-   sub(card,p.day+' 对比上周同一天 · '+plain(p.status)+' · '+(p.overdue?'已提醒负责人':'核查期限 '+p.due.slice(5,16).replace('T',' ')))
-   const f=fold(card,'查看已查到的情况和缺少的资料')
+  const previousRuns=fold(daily,'往日记录')
+  for(const day of Object.keys(data.history).sort().reverse().filter(x=>x!==board.today)){
+   const dayBox=fold(previousRuns,day)
+   for(const x of Object.values(data.history[day]))node(dayBox,'p',x.title+' · '+x.body)
+  }
+}
+function investigate(){
+ const data=teamData
+  flow('查一家店','AI 会对比昨天和上周同一天的数据，找出可能的原因。不会修改店铺设置。',{action:'联合调查'},[
+   ['scope','门店',board.profiles.map(x=>x.store),store],['platform','平台',['美团','淘宝闪购']],['focus','想查什么',data.plans.map(k=>[k,topics[k]||k])]
+  ],x=>tasks('',x.id))
+}
+function trackResult(track,c){
+   sub(track,c.decision?'从 '+c.start+' 开始对比':'按调查后的第 3、7、14 天对比。')
+   for(const x of c.checks){
+    node(track,'p',x.end.slice(5)+' · 第 '+x.days+' 天 · '+(x.status==='待复盘'?'可以写总结了':x.status))
+    if(x.status!=='观察中')sub(track,plain(x.detail))
+    if(x.note)sub(track,x.note)
+    if(x.status==='待复盘'&&['待验收','已验收'].includes(c.status))button(track,'写下第 '+x.days+' 天的结果',()=>flow('记录效果','只保存结论，不改设置。',{action:'确认节点',id:c.id,rev:c.version,check:x},[['note','结果怎么样，下一步做什么','area']],()=>go('决策追踪')))
+   }
+   if(c.natural?.length){
+    const before=fold(track,'调整前的记录')
+    for(const x of c.natural)sub(before,x.end+' · '+x.status+' '+(x.note||x.detail))
+   }
+}
+function investigationDetails(card,r){
+ const c=teamData.cases?.find(x=>x.id===r.id)
+ const p=director.plans?.[r.id]
+ const w=teamData.assignments?.find(x=>x.id===r.id)
+ if(w){
+  const box=fold(card,'上次查到了什么，哪天再查？')
+  node(box,'p',plain(w.result||w.reason))
+  sub(box,w.checked+' 对比上周同一天 · '+w.due+' 再查一次')
+  for(const j of w.jobs){
+   node(box,'b',j.role+' · '+plain(j.action))
+   node(box,'p',plain(j.evidence))
+  }
+ }
+ const report=c||p?fold(card,'看各项分析和缺少的资料'):null
+ if(c){
+  const buttons=line(card)
+   if(c.decision)button(buttons,'查看已做的调整',()=>effect(c.decision))
+   else if(['已验收','待验收'].includes(c.status))button(buttons,'记录已做的调整',()=>flow('记录已做的调整','填实际做过的事。系统会在第 3、7、14 天对比效果，不会修改门店设置。',{action:'关联实施',id:c.id,rev:c.version},[
+    ['start','哪天开始的','date',board.today],['reason','做了什么，为什么','area'],['goal','怎样算有效','area']
+   ],()=>tasks('',c.id)))
+   const det=report
+   for(const x of c.steps){
+    const a=node(det,'div','','entry')
+    node(a,'strong',x.role+' · '+x.status,x.status==='待核实'?'neg':'pos')
+    if(x.role==='总经理'){sub(a,plain(c.model));node(a,'p',plain(c.plan))}
+    else{node(a,'p',plain(x.detail));sub(a,plain(x.plan))}
+    if(x.task)button(a,'查看跟进任务 · '+say(x.progress),()=>tasks('',x.task))
+    else if(['已验收','待验收'].includes(c.status))button(a,'请'+x.role+'跟进',()=>flow('添加跟进任务','任务将放入待安排列表，不会改动店铺。',{action:'岗位跟进',id:c.id,rev:c.version,step:x.id},[],r=>tasks('',r.id)))
+   }
+   for(const mid of c.memory){
+    const mem=all.find(x=>x.id===mid&&x.status==='有效')
+    if(mem)button(det,'相关记录 · '+mem.title.slice(0,22),()=>tasks('',mid,'memory'),'link')
+   }
+ }
+ if(p){
+  sub(report,p.day+' 的资料已查完 '+p.passed+' 项，共 '+p.jobs.length+' 项。'+(!director.current?'当前显示上次的检查结果。':''))
+   const f=report
    for(const x of p.jobs){
     const part=node(f,'div','','entry')
-    node(part,'b',x.role+' · '+x.title+'　'+plain(x.status),x.status==='通过'?'pos':'neg')
+    node(part,'b',x.role+' · '+plain(x.title)+'　'+plain(x.status),x.status==='通过'?'pos':'neg')
     node(part,'p',plain(x.detail))
     sub(part,x.source+' · '+x.at.slice(5,16).replace('T',' ')+' · '+plain(x.next)+(x.depends.length?' · 需要先完成 '+x.depends.map(k=>p.jobs.find(j=>j.skill===k)?.title).join('、'):''))
    }
@@ -376,46 +467,16 @@ function executive(host){
    for(const opt of p.options){
     const a=node(choices,'div','','entry')
     node(a,'b',opt.title+' · '+(opt.ready?'可以继续查':'还要补资料'))
-    node(a,'p',opt.benefit+'。'+opt.cost+'，核查风险'+opt.risk+'。')
-    if(!p.selection&&!p.decision&&['待验收','已验收'].includes(p.state))button(a,'安排这项核查',()=>flow('安排跟进','不会改动商品、活动或预算。',{action:'选择核查方案',id:p.id,rev:p.rev,version:p.version,option:opt.title},[['goal','要查清什么','area',opt.benefit+'，用相同的统计方式对比，写清哪天再查']]))
+    node(a,'p',plain(opt.benefit+'。'+opt.cost+'，检查风险'+opt.risk+'。'))
+    if(!p.selection&&!p.decision&&['待验收','已验收'].includes(p.state))button(a,'继续查这项',()=>flow(opt.title,'不会改动商品、活动或预算。',{action:'选择核查方案',id:p.id,rev:p.rev,version:p.version,option:opt.title},[['goal','要查清什么','area',opt.benefit+'，用相同的统计方式对比，写清哪天再查']]))
    }
    if(p.selection){
     sub(card,p.selection.title+' · '+p.selection.goal+(p.selection.version!==p.version?' · 证据更新，请复核':''))
     button(card,'跟进单 · '+say(p.selection.status),()=>tasks('',p.selection.task))
    }
-   const bar=line(card)
-   button(bar,'打开调查任务',()=>tasks('',p.id))
-   if(p.decision)button(bar,'查看调整效果',()=>effect(p.decision))
-   else if(['待验收','已验收'].includes(p.state))button(bar,'去登记已做的调整',()=>report(p.id))
-  }
-  if(d.outcomes?.length){
-   const check=panel(wrap,'到期的调整效果')
-   for(const x of d.outcomes){
-    const item=node(check,'div','','entry')
-    node(item,'b',x.scope+x.platform+' · '+x.mode+' '+x.days+' 天 · '+(x.status==='待复盘'?'可以写总结了':x.status))
-    node(item,'p',x.detail)
-    if(x.note)sub(item,x.note)
-   }
-   button(check,'回首页看后续效果',()=>go('老板工作台'))
-  }
-  const minor=fold(panel(wrap,'其他经营变化'),'每单收入等变化 · '+(d.minor||[]).length+' 项')
-  for(const x of d.minor||[]){
-   const m=node(minor,'div','','entry')
-   node(m,'b',x.store+x.platform+' · '+x.reason)
-   for(const j of x.jobs)sub(m,j.title+' · '+j.detail)
-  }
-  const todo=fold(wrap,'谁在跟进，什么时候再查？')
-  grid(todo,['优先级','岗位','工作','状态','下次检查','需要什么'],d.queue.map(x=>[x.priority,x.role,td=>button(td,x.scope+' · '+x.title,()=>tasks('',x.id),'link'),x.state,x.due.slice(5,16).replace('T',' '),all.find(t=>t.id===x.dependency)?.displayTitle||(/^T[0-9A-F]+$/.test(x.dependency)?'等上一项完成':x.dependency)]))
-  const jobs=fold(wrap,'自动任务下次运行时间 · '+d.services.length+' 项')
-  sub(jobs,'这里只显示计划时间和运行状态，结果请看对应的任务。')
-  grid(jobs,['下次计划','任务','负责岗位','状态','需要什么'],d.services.map(x=>[x.at,x.title,x.role,x.state,x.resource]))
-  const reg=fold(wrap,'查看权限 · '+d.skills.length+' 项技能')
-  sub(reg,'这里列出 AI 可以做的事。已做的事请看调查结果。')
-  button(reg,'打开技能中心',()=>go('技能中心'))
-  grid(reg,['技能','岗位','权限','核查标准'],d.skills.map(x=>[x.name,x.role,x.mode+' · '+x.access,x.standard]))
- }).catch(()=>sub(wrap,'读取失败，请刷新核对。'))
+ }
+ if(p||c||r.parent)button(card,'补充这家店的资料',()=>ledger(r.scope))
 }
-
 function materialForm(kind,example,day,version){
  const fields=[['scope','门店',board.profiles.map(x=>x.store),store]]
  const expenses=kind==='门店日摊费用'
@@ -464,37 +525,33 @@ function materialForm(kind,example,day,version){
 
 function detailsPage(host,quality){
  const box=node(host,'section','')
- api({action:'总经理'}).then(d=>{
-  if(!d.stamp){sub(box,'等待首次巡检。');return}
+ Promise.resolve(director).then(d=>{
+  if(quality&&!d.stamp||!quality&&!d.templates){sub(box,'暂时没有检查结果，请稍后刷新。');return}
   if(d.error)node(box,'p',d.error,'neg')
   if(quality){
-   const h=d.health,q=d.score
-   const a=panel(box,'自动任务近 30 天运行情况')
+   const h=d.health
+   const a=panel(box,'近 30 天的运行记录')
    sub(a,'实际有记录的日期共 '+h.days+' 天。同日同一步骤的连续失败间隔不超过 30 分钟时合并，同步骤成功后另计。推广预算午晚分开。')
    const nums=node(a,'div','','money')
-   for(const [label,v] of [['已结束任务的成功率',h.events?fmt((1-h.failed/h.events)*100,1)+'%':'—'],['失败次数 / 合并后',h.failed+' / '+h.groups],['同一步骤后续成功',h.closed+' / '+h.groups],['平均间隔',h.minutes==null?'—':h.minutes+' 分钟']]){
+   for(const [label,v] of [['已结束任务的成功率',h.events?fmt((1-h.failed/h.events)*100,1)+'%':'—'],['失败次数 / 涉及问题数',h.failed+' / '+h.groups],['同一步骤后续成功',h.closed+' / '+h.groups],['到下次成功平均用时',h.minutes==null?'—':h.minutes+' 分钟']]){
     const c=panel(nums);node(c,'small',label);node(c,'b',v)
    }
-   sub(a,'近七天含重试或重复步骤的故障组 '+h.repeated+'/'+h.weekGroups+'。后续成功不等于已自动修复。当前运行 '+(h.running.join('、')||'未见登记')+'。正在使用的账号或等待验证的任务 '+(h.locks.join('、')||'未见占用')+'。')
+   sub(a,'近七天重复出现的问题占 '+h.repeated+'/'+h.weekGroups+'。后来运行成功，也要单独确认之前失败的任务有没有补上。当前运行 '+(h.running.join('、')||'未见登记')+'。正在使用的账号或等待验证的任务 '+(h.locks.join('、')||'未见占用')+'。')
    sub(a,'今日毛利重算已核实 '+(h.repairs.verified||0)+' 次，交给另一个 AI 检查 '+(h.repairs.fallback||0)+' 次。')
-   if(d.review.day)node(a,'p',d.review.day+' 独立复核 · '+d.review.reply)
-   for(const x of h.links)button(a,x.title+' · '+x.count+' 组',()=>tasks('系统记录',x.id))
+   if(d.review.day)node(a,'p',d.review.day+' 再次检查 · '+plain(d.review.reply))
+   for(const x of h.links)button(a,plain(x.title)+' · '+x.count+' 个问题',()=>tasks('系统记录',x.id))
    const log=fold(a,'故障与恢复办法')
    for(const r of h.history){
     const e=node(log,'div','','entry')
-    node(e,'b',r.first.slice(5,16)+' '+r.name+' · '+r.step+' · '+r.types.join('、')+' · '+r.count+' 次')
-    sub(e,r.plan+'。'+(r.later?'后续成功 '+r.later.slice(5,16):'待核实'))
+    node(e,'b',r.first.slice(5,16).replace('T',' ')+' '+r.name+' · '+r.step+' · '+r.types.join('、')+' · '+r.count+' 次')
+    sub(e,plain(r.plan)+'。'+(r.later?'后续成功 '+r.later.slice(5,16):'待核实'))
    }
    const r=h.comparison
    if(r.day){
     const c=panel(box,'最近版本 · '+r.day.slice(5,16))
-    grid(c,['窗口','覆盖天数','已结束的任务','失败记录','故障组'],[['前 7 天',r.before],['后 7 天',r.after]].map(([n,x])=>[n,x.days,x.total,x.failed,x.groups]))
+    grid(c,['时间','有记录的天数','已结束的任务','失败记录','问题数'],[['前 7 天',r.before],['后 7 天',r.after]].map(([n,x])=>[n,x.days,x.total,x.failed,x.groups]))
     sub(c,'按更新时间比较前后两周。记录不足一周时，先不判断是否有改善。')
    }
-   const p=panel(box,'经营跟进与用量')
-   node(p,'p','模型建议采用 '+q.adopted+'/'+q.rated+' 条已评价记录，决策复盘 '+q.closed+'/'+q.decisions+' 项，待你处理 '+q.owner+' 项。')
-   sub(p,'本月已计价部分估算 '+q.estimate+' 元，另有 '+q.unknown+' 条未计价。仅含已接入记录，不代表实际账单。')
-   button(p,'查看改进建议',()=>go('持续进化'))
    return
   }
   const f=d.accounts
@@ -502,14 +559,15 @@ function detailsPage(host,quality){
   sub(a,'选择要补的资料。只用于核对，不会改店铺、账本或飞书。结算金额请按同一批次填写。')
   const row=line(a)
   for(const [kind,example] of Object.entries(d.templates)){
-   button(row,'填写'+kind,()=>materialForm(kind,example,f.day,d.version))
+   button(row,'填写'+kind,()=>materialForm(kind,example,f?.day||board.day,d.version))
   }
   sub(a,'保存后约一分钟自动核对。')
+  if(!f){sub(box,'资料可以先填。等第一次检查完成后，这里会显示对账结果。');return}
   const goods=panel(box,'新品与菜单核验')
-  if(!f.products.length)sub(goods,'还缺完整菜单或新品计划。可先在「调查进度」看销量。')
+  if(!f.products.length)sub(goods,'还缺完整菜单或新品计划。可以在「运营工具」查菜品销量。')
   for(const x of f.products)node(goods,'p',x.day+' '+x.store+x.platform+' · '+x.label+' · '+x.result)
   const check=panel(box,f.day+' · 经营账核对')
-  sub(check,f.ledger)
+  sub(check,plain(f.ledger))
   const rows=f.checks
   node(check,'b', '品牌 '+rows.length+' 份，毛利明细有效 '+rows.filter(x=>x.count!=null).length+' 份，两表一致 '+rows.filter(x=>x.result==='一致').length+' 份。')
   grid(check,['门店','平台','结果','日报单量','毛利单量','日报收入','预计收入','预订单','截点','订单毛利','推广'],rows.map(x=>[x.store,x.platform,x.result,x.orders,x.count,x.income,x.revenue,x.preorders,x.cutoff,x.profit,x.spend]))
@@ -522,142 +580,13 @@ function detailsPage(host,quality){
  }).catch(()=>sub(box,'核查数据未加载，请刷新。'))
 }
 
-function report(id){
- go('老板工作台')
- const host=$('business').querySelector('section')
- if(host)host.dataset.report=id
-}
-function boss(b){
- const host=node(b,'section','')
- sub(host,'正在读取待办…')
- api({action:'老板工作台'}).then(data=>{
-  host.replaceChildren()
-  const tickets=all.filter(t=>t.kind==='task'&&!t.systemWork)
-  const waits=tickets.filter(t=>t.status==='待验收')
-  const followups=data.cases.filter(c=>['待验收','已验收'].includes(c.status)&&c.checks.some(x=>x.status==='待复盘'))
-  const due=board.decisions.filter(d=>!d.closed&&d.result.end<board.today)
-  const header=line(host,true);header.classList.add('welcome')
-  const intro=node(header,'div','')
-  node(intro,'h2',waits.length?'有 '+waits.length+' 件事等你确认':'暂时没有需要确认的任务')
-  sub(intro,(data.stamp?'更新于 '+data.stamp.slice(5,16).replace('T',' '):'正在等待首次更新')+' · '+board.day+' 的经营数据')
-  button(header,'＋ 查一家店',()=>flow('查一家店','AI 会对比昨天和上周同一天的数据，找出可能的原因。不会修改店铺设置。',{action:'联合调查'},[
-   ['scope','门店',board.profiles.map(x=>x.store),store],['platform','平台',['美团','淘宝闪购']],['focus','想查什么',data.plans.map(k=>[k,topics[k]||k])]
-  ],x=>tasks('',x.id)),'primary')
-  if(data.error||data.stamp&&Date.now()-Date.parse(data.stamp)>30*60000)node(host,'p','数据可能已过期，请稍后刷新。','neg')
-  const cols=node(host,'div','','cols')
-  const main=node(cols,'div',''),side=node(cols,'div','')
-  function shortcut(parent,label,caption,action,fn){
-   const item=button(parent,'',fn,'inbox')
-   node(item,'span',action+' ›');node(item,'strong',label);node(item,'small',caption)
-  }
-  if(waits.length){
-   const inbox=panel(main,'先看处理结果')
-   sub(inbox,'点开看详情，再决定确认完成或退回修改。')
-   for(const t of waits.slice(0,4))shortcut(inbox,scopeOf(t)+' · '+titleOf(t),t.time.slice(5,16).replace('T',' ')+' 提交','看结果',()=>tasks('',t.id))
-   if(waits.length>4)button(inbox,'查看全部 '+waits.length+' 件待确认任务',()=>tasks('待验收'),'link')
-  }
-  const links=panel(side,'其他需要留意的事')
-  const affected=new Set(board.alerts.map(a=>a.store)).size
-  shortcut(links,'门店异常',affected?affected+' 家店需要关注':'这份日报里暂无异常提醒','看门店',()=>{channelFilter='全部';go('主动诊断')})
-  if(due.length)shortcut(links,'看看调整有没有用',due.length+' 项调整到了对比日期','看效果',()=>go('决策追踪'))
-  const open=tickets.filter(t=>['待领取','待修改','待接手'].includes(t.status)||t.status==='进行中'&&data.late.includes(t.id))
-  for(const t of open.slice(0,3))shortcut(links,scopeOf(t)+' · '+titleOf(t),statusOf(t)+(data.late.includes(t.id)?' · 已超过预计时间':''),'看进度',()=>tasks('',t.id))
-  button(line(links),'查看全部任务',()=>tasks())
-  const lead=panel(main,'门店调查结果')
-  button(lead,'看调查进度和缺少的资料',()=>go('总经理'),'link')
-  const managerBox=fold(side,'自动排查了哪些问题？')
-  if(!data.assignments?.length)sub(managerBox,'完整日报到齐后，10:55 起安排重点排查。')
-  for(const w of (data.assignments||[]).slice(0,12)){
-   const box=node(managerBox,'details','')
-   node(box,'summary',w.day.slice(5)+' '+w.store+' · '+w.platform+' ｜ '+w.result)
-   if(!w.jobs.length)node(box,'p',w.reason)
-   sub(box,w.checked+' 对比上周同日 · '+w.due+' 复查 · 只看数据变化')
-   for(const j of w.jobs){
-    node(box,'b',j.role+' · '+j.action)
-    node(box,'p',j.evidence)
-   }
-   button(box,'查看任务 · '+say(w.status),()=>tasks('',w.id))
-  }
-  if(!data.cases.length)sub(lead,'点「查一家店」，看看订单、推广和毛利有什么变化。')
-  let previous
-  const reports=[...followups,...data.cases.filter(c=>!followups.includes(c))]
-  if(followups.length)sub(lead,followups.length+' 份报告到了复查日期，已排在前面。')
-  for(const [i,c] of reports.entries()){
-   if(i===2)previous=fold(lead,'再看 '+(reports.length-2)+' 份调查报告')
-   const card=node(previous||lead,'div','','entry')
-   if(host.dataset.report===c.id){
-    if(previous)previous.open=true
-    card.tabIndex=-1;card.focus();card.scrollIntoView()
-   }
-   node(card,'strong',c.scope+' · '+c.platform+' · '+(topics[c.focus]||c.focus))
-   sub(card,c.day.slice(5)+' 对比上周同日 · '+say(c.status))
-   const fact=c.summary.replace(c.scope+c.platform+'，','').replace(/。\d+ 个岗位需补证。$/,'')
-    .replace(/订单 ([\d,]+) → ([\d,]+) 单/,(_,old,now)=>{
-     const diff=Number(now.replaceAll(',',''))-Number(old.replaceAll(',',''))
-     return diff===0?'单量持平':(diff<0?'少了':'多了')+fmt(Math.abs(diff))+' 单'
-    }).replace(/(订单毛利|收入)变化 ([+-])([\d,.]+) 元/g,(_,k,sign,v)=>k+(Number(v)===0?'持平':(sign==='-'?'少了':'多了')+v+' 元'))
-     .replace('订单毛利变化 不可比','毛利暂时无法比较')
-   node(card,'p',fact.replace(/。+$/,'')+'。')
-   const advice=plain(c.plan.split('。')[0]).replace('先核对','先查').replace('当日营业与缺货时段','当天有没有暂停营业或缺货')
-   if(advice)node(card,'p','建议'+advice+'。','pos')
-   const buttons=line(card)
-   button(buttons,c.status==='待验收'?'看结果，确认或退回':'查看任务',()=>tasks('',c.id),'primary')
-   if(c.decision)button(buttons,'查看已做的调整',()=>effect(c.decision))
-   else if(['已验收','待验收'].includes(c.status))button(buttons,'记录已做的调整',()=>flow('记录已做的调整','填实际做过的事。系统会在第 3、7、14 天对比效果，不会修改门店设置。',{action:'关联实施',id:c.id,rev:c.version},[
-    ['start','哪天开始的','date',board.today],['reason','做了什么，为什么','area'],['goal','怎样算有效','area']
-   ],()=>go('老板工作台')))
-   const det=fold(card,'看各项分析'+(c.risk?' · '+c.risk+' 项待核实':''))
-   for(const x of c.steps){
-    const a=node(det,'div','','entry')
-    node(a,'strong',x.role+' · '+x.status,x.status==='待核实'?'neg':'pos')
-    if(x.role==='总经理'){sub(a,plain(c.model));node(a,'p',plain(c.plan))}
-    else{node(a,'p',plain(x.detail));sub(a,plain(x.plan))}
-    if(x.task)button(a,'查看跟进任务 · '+say(x.progress),()=>tasks('',x.task))
-    else if(['已验收','待验收'].includes(c.status))button(a,'请'+x.role+'跟进',()=>flow('添加跟进任务','任务将放入待安排列表，不会改动店铺。',{action:'岗位跟进',id:c.id,rev:c.version,step:x.id},[],r=>tasks('',r.id)))
-   }
-   for(const mid of c.memory){
-    const mem=all.find(x=>x.id===mid&&x.status==='有效')
-    if(mem)button(det,'相关记录 · '+mem.title.slice(0,22),()=>tasks('',mid,'memory'),'link')
-   }
-   const track=fold(card,'看后续效果',c.checks.some(x=>x.status==='待复盘'))
-   sub(track,c.decision?'从 '+c.start+' 开始对比':'还没记录调整，先看门店自己的变化。')
-   for(const x of c.checks){
-    node(track,'p',x.end.slice(5)+' · 第 '+x.days+' 天 · '+(x.status==='待复盘'?'可以写总结了':x.status))
-    if(x.status!=='观察中')sub(track,x.detail)
-    if(x.note)sub(track,x.note)
-    if(x.status==='待复盘'&&['待验收','已验收'].includes(c.status))button(track,'写下第 '+x.days+' 天的结果',()=>flow('记录效果','只保存结论，不改设置。',{action:'确认节点',id:c.id,rev:c.version,check:x},[['note','结果怎么样，下一步做什么','area']],()=>go('老板工作台')))
-   }
-   if(c.natural?.length){
-    const before=fold(track,'调整前的记录')
-    for(const x of c.natural)sub(before,x.end+' · '+x.status+' '+(x.note||x.detail))
-   }
-  }
-  const daily=fold(side,'每天几点自动检查？')
-  for(const [time,role,title] of data.clock){
-   const x=data.runs[time],el=fold(daily,time+'　'+title+(x?'':' · 等待中'))
-   if(x){
-    sub(el,role+' · '+x.at.slice(11,16)+' 更新'+(x.notice?' · '+x.notice:''))
-    node(el,'p',x.body)
-   }
-  }
-  const previousRuns=fold(daily,'往日记录')
-  for(const day of Object.keys(data.history).sort().reverse().filter(x=>x!==board.today)){
-   const dayBox=fold(previousRuns,day)
-   for(const x of Object.values(data.history[day]))node(dayBox,'p',x.title+' · '+x.body)
-  }
-  learningCard(fold(side,'推广出价的调整记录'),data.learning)
-  const roster=fold(side,'谁负责什么')
-  for(const [role,skill,desc] of data.roles)node(roster,'p',role+' · '+desc)
-  if(!embedded)node(side,'a','运营技能库').href='/operation-workbench/ops-skills/'
- }).catch(()=>{host.textContent='暂时看不到待办，请刷新页面。'})
-}
 let evoPeriod='daily'
-function evolutionPanel(b){
- const host=node(b,'section','')
+function evolutionPanel(b,host=node(b,'section','')){
+ host.replaceChildren()
  sub(host,'读取复盘记录…')
  api({action:'内核进化'}).then(e=>{
   host.replaceChildren()
-  const head=panel(host,'改进建议和历史版本')
+  const head=panel(host,'最近有哪些问题需要处理？')
   button(head,'查看系统记录',()=>tasks('系统记录'),'link')
   sub(head,'每晚 10 点总结，周日发周报。')
   if(e.stability?.day){
@@ -670,7 +599,7 @@ function evolutionPanel(b){
   if(e.daily){
    const tabs=line(head)
    for(const [k,title] of [['daily','本日复盘'],['week','近七天建议']])
-    button(tabs,title,()=>{evoPeriod=k;draw()},evoPeriod===k?'active':'')
+    button(tabs,title,()=>{evoPeriod=k;evolutionPanel(b,host)},evoPeriod===k?'active':'')
    const r=e[evoPeriod]
    sub(head,r.start+' 至 '+r.end+'　·　有记录 '+r.covered+'/'+r.days+' 天')
    if(r.first)sub(head,'本期最早一条可用运行记录为 '+r.first+'。重试可能产生多条失败记录，缺失时段无法判断。')
@@ -680,21 +609,22 @@ function evolutionPanel(b){
    }
    sub(head,'多次退回 '+r.repeated+' 张　·　AI 分析失败或中断 '+r.modelFailures+' 次')
    if(r.failures.length)grid(head,['任务','失败事件','最近记录','后续情况'],r.failures.map(x=>[x.name,x.count,x.last,x.state]))
-   const recommendations=panel(host,'建议与依据')
+   const recommendations=panel(host,'有哪些建议？')
    for(const p of r.proposals){
+    if(p.evidence.includes('暂时没有发现需要改进')){sub(recommendations,p.evidence);continue}
     const item=node(recommendations,'div','','entry'),bar=line(item,true)
     node(bar,'strong',p.title)
     if(e.links[p.key])button(bar,'查看改进任务',()=>tasks('',e.links[p.key]))
     else button(bar,'请人评估建议',()=>flow('建立改进待办','仅建立方案评估任务，不会自动改代码或上线。',{action:'改进立项',key:p.key},[],x=>tasks('',x.id)))
-    node(item,'p',p.evidence);sub(item,p.plan)
+    node(item,'p',plain(p.evidence));sub(item,plain(p.plan))
     for(const id of p.ids.slice(0,6))button(item,'查看 '+(all.find(x=>x.id===id)?.displayTitle||all.find(x=>x.id===id)?.title||'详情'),()=>tasks('',id,id.startsWith('M')?'memory':'task'),'link')
    }
-   const health=fold(host,'系统运行情况')
+   const health=fold(host,'最近一次检查的详细结果')
    sub(health,'最近检查 '+e.daily.stamp.slice(0,16).replace('T',' ')+'。')
    if(Date.now()-Date.parse(e.daily.stamp)>75*60000)node(health,'p','检查结果已超过 75 分钟，请核实后台任务。','neg')
    for(const check of e.daily.checks){
     const item=node(health,'div','','entry'),bar=line(item,true)
-    node(bar,'strong',check.name);node(bar,'span',check.state,check.state==='正常'?'tag':'tag gold');sub(item,check.detail)
+    node(bar,'strong',check.name);node(bar,'span',check.state,check.state==='正常'?'tag':'tag gold');sub(item,plain(check.detail))
    }
   }else sub(head,'尚未完成首次检查。')
   const drafts=panel(host,'经验草稿')
@@ -702,7 +632,7 @@ function evolutionPanel(b){
   if(!e.drafts.length)sub(drafts,'还没有要确认的经验。')
   for(const d of e.drafts){
    const item=node(drafts,'div','','entry')
-   node(item,'strong',d.title);node(item,'pre',d.text)
+   node(item,'strong',plain(d.title));node(item,'pre',plain(d.text))
    button(item,'查看任务',()=>tasks('',d.id))
    button(item,'编辑并存入经验',()=>experience({id:d.id,delivery:d.text}),'primary')
   }
@@ -719,8 +649,8 @@ function evolutionPanel(b){
   sub(versions,'每次更新都保留原因和检查结果。查看历史不会改变当前版本或经营数据。')
   for(const v of e.releases){
    const item=node(versions,'div','','entry')
-   node(item,'strong',v.title);sub(item,v.reason)
-   sub(item,v.installed.slice(0,16).replace('T',' ')+'　'+v.version.slice(0,8)+'　前版 '+v.previous.slice(0,8)+'　'+v.state)
+   node(item,'strong',plain(v.title));sub(item,plain(v.reason))
+   sub(item,v.installed.slice(0,16).replace('T',' ')+'　'+(v.state==='回归及正式入口通过'?'已上线并通过检查':v.state))
   }
  }).catch(()=>{host.textContent='暂时无法读取复盘，请刷新后重试。'})
 }

@@ -35,15 +35,15 @@ assert 'hub-handoff' in call('/operation-workbench/ops-skills/index.html')
 print('Navigation and skill verified')
 
 panel=call(route)
-assert all(label in panel for label in ['今日待办','门店档案','决策追踪','主动诊断','模型与费用'])
-assert all(label in panel for label in ['先看处理结果','看门店','看效果','给 AI 的要求','补资料和对账','保存资料'])
+assert all(label in panel for label in ['待办和任务','看门店','看效果','运营工具'])
+assert all(label in panel for label in ['查一家店','看门店','看效果','给 AI 的要求','补资料和对账','保存资料'])
 assert '按下方示例粘贴核验数据' not in panel
 board=json.loads(call(route,{'action':'驾驶舱'}))
 assert len(board['profiles'])==16 and not board['health']
 assert len(board['trend'])==14 and board['trend'][-1]['expected']==32
 print('Verified store coverage, dashboard, decisions, diagnosis and model panel')
 
-assert '持续进化' in panel
+assert '自动任务有没有出错？' in panel and '更多 ▾' not in panel
 evo=json.loads(call(route,{'action':'内核进化'}))
 assert 'drafts' in evo and evo['releases']
 print('Evolution and release register available')
@@ -54,12 +54,12 @@ assert len(team['roles'])==6 and len(team['clock'])==7 and not team['error']
 assert '联合调查' in call('/operation-workbench/ops-skills/index.html')
 print('Boss workbench, team schedule and skill verified')
 
-assert '推广学习' in panel and 'learning' in team
+assert '推广出价回顾' in panel and 'learning' in team
 assert '推广学习报告' in call('/operation-workbench/ops-skills/index.html')
 print('Verified promotion learning panel and skill')
 
 manager=json.loads(call(route,{'action':'总经理'}))
-assert all(label in panel for label in ['总经理','运行质量','补充核查材料','结算差异'])
+assert all(label in panel for label in ['总经理','自动任务有没有出错？','补充核查材料','结算差异'])
 assert len(manager['skills'])>=79 and not manager['error']
 assert '单平台主餐' in call('/operation-workbench/ops-skills/index.html')
 print('Verified operating plan, evidence intake, recovery dashboard and skills')
