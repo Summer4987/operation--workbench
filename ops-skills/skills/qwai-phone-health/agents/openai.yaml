@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 企微手机掉线排查"
+  short_description: "熊小小 · 平台基础 · 只读｜区分手机连接、锁屏、消息扫描和企微上报故障"
+  default_prompt: "使用 $qwai-phone-health，Mac mini 上的手机一直提示掉线，查一下原因。"
