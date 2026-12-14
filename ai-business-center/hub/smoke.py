@@ -61,3 +61,5 @@ assert all(label in panel for label in ['总经理','运行质量','补充核查
 assert len(manager['skills'])>=79 and not manager['error']
 assert '单平台主餐' in call('/operation-workbench/ops-skills/index.html')
 print('Verified operating plan, evidence intake, recovery dashboard and skills')
+assert manager['services'] and any(x['title']=='中枢巡检' and x['state']!='未加载' for x in manager['services'])
+print('Production schedule available')

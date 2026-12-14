@@ -19,7 +19,7 @@ PRODUCTION=hub.ROOT.parent/'production'
 def work(db,force=False):
     stamp=hub.now()
     board=center.read(db,'board',{})
-    if force or not board or datetime.fromisoformat(stamp)-datetime.fromisoformat(board['updated'])>=timedelta(minutes=30):
+    if force or not board or board['updated'][:10]!=stamp[:10] or datetime.fromisoformat(stamp)-datetime.fromisoformat(board['updated'])>=timedelta(minutes=30):
         try:
             with db:
                 center.refresh(db,PRODUCTION,hub,stamp)

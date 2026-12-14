@@ -359,6 +359,9 @@ function executive(host){
   }
   const todo=panel(wrap,'岗位安排与督办')
   grid(todo,['优先级','岗位','工作','状态','复核期限','依赖'],d.queue.map(x=>[x.priority,x.role,td=>button(td,x.scope+' · '+x.title,()=>tasks('',x.id),'link'),x.state,x.due.slice(5,16).replace('T',' '),x.dependency]))
+  const jobs=fold(panel(wrap,'生产任务排程'),'下次运行与资源依赖 · '+d.services.length+' 项')
+  sub(jobs,'按生产主机实际定时设置读取。运行中不重复启动，业务结果另行核验。')
+  grid(jobs,['下次计划','任务','负责岗位','状态','依赖'],d.services.map(x=>[x.at,x.title,x.role,x.state,x.resource]))
   const reg=fold(panel(wrap,'技能和授权'),'展开 '+d.skills.length+' 项技能')
   sub(reg,'目录包含流程说明和可运行的核查。只有上方带执行结果的项目代表本轮实际调用。')
   grid(reg,['技能','权限'],d.skills.map(x=>[x.name,['','只读或草稿','按授权维护','原推广授权','发布前审批','财务独立确认'][x.level]]))

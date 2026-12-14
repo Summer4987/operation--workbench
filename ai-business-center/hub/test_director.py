@@ -136,3 +136,21 @@ class Kernel(unittest.TestCase):
         self.assertEqual(calc(),44)
         rows[store,'美团',self.day]['income']=41
         self.assertIsNone(calc())
+
+    def test_rollover(self):
+        import schedule
+        now='2026-12-15T00:01:00+08:00'
+        self.assertEqual(schedule.next_run(dict(StartCalendarInterval=dict(Weekday=1,Hour=4,Minute=15)),now),'12-21 04:15')
+        self.assertEqual(schedule.next_run(dict(StartCalendarInterval=[dict(Hour=9,Minute=0),dict(Hour=8,Minute=0)]),now),'12-15 08:00')
+        self.run_board()
+        with self.db:
+            center.write(self.db,'team-stamp',hub.now())
+            center.write(self.db,'team-live','昨日快照')
+        tomorrow=ix.shift(hub.now()[:10],1)+'T00:00:03+08:00'
+        with patch.object(hub,'now',return_value=tomorrow):
+            self.assertNotIn('昨日快照',team.view(self.db,hub)['brief'])
+            director.tick(self.db,hub,self.prod)
+            d=self.api('总经理')
+            self.assertFalse(d['current'])
+            self.assertEqual(d['dataDay'],self.day)
+            self.assertEqual(len(d['plans']),2)

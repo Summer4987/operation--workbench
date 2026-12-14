@@ -7,6 +7,7 @@ import evidence
 import insights as ix
 import materials
 import reliability
+import schedule
 import team
 
 RULES={
@@ -126,7 +127,7 @@ def refresh(db,h,root,stamp):
 def tick(db,h,root,force=False):
     stamp=h.now()
     last=center.read(db,'director',{}).get('stamp')
-    if not force and not center.read(db,'director-error','') and not center.read(db,'director-dirty') and last and datetime.fromisoformat(stamp)-datetime.fromisoformat(last)<timedelta(minutes=15):
+    if not force and not center.read(db,'director-error','') and not center.read(db,'director-dirty') and last and last[:10]==stamp[:10] and datetime.fromisoformat(stamp)-datetime.fromisoformat(last)<timedelta(minutes=15):
         return
     with db:
         db.execute('BEGIN IMMEDIATE')
@@ -174,6 +175,7 @@ def view(db,h):
         if p['selection']:
             p['selection']['status']=records.get(p['selection']['task'],{}).get('status')
     data['queue']=[]
+    data['services']=schedule.services(h.ROOT.parent/'production',h.now()) if db.execute('PRAGMA database_list').fetchone()[2]==str(h.ROOT/'hub.sqlite') else []
     overdue=team.overdue([v for v in records.values() if v['kind']=='task' and not h.tv.system(v)],h.now())
     for v in records.values():
         if v['kind']!='task' or v['status'] in ('已验收','系统已完成'):
@@ -186,6 +188,8 @@ def view(db,h):
                    priority=1 if v['id'] in overdue else 2 if v.get('signal') else 3,
                    dependency=v.get('parent') or ('本人核验' if v['status']=='待验收' else '补齐数据' if v['status']=='待接手' else '岗位核查')))
     data['queue'].sort(key=lambda x:(x['priority'],x['due']))
+    if data.get('dataDay')!=ix.shift(h.now()[:10],-1):
+        data['current']=False
     data['outcomes']=[]
     for k,c in cases.items():
         if k not in data.get('plans',{}):

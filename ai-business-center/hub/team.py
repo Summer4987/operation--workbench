@@ -295,7 +295,8 @@ def view(db,h):
     current=runs.get(stamp[:10],{})
     waiting=sum(t['status']=='待验收' for t in tasks)
     due=sum(x['status'] in ('待复盘','缺数据') for c in cases for x in c['checks'])
-    brief=f"{stamp[:10]} 老板工作台\n"+center.read(db,'team-live','实时数据还没更新')+f"\n{waiting} 项等你确认，{len(late)} 项已超时，{due} 项要复查效果。"
+    live_text=center.read(db,'team-live','实时数据还没更新') if center.read(db,'team-stamp','')[:10]==stamp[:10] else '今日实时数据还没更新'
+    brief=f"{stamp[:10]} 老板工作台\n"+live_text+f"\n{waiting} 项等你确认，{len(late)} 项已超时，{due} 项要复查效果。"
     brief=h.tv.plain(brief)
     for case in cases:
         case['plan']=h.tv.plain(case['plan'])
@@ -365,7 +366,7 @@ def tick(db,h,root,send):
     runs=center.read(db,'team-clock',{})
     due=[slot for slot,_,_ in CLOCK if slot<=stamp[11:16] and slot not in runs.get(day,{})]
     upgrade='09:30' in runs.get(day,{}) and '项缺失或口径不一致' in runs[day]['09:30']['body']
-    if center.read(db,'bid-learning') and not upgrade and not due and last and datetime.fromisoformat(stamp)-datetime.fromisoformat(last)<timedelta(minutes=15):
+    if center.read(db,'bid-learning') and not upgrade and not due and last and last[:10]==day and datetime.fromisoformat(stamp)-datetime.fromisoformat(last)<timedelta(minutes=15):
         return
     board=center.read(db,'board',{})
     rows=ix.read(root,ix.shift(day,-1))[0] if center.read(db,'team-cases',{}) else {}
