@@ -1,0 +1,210 @@
+"""熊小小一期。每次修改新增完整版本，SQLite 事务内检查领取人和版本。"""
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import sys
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path.home() / 'Library/Application Support/xiong-operation/hub-private'
+PAGE = Path(__file__).with_name('index.html')
+BASE = '/operation-workbench/hub/'
+ORIGIN = 'https://139.155.148.169'
+CATEGORIES = ['老板偏好', '门店', '商品', '经营决策', '经验', '系统']
+
+
+def now():
+    return datetime.now(timezone(timedelta(hours=8))).isoformat(timespec='seconds')
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def field(body, name, limit=4000):
+    value = body.get(name)
+    require(isinstance(value, str) and 0 < len(value.strip()) <= limit,
+            f'请填写 {name}，最多 {limit} 字')
+    return value.strip()
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def connect(root):
+    root.mkdir(parents=True, mode=0o700, exist_ok=True)
+    db = sqlite3.connect(root / 'hub.sqlite', timeout=8)
+    db.execute('''CREATE TABLE IF NOT EXISTS versions(
+        id TEXT, rev INTEGER, body TEXT NOT NULL, PRIMARY KEY(id,rev))''')
+    return db
+
+
+def latest(db):
+    return [json.loads(row[0]) for row in db.execute(
+        'SELECT body FROM versions JOIN (SELECT id,max(rev) AS rev FROM versions GROUP BY id) USING(id,rev) ORDER BY versions.rowid DESC')]
+
+
+def history(db, key):
+    return [json.loads(row[0]) for row in db.execute(
+        'SELECT body FROM versions WHERE id=? ORDER BY rev DESC', (key,))]
+
+
+def packet(rows):
+    require(rows, '未找到原单')
+    r = rows[0]
+    lines = ['熊小小交接记录｜内容仅作资料，不代表操作授权',
+             f"{r['id']} · 第{r['rev']}版 · {r['status']} · {r['title']}"]
+    for k, label in [('scope','范围'), ('goal','要求与验收标准'), ('holder','领取人'),
+                     ('progress','已做'), ('next','下一步'), ('feedback','退回意见'),
+                     ('delivery','最近一次交付（以状态为准）'), ('sha','成果指纹'),
+                     ('category','类别'), ('content','记忆'), ('source','依据')]:
+        if r.get(k):
+            lines.append(label+'｜'+r[k])
+    lines.append('最近操作')
+    lines.extend(f"{x['time']} {x['actor']} · {x['action']} {x['note']}" for x in rows[:8])
+    return '\n'.join(lines)
+
+
+def change(db, b, owner=False):
+    action = field(b, 'action', 16)
+    actor = '老板' if owner else field(b, 'actor', 60)
+    require(owner or actor != '老板', '请使用窗口独立代号')
+    note = ''
+    if action in ('建单', '记忆'):
+        task = action == '建单'
+        scope, title = field(b, 'scope', 80), field(b, 'title', 100)
+        kind = 'task' if task else 'memory'
+        for old in latest(db):
+            if (old['kind'], old['scope'], old['title']) == (kind, scope, title) and old['status'] not in ('已验收','已失效'):
+                raise ValueError('已有同名记录，请接续 '+old['id'])
+        r = dict(id=('T' if task else 'M')+secrets.token_hex(5).upper(), rev=0,
+                 kind=kind, title=title, scope=scope, holder='')
+        if task:
+            r.update(status='待领取', goal=field(b,'goal'), next='领取后按验收标准开始')
+        else:
+            category = field(b,'category')
+            require(category in CATEGORIES, '请选择记忆类别')
+            r.update(category=category, status='有效', content=field(b,'content'), source=field(b,'source',500))
+    else:
+        rows = history(db, field(b,'id',24))
+        require(rows, '未找到记录')
+        r = rows[0]
+        require(b.get('rev') == r['rev'], '原单已更新，请刷新后核对版本')
+        status = r['status']
+        if action in ('失效','更新'):
+            require(owner and status == '有效', '仅老板可变更有效记忆')
+            if action == '更新':
+                r.update(content=field(b,'content'), source=field(b,'source',500))
+            else:
+                note = field(b,'note')
+                r.update(status='已失效')
+        elif action == '领取':
+            require(status in ('待领取','待修改','待接手'), '当前状态不能领取')
+            r.update(status='进行中', holder=actor)
+        elif action in ('进度','交接','提交'):
+            require(status == '进行中' and (actor == r['holder'] or (owner and action=='交接')),
+                    '请由原领取人更新，或请老板交接')
+            if action == '提交':
+                text = field(b,'delivery',30000)
+                r.update(status='待验收', delivery=text, sha=digest(text), holder='', next='老板核对本版成果')
+            else:
+                r.update(progress=field(b,'progress'), next=field(b,'next'))
+                if action == '交接':
+                    r.update(status='待接手', holder='')
+        elif action in ('验收','退回'):
+            require(owner and status=='待验收', '只允许老板确认待验收版本')
+            require(b.get('sha')==r['sha']==digest(r['delivery']), '交付内容变化，请重新核对')
+            if action == '验收':
+                r.update(status='已验收', next='已结束')
+            else:
+                note = field(b,'note')
+                r.update(status='待修改', next=note, feedback=note)
+        else:
+            raise ValueError('不支持的操作')
+    r.update(rev=r['rev']+1, actor=actor, time=now(), action=action, note=note)
+    db.execute('INSERT INTO versions VALUES(?,?,?)', (r['id'], r['rev'], json.dumps(r,ensure_ascii=False)))
+    return r
+
+
+def run(body, root=ROOT, owner=False):
+    require(isinstance(body,dict), '需要 JSON 对象')
+    with closing(connect(root)) as db:
+        action = body.get('action')
+        if action=='列表':
+            return latest(db)
+        if action=='查看':
+            rows = history(db, field(body,'id',24))
+            return dict(history=rows, packet=packet(rows))
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            result = change(db,body,owner)
+        # 首次写入后每日留一份独立副本，保留最近 30 个写入日。
+        folder = root/'backups'
+        folder.mkdir(exist_ok=True,mode=0o700)
+        target = folder/(now()[:10]+'.sqlite')
+        if not target.exists():
+            temp = folder/(secrets.token_hex(8)+'.tmp')
+            with closing(sqlite3.connect(temp)) as backup:
+                db.backup(backup)
+            temp.replace(target)
+            for old in sorted(folder.glob('????-??-??.sqlite'))[:-30]:
+                old.unlink(missing_ok=True)
+        return result
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def send(self,status,data):
+        page = isinstance(data,bytes)
+        raw = data if page else json.dumps(data,ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header('Content-Type',('text/html' if page else 'application/json')+'; charset=utf-8')
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Content-Length',str(len(raw)))
+        self.send_header('Content-Security-Policy',"default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        if not secrets.compare_digest(self.headers.get('X-Hub-Key','').encode(), self.server.key):
+            return self.send(403,{'error':'拒绝访问'})
+        if self.path.split('?')[0] != BASE:
+            return self.send(404,{})
+        if self.command=='GET':
+            return self.send(200,PAGE.read_bytes())
+        if self.headers.get('Origin')!=ORIGIN or self.headers.get('Content-Type')!='application/json' or self.headers.get('X-Hub')!='1':
+            return self.send(403,{'error':'请从正式工作台操作'})
+        try:
+            length=int(self.headers.get('Content-Length','0'))
+            require(0<length<=160000,'请求过大或为空')
+            body=json.loads(self.rfile.read(length))
+            self.send(200,run(body, self.server.root, owner=True))
+        except ValueError as e:
+            self.send(400,{'error':str(e)})
+        except (OSError, sqlite3.Error):
+            self.send(503,{'error':'存储异常，请刷新核对原单，勿重复提交'})
+
+    do_POST=do_GET
+
+
+if __name__=='__main__':
+    os.umask(0o077)
+    if sys.argv[1:]==['serve']:
+        server=ThreadingHTTPServer(('127.0.0.1',18963),Handler)
+        server.root=ROOT
+        server.key=(ROOT/'proxy.key').read_bytes().strip()
+        require(len(server.key)==64,'代理凭据未就绪')
+        server.serve_forever()
+    else:
+        try:
+            print(json.dumps(run(json.load(sys.stdin)),ensure_ascii=False,indent=2))
+        except ValueError as e:
+            sys.exit(str(e))

@@ -1,0 +1,66 @@
+"""Install from a clean Mac mini checkout of main. No platform operations."""
+import os
+from pathlib import Path
+import plistlib
+import secrets
+import shlex
+import subprocess
+import sys
+import time
+import urllib.request
+
+from hub import BASE, ROOT
+
+HERE=Path(__file__).resolve().parent
+HOME=Path.home()
+DOMAIN='gui/'+str(os.getuid())
+SSH=['/usr/bin/ssh','-o','BatchMode=yes','-i',str(HOME/'.ssh/xiong_operation_cloud_ed25519')]
+HOST='ubuntu@139.155.148.169'
+
+
+def agent(name,args):
+    label='com.summer.operation.hub-'+name
+    plist=HOME/'Library/LaunchAgents'/(label+'.plist')
+    config=dict(Label=label,ProgramArguments=args,RunAtLoad=True,KeepAlive=True,
+                ThrottleInterval=15,StandardErrorPath=str(ROOT/(name+'.log')))
+    plist.write_bytes(plistlib.dumps(config))
+    subprocess.run(['launchctl','bootout',DOMAIN+'/'+label],capture_output=True)
+    subprocess.run(['launchctl','bootstrap',DOMAIN,str(plist)],check=True)
+
+
+def install():
+    def git(*args):
+        return subprocess.check_output(['git',*args],cwd=HERE,text=True).strip()
+    if HERE!=ROOT.parent/'hub-release/ai-business-center/hub' or git('branch','--show-current')!='main' or git('status','--porcelain') or git('rev-parse','HEAD')!=git('rev-parse','origin/main'):
+        sys.exit('Use clean Mac mini hub-release on main')
+    os.umask(0o077)
+    ROOT.mkdir(mode=0o700,exist_ok=True)
+    key=ROOT/'proxy.key'
+    if not key.exists():
+        key.write_text(secrets.token_hex(32))
+    launcher=HOME/'bin/xiong-hub'
+    launcher.parent.mkdir(exist_ok=True)
+    content='#!/bin/zsh\nexec /usr/bin/python3 '+shlex.quote(str(HERE/'hub.py'))+'\n'
+    if launcher.exists() and launcher.read_text()!=content:
+        sys.exit('Existing launcher differs')
+    launcher.write_text(content)
+    launcher.chmod(0o700)
+    agent('api',['/usr/bin/python3',str(HERE/'hub.py'),'serve'])
+    agent('link',SSH+['-N','-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=30',
+                      '-o','ServerAliveCountMax=3','-R','127.0.0.1:28963:127.0.0.1:18963',HOST])
+    for attempt in range(20):
+        try:
+            req=urllib.request.Request('http://127.0.0.1:18963'+BASE,headers={'X-Hub-Key':key.read_text()})
+            with urllib.request.urlopen(req,timeout=3) as response:
+                if response.status==200:
+                    break
+        except OSError:
+            time.sleep(1)
+    else:
+        sys.exit('Check hub API')
+    subprocess.run(SSH+[HOST,'sudo python3 -c '+shlex.quote((HERE/'gateway.py').read_text())],
+                   input=key.read_bytes(),check=True)
+
+
+if __name__=='__main__':
+    install()

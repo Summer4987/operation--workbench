@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>熊小小 · AI 经营中枢</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#202d39;font:15px/1.65 system-ui,sans-serif;--green:#116455;--line:#e0e6e7}main{max-width:1360px;margin:auto;padding:clamp(12px,2vw,32px)}
+h1,h2,h3,p{margin:0 0 8px}h1{font-size:25px;letter-spacing:1px}h2{font-size:21px}h3{font-size:14px;color:#526571;margin-top:20px}
+header,nav,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:20px}
+small,.sub,time{color:#627483;font-size:13px}button,input,select,textarea{font:inherit;border:1px solid #cfdada;border-radius:9px;background:white;color:inherit;padding:8px 13px;max-width:100%}
+button{cursor:pointer;font-weight:550}button:hover{border-color:var(--green);color:var(--green)}button.primary,button.active{background:var(--green);color:white;border-color:transparent}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}.cards button{text-align:left;padding:14px 20px;border-color:var(--line);font-weight:400}.cards b{display:block;font-size:26px;line-height:1.35;font-variant-numeric:tabular-nums}.cards button:nth-child(3){background:#fff6e4;color:#96560d}
+nav{margin-bottom:14px}nav input{margin-left:auto;flex:1;max-width:340px;min-width:160px}
+.grid{display:grid;grid-template-columns:minmax(260px,34%) 1fr;gap:16px;align-items:start}
+#list,article,dialog{border-radius:14px;border:1px solid var(--line);background:white;min-width:0;overflow-wrap:anywhere}
+#list{max-height:75vh;overflow:auto}#list button{width:100%;border:none;border-bottom:1px solid var(--line);border-radius:0;text-align:left;padding:16px;display:block;overflow-wrap:anywhere}
+#list button.chosen{background:#e6f4ee;box-shadow:inset 4px 0 var(--green)}
+#list strong{display:block;margin:6px 0}article{padding:clamp(16px,2vw,30px)}
+.tag{font-size:12px;padding:3px 8px;color:var(--green);background:#e4f3ed;border-radius:6px}.gold{background:#fff0d4;color:#925312}
+pre{font:inherit;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}#actions{margin:20px 0}details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer}details pre{margin:10px 0;background:#f5f8f8;padding:12px}
+.empty{padding:36px 18px;text-align:center;color:#60747f}dialog{width:min(560px,95%);color:inherit;padding:22px}dialog::backdrop{background:#102d3a66}label{display:block;margin:14px 0;font-weight:550}label>*{display:block;margin-top:6px;width:100%;font-weight:400}textarea{resize:vertical}#error,#alert{color:#ad391b}#alert:not(:empty){padding:12px;background:#fff5e8;margin-bottom:10px}
+@media(max-width:720px){.grid{grid-template-columns:1fr}#list{max-height:235px}.cards{gap:5px}.cards button{padding:9px 4px;text-align:center;font-size:12px}.cards b{font-size:22px}nav input{order:5;flex-basis:100%;max-width:none}button,select{padding:8px;font-size:14px}}
+</style>
+<main>
+<header><div><small>熊小小　/　经营工作台</small><h1>AI 经营中枢</h1></div>
+<div class="row"><button id="reload">刷新</button><button id="memo">＋ 记忆</button><button class="primary" id="new">＋ 新建任务</button></div></header>
+<div id="alert" role="alert"></div><div class="cards" id="cards"></div>
+<nav><button id="tasks">任务中心</button><button id="memories">长期记忆</button><input id="query" type="search" placeholder="搜索单号、门店、内容" aria-label="搜索"><select id="filter" aria-label="筛选"></select></nav>
+<div class="grid"><div id="list"></div><article id="detail">正在读取…</article></div>
+</main>
+<dialog id="modal"><form id="edit"><h2 id="heading"></h2><p class="sub">仅记录经营资料，不执行平台操作。请勿填写密码、密钥或顾客隐私。</p><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">取消</button><button class="primary" id="save">保存</button></div></form></dialog>
+<script>
+const $=id=>document.getElementById(id)
+function node(parent,tag,text,cls=''){
+ const child=document.createElement(tag)
+ child.textContent=text
+ child.className=cls
+ parent.append(child)
+ return child
+}
+function button(p,label,fn,cls=''){const el=node(p,'button',label,cls);el.onclick=fn;return el}
+async function api(body){
+ const response=await fetch('/operation-workbench/hub/',{method:'POST',headers:{'Content-Type':'application/json','X-Hub':'1'},body:JSON.stringify(body)})
+ if(!response.headers.get('Content-Type')?.includes('application/json'))throw Error('无法连接中枢，请检查登录状态或稍后刷新')
+ const out=await response.json()
+ if(!response.ok)throw Error(out.error||'请求失败')
+ return out
+}
+const categories=['老板偏好','门店','商品','经营决策','经验','系统']
+const options={task:['全部任务','待领取','进行中','待接手','待验收','待修改','已验收'],memory:['有效','已失效',...categories]}
+let all=[],kind='task',selected='',seq=0
+function switchTo(k,f='',id=''){
+ kind=k;selected=id;$('query').value=''
+ $('filter').replaceChildren()
+ for(const s of options[k])node($('filter'),'option',s)
+ $('filter').value=f||options[k][0]
+ render()
+}
+async function refresh(id=selected,reset=false){
+ try{
+  all=await api({action:'列表'});$('alert').textContent=''
+  $('cards').replaceChildren()
+  for(const [name,state,k] of [['待接手','待接手','task'],['进行中','进行中','task'],['待验收','待验收','task'],['有效记忆','有效','memory']]){
+   const b=button($('cards'),name,()=>switchTo(k,state))
+   node(b,'b',all.filter(x=>x.status===state).length)
+  }
+  if(reset)switchTo(all.find(x=>x.id===id).kind,all.find(x=>x.id===id).status==='已失效'?'已失效':'',id)
+  else{selected=id;render()}
+ }catch(e){$('alert').textContent=e.message}
+}
+function render(){
+ const f=$('filter').value,q=$('query').value.trim().toLowerCase()
+ $('tasks').className=kind==='task'?'active':''
+ $('memories').className=kind==='memory'?'active':''
+ const rows=all.filter(x=>x.kind===kind&&(f==='全部任务'||x.status===f||(x.status==='有效'&&x.category===f))&&Object.values(x).join(' ').toLowerCase().includes(q))
+ const list=$('list');list.replaceChildren()
+ if(!rows.some(x=>x.id===selected))selected=rows[0]?.id||''
+ for(const x of rows){
+  const b=button(list,'',()=>{selected=x.id;render()},selected===x.id?'chosen':'')
+  node(b,'span',x.status,x.status==='待验收'?'tag gold':'tag')
+  node(b,'small','　'+x.scope)
+  node(b,'strong',x.title)
+  node(b,'small',(x.category||x.holder||x.id)+' · '+x.time.slice(5,16).replace('T',' '))
+ }
+ const current=++seq,d=$('detail');d.replaceChildren()
+ if(!selected){
+  node(list,'div','暂无匹配记录','empty')
+  node(d,'div',kind==='task'?'新建任务，写下要交付的成果和验收标准。':'添加记忆时写明来源，失效后仍可查阅历史。','empty');return
+ }
+ api({action:'查看',id:selected}).then(data=>{if(current===seq)show(data)}).catch(e=>{if(current===seq)d.textContent=e.message})
+}
+function show({history,packet}){
+ const r=history[0],d=$('detail')
+ node(d,'small',r.id+'　·　第 '+r.rev+' 版　·　'+r.status)
+ node(d,'h2',r.title)
+ node(d,'div',[r.scope,r.category,r.holder&&'领取人 '+r.holder,r.time.slice(0,16).replace('T',' ')].filter(Boolean).join('　·　'),'sub')
+ for(const [k,t] of [['goal','要求与验收标准'],['content','记忆内容'],['source','来源依据'],['progress','已完成'],['next','下一步'],['feedback','最近退回意见'],['delivery',['待验收','已验收'].includes(r.status)?'交付正文':'前次交付（已退回）'],['sha','正文校验值 SHA-256'],['note','说明']]){
+  if(r[k]&&!(k==='note'&&r.feedback===r.note)){node(d,'h3',t);node(d,k==='sha'?'small':'pre',r[k])}
+ }
+ const bar=node(d,'div','','row');bar.id='actions'
+ const actions={'待领取':['领取'],'待接手':['领取'],'待修改':['领取'],'进行中':r.holder==='老板'?['进度','交接','提交']:['交接'],'待验收':['验收','退回'],'有效':['更新','失效']}
+ for(const a of actions[r.status]||[])button(bar,a,()=>edit(a,r),'primary')
+ const copy=button(bar,'复制交接记录',async()=>{try{await navigator.clipboard.writeText(packet);copy.textContent='已复制'}catch{handoff.open=true}})
+ const handoff=node(d,'details','');node(handoff,'summary','交接记录 · 可粘贴给新窗口');node(handoff,'pre',packet)
+ if(r.delivery)button(bar,'下载正文',()=>{
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([r.delivery],{type:'text/plain;charset=utf-8'}))
+  a.download=r.id+'-v'+r.rev+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ })
+ node(d,'h3','操作历史')
+ for(const x of history){
+  const item=node(d,'details','')
+  node(item,'summary',x.time.slice(0,16).replace('T',' ')+'　'+x.actor+' · '+x.action+' · v'+x.rev)
+  node(item,'pre',[x.goal,x.content,x.source,x.progress,x.next,x.note,x.delivery].filter(Boolean).join('\n'))
+ }
+}
+const schema={建单:['scope','title','goal'],记忆:['scope','title','category','content','source'],更新:['content','source'],失效:['note'],进度:['progress','next'],交接:['progress','next'],提交:['delivery'],退回:['note']}
+const labels={scope:'项目或门店',title:'标题',goal:'要求与验收标准',category:'类别',content:'记忆内容',source:'来源依据',note:'原因和要求',progress:'已完成的工作',next:'下一步',delivery:'交付正文（最多三万字，可附成果位置）'}
+function edit(action,r={}){
+ $('heading').textContent=({验收:'确认验收当前版本？验收后将结单',领取:'由老板领取这张任务单？',交接:'保存进度并释放给下一个窗口',记忆:'新增长期记忆'})[action]||action
+ $('save').textContent='确认'+action;$('fields').replaceChildren();$('error').textContent=''
+ for(const k of schema[action]||[]){
+  const label=node($('fields'),'label',labels[k])
+  const el=node(label,k==='category'?'select':['scope','title','source'].includes(k)?'input':'textarea','')
+  if(k==='category')categories.forEach(s=>node(el,'option',s))
+  el.name=k;el.required=true;el.rows=k==='delivery'?10:4
+  if(k!=='category')el.maxLength=({scope:80,title:100,source:500,delivery:30000})[k]||4000
+  if(r[k]&&k!=='note')el.value=r[k]
+ }
+ $('edit').onsubmit=async e=>{
+  e.preventDefault();$('save').disabled=true
+  try{
+   const result=await api({action,id:r.id,rev:r.rev,sha:r.sha,...Object.fromEntries(new FormData(e.target))})
+   $('modal').close();await refresh(result.id,true)
+  }catch(err){$('error').textContent=err.message}finally{$('save').disabled=false}
+ }
+ $('modal').showModal()
+}
+$('tasks').onclick=()=>switchTo('task');$('memories').onclick=()=>switchTo('memory')
+$('filter').onchange=render;$('query').oninput=render;$('reload').onclick=()=>refresh()
+$('new').onclick=()=>edit('建单');$('memo').onclick=()=>edit('记忆');$('cancel').onclick=()=>$('modal').close()
+switchTo('task');refresh()
+</script></html>
