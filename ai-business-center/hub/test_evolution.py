@@ -28,6 +28,16 @@ class Evolution(unittest.TestCase):
         e.scan(self.db,hub,self.root,when+'+08:00',self.sent.append,True,dict(total=79,bad=[]))
         return e.view(self.db,hub)
 
+    def test_release_review(self):
+        result=self.scan('2026-12-13T22:01:00')['stability']
+        self.assertEqual(result['status'],'排队中')
+        self.assertNotIn('门店',str(result['data']))
+        result.update(status='已返回',reply='核实重复失败')
+        with self.db:
+            for _ in range(2):
+                e.release_plan(self.db,hub,result)
+        self.assertEqual(len(hub.latest(self.db)),1)
+
     def test_week(self):
         self.scan('2026-12-13T21:59:00')
         self.assertFalse(self.sent)

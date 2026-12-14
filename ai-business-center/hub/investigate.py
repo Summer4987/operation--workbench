@@ -14,7 +14,7 @@ CHECKS=['核对当日营业与缺货时段','对照曝光来源和推广覆盖�
         '核对成本模板、异常订单和优惠承担','核对低分评价中的商品和履约问题']
 METRICS={'orders':'订单','income':'收入','impressions':'曝光','visit_conversion':'进店率',
          'order_conversion':'下单率','profit':'订单毛利','spend':'推广花费','roi':'估算投入产出比','promo_visits':'推广进店','negative':'样本差评'}
-CODES={'orders','ticket','profit','review','snapshot'}
+CODES={'conversion','orders','ticket','profit','review','snapshot'}
 
 
 def fmt(n):
@@ -44,7 +44,7 @@ def report(rows,t):
     if peer is not None:
         lines.append(f'同平台其余 {len(peers)} 家可比店合计订单变化 {peer:+.1f}%，仅作背景。')
         facts['peers_pct']=peer
-    check={'ticket':4,'profit':5,'review':6}.get(t['signal'],0)
+    check={'conversion':3,'ticket':4,'profit':5,'review':6}.get(t['signal'],0)
     deltas=[(ix.pct(a.get(k),b.get(k)),i) for i,k in enumerate(['impressions','visit_conversion','order_conversion'],1)]
     falls=[x for x in deltas if x[0] is not None and x[0]<0]
     if falls and not check:

@@ -129,6 +129,13 @@ def diagnose(rows,s,p,day):
             v,label=min(drops)
             clue=f'末日{label}较上周同日变化 {v}%，先核对营业、库存与活动记录'
         add('orders',2,'连续三天订单低于上周同日',f'近三天 {a:g} 单，上周同期 {b:g} 单，变化 {pct(a,b)}%。',clue)
+    elif (prev['orders']>=20 and curr['orders']<=prev['orders']*.8 and
+          None not in (curr.get('order_conversion'),prev.get('order_conversion')) and
+          0<=curr['order_conversion']<=1 and prev['order_conversion']<=1 and
+          round(prev['order_conversion']-curr['order_conversion'],6)>=.05):
+        add('conversion',2,'单日订单和下单率同时下降',
+            f"订单 {prev['orders']:g} → {curr['orders']:g}，下单率 {prev['order_conversion']:.1%} → {curr['order_conversion']:.1%}。",
+            '核对可售、起送门槛和活动变化')
     if curr.get('profit') is not None and curr['profit']<0:
         add('profit',4,'当日订单毛利为负',f"订单毛利 {curr['profit']:.2f} 元，日报 {curr['orders']:g} 单。",'核对成本模板、优惠承担与异常订单')
     if curr.get('negative',0)>=2:

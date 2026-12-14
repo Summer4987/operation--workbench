@@ -37,6 +37,7 @@ class AutoWatchTest(unittest.TestCase):
         self.m = load()
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
+        self.m.ROOT = base
         self.m.STATE_PATH = base / "auto_state.json"
         self.m.RUNS_PATH = base / "runs.json"
         self.m.LOCK_DIR = base / "lock"
@@ -148,6 +149,32 @@ class AutoWatchTest(unittest.TestCase):
         self.m.STATE_PATH.write_text(json.dumps(state))
         self.run_once(runs(minutes_ago=10))
         self.assertEqual(len(self.calls), 3)
+
+
+    def test_local_recompute_then_ai(self):
+        self.m.now_local=lambda: NOW.replace(hour=21,minute=35)
+        label="com.summer.operation.order-margin"
+        self.launchd={label:("-", "1")}
+        with mock.patch.object(self.m.subprocess,"run") as start:
+            self.assertEqual(self.run_once()["action"],"checking")
+            self.assertEqual(self.run_once()["action"],"checking")
+            start.assert_called_once()
+        self.assertFalse(self.calls)
+        with mock.patch.object(self.m.time,"time",return_value=self.m.time.time()+130):
+            self.assertEqual(self.run_once()["action"],"run")
+            self.run_once()
+        self.assertEqual(len(self.calls),1)
+        self.assertIn("不得再次补跑",self.calls[0][1])
+
+    def test_auth_launch_duplicate(self):
+        self.launchd={"com.summer.operation.realtime-order-income":("-", "1")}
+        with mock.patch.dict(self.m.os.environ,WATCH_PRODUCTION="1"),mock.patch.object(self.m,"contact") as contact:
+            self.run_once(runs(message="门店登录失效"),dry_run=True)
+            contact.assert_not_called()
+            self.run_once()
+            self.run_once()
+            contact.assert_called_once_with("realtime",auth=True)
+        self.assertFalse(self.calls)
 
 
 class NotifierWordingTest(unittest.TestCase):

@@ -276,7 +276,12 @@ def view(db,h):
     waiting=sum(t['status']=='待验收' for t in tasks)
     due=sum(x['status'] in ('待复盘','缺数据') for c in cases for x in c['checks'])
     brief=f"{stamp[:10]} 老板工作台\n"+center.read(db,'team-live','实时快照待刷新')+f"\n待验收 {waiting} 项，超时 {len(late)} 项，跟踪节点待查 {due} 项。"
-    return dict(learning=center.read(db,'bid-learning',{}),cases=cases,clock=CLOCK,roles=ROLES,plans=PLANS,late=late,runs=current,history=runs,brief=brief,
+    import manager
+    assignments=manager.view(db,records)
+    if assignments and assignments[0]['day']>=ix.shift(stamp[:10],-2):
+        w=assignments[0]
+        brief+='\n运营经理 · '+w['day']+' 起跟进 '+str(sum(x['day']==w['day'] for x in assignments))+' 项，优先'+w['jobs'][0]['action']+'。'
+    return dict(assignments=assignments,learning=center.read(db,'bid-learning',{}),cases=cases,clock=CLOCK,roles=ROLES,plans=PLANS,late=late,runs=current,history=runs,brief=brief,
                 stamp=center.read(db,'team-stamp',''),error=center.read(db,'team-error',''))
 
 
@@ -285,9 +290,9 @@ def daily(root,board,day,slot,data):
     if slot=='13:30':
         return meal(root,day,'lunch')
     if slot=='15:00':
-        return data['brief'].splitlines()[-1]
+        return data['brief'].splitlines()[2]
     if slot=='20:30':
-        return meal(root,day,'dinner')+' '+data['brief'].splitlines()[-1]
+        return meal(root,day,'dinner')+' '+data['brief'].splitlines()[2]
     if slot=='21:00':
         return data['brief']
     if board.get('day')!=y or not board.get('trend'):

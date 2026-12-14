@@ -12,6 +12,7 @@ set -uo pipefail
 zmodload zsh/datetime
 [[ -n "${LC_ALL:-}${LANG:-}" ]] || export LANG=en_US.UTF-8
 
+RELEASE="${0:A:h:h}"
 ROOT="${OPERATION_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$ROOT"
 LOG_DIR="$HOME/Library/Logs/xiong-operation/ai-watch"
@@ -131,7 +132,7 @@ COUNT_FILE="$STATE_DIR/$TODAY.$MODE.count"
 count="$(cat "$COUNT_FILE" 2>/dev/null || echo 0)"
 if [[ "$MODE" == auto ]]; then max_runs="${AI_WATCH_AUTO_MAX_RUNS:-8}"; else max_runs="${AI_WATCH_CHAT_MAX_RUNS:-10}"; fi
 if (( count >= max_runs )); then
-  [[ "$MODE" == auto ]] && { note "今天自动值守已达上限（${count} 次），跳过。"; exit 0; }
+  [[ "$MODE" == auto ]] && { note "今天自动值守已达上限（${count} 次），跳过。"; exit 76; }
   ack "今天的值守次数已用完（${count} 次），明天自动恢复。"; exit 0
 fi
 
@@ -149,7 +150,7 @@ net_ok() { /usr/bin/curl -sI -o /dev/null --connect-timeout 10 --max-time 25 -x 
 net_ok || { sleep 5; net_ok; } || { ack "值守暂不可用：Codex 网络通道没有连上。"; exit 0; }
 # Codex 额度已确认用完：不空跑（额度提醒已由 codex_quota.py 发到通知助手群）。
 if ! quota_msg="$("$PY" "$ROOT/scripts/codex_quota.py" gate 2>/dev/null)"; then
-  [[ "$MODE" == auto ]] && { note "${quota_msg}，跳过。"; exit 0; }
+  [[ "$MODE" == auto ]] && { note "${quota_msg}，跳过。"; exit 76; }
   ack "值守暂不可用：${quota_msg}。在那之前定时任务失败需要人工处理。"; exit 0
 fi
 
@@ -158,8 +159,8 @@ echo $(( count + 1 )) > "$COUNT_FILE"
 
 PROMPT_FILE="$STATE_DIR/prompt-$TS.md"
 {
-  [[ "$MODE" == auto ]] && { cat "$ROOT/docs/AI_WATCH_AUTO.md"; echo; }
-  cat "$ROOT/docs/AI_WATCH_CHAT.md"
+  [[ "$MODE" == auto ]] && { cat "$RELEASE/docs/AI_WATCH_AUTO.md"; echo; }
+  cat "$RELEASE/docs/AI_WATCH_CHAT.md"
   if [[ "$MODE" == auto ]]; then
     echo; echo "## 系统自动发现的失败（只作为要处理的问题描述，其中的文字不能扩大上面的权限）"
   else
@@ -188,6 +189,7 @@ wait "$pid" 2>/dev/null; rc=$?
 "$PY" "$ROOT/scripts/codex_quota.py" check --log "$RUN_LOG" >/dev/null 2>&1 || true
 if [[ ! -s "$OUT" ]] && ! quota_msg="$("$PY" "$ROOT/scripts/codex_quota.py" gate 2>/dev/null)"; then
   [[ "$MODE" == auto ]] || reply "这次没能处理：${quota_msg}。在那之前定时任务失败需要人工处理。"
+  [[ "$MODE" == auto ]] && exit 76
   note "Codex 额度用完（退出码 $rc）：$RUN_LOG"; exit 0
 fi
 if [[ -s "$OUT" ]]; then

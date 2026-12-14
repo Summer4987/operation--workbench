@@ -319,6 +319,19 @@ function boss(b){
   }
   const cols=node(host,'div','','cols')
   const main=node(cols,'div',''),side=node(cols,'div','')
+  const managerBox=panel(main,'运营经理 · 主动跟进')
+  if(!data.assignments?.length)sub(managerBox,'完整日报到齐后，10:55 起安排重点排查。')
+  for(const w of (data.assignments||[]).slice(0,12)){
+   const box=node(managerBox,'details','')
+   node(box,'summary',w.day.slice(5)+' '+w.store+' · '+w.platform+' ｜ '+w.result)
+   node(box,'p',w.reason)
+   sub(box,w.checked+' 对比上周同日 · '+w.due+' 复查 · 自然观察')
+   for(const j of w.jobs){
+    node(box,'b',j.role+' · '+j.action)
+    node(box,'p',j.evidence)
+   }
+   button(box,'原单 · '+w.status,()=>tasks('',w.id))
+  }
   const lead=panel(main,'门店调查结果')
   if(!data.cases.length)sub(lead,'点「查一家店」，看看订单、推广和毛利有什么变化。')
   let previous
@@ -404,6 +417,11 @@ function evolutionPanel(b){
   host.replaceChildren()
   const head=panel(host,'系统改进')
   sub(head,'每晚 10 点总结，周日发周报。')
+  if(e.stability?.day){
+   const job=e.stability
+   node(head,'b','每周稳定性评估 · '+job.day+' · '+job.status)
+   node(head,'p',job.reply||'等待模型复核')
+  }
   if(e.error)node(head,'p',e.error,'neg')
   if(e.notice.day)sub(head,'最近周报　'+e.notice.day+'　'+e.notice.status)
   if(e.daily){

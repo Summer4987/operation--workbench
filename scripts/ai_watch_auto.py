@@ -48,7 +48,7 @@ TASK_FAMILY = {tid: fam for fam, row in FAMILIES.items() for tid in row["task_id
 LABEL_FAMILY = {label: fam for fam, row in FAMILIES.items() for label in row["labels"]}
 
 # 需要人亲自处理的情况：通知器已经提醒老板，Codex 介入也解决不了，不浪费一次值守。
-HUMAN_WORDS = ("验证码", "滑块", "安全验证", "重新登录", "掉线", "未登录", "扫码", "_____tmd_____", "x5secdata", "punish")
+HUMAN_WORDS = ("验证码", "滑块", "安全验证", "登录过期", "登录失效", "登录到期", "重新登录", "掉线", "未登录", "扫码", "_____tmd_____", "x5secdata", "punish")
 
 ACTIVE_START, ACTIVE_END = "07:30", "22:30"
 MIN_AGE_SECONDS = 120          # 给任务自身的内部重试留时间
@@ -187,13 +187,81 @@ def build_request(family: str, items: list[dict[str, Any]]) -> str:
 def run_watch(family: str, request: str) -> int:
     env = dict(os.environ, OPERATION_ROOT=str(ROOT), AI_WATCH_MODE="auto",
                AI_WATCH_REQUEST=request, AI_WATCH_TITLE=FAMILIES[family]["name"])
-    return subprocess.run(["/bin/zsh", str(ROOT / "scripts" / "ai_watch_request.zsh")], env=env).returncode
+    return subprocess.run(["/bin/zsh", str(Path(__file__).with_name("ai_watch_request.zsh"))], env=env).returncode
 
 
 def log(message: str) -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     with (LOG_DIR / "watch.log").open("a", encoding="utf-8") as fh:
         fh.write(f"[{now_local():%F %T}] 自动值守：{message}\n")
+
+
+def retry_margin(state, current, rows, dry):
+    """One local recomputation per night. Never retry an unknown submission."""
+    label = "com.summer.operation.order-margin"
+    day = current.strftime("%F")
+    pending = state.get("margin_retry")
+    if not pending and not ("21:32" <= current.strftime("%H:%M") <= "22:10"):
+        return None
+    if label not in rows or dry:
+        return None
+    pid, status = rows[label]
+    if pending:
+        if pending.get("done"):
+            return None
+        elapsed = time.time() - pending["start"]
+        if pid != "-" or elapsed < 90:
+            return "checking"
+        path = ROOT / "outputs/order_margin/days" / (day + ".json")
+        doc = read_json(path, {})
+        stamp = parse_time(doc.get("generated_at"))
+        ok = (status == "0" and doc.get("status") == "complete" and doc.get("date") == day
+              and stamp and stamp.timestamp() >= int(pending["start"]) and doc.get("rows")
+              and all(r.get("status") == "ok" for r in doc["rows"]))
+        pending.update(done=True, verified=bool(ok))
+        return "verified" if ok else "escalate"
+    if pid != "-" or status in ("0", "") or lock_busy() or LOCK_DIR.exists():
+        return None
+    # Reserve before kickstart. Do not kill an existing job or issue a second restart.
+    state["margin_retry"] = dict(start=time.time(), done=False)
+    write_json(STATE_PATH, state)
+    try:
+        rc = subprocess.run(["/bin/launchctl", "kickstart", f"gui/{os.getuid()}/{label}"],
+                            timeout=15, capture_output=True).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        rc = -1
+    log(f"订单毛利本机重算请求返回 {rc}，下轮核对日期、状态及明细。")
+    return "checking"
+
+
+def auth_notice_exists(current, family):
+    path = ROOT / "outputs/ops_notify" / (current.strftime("%F") + ".jsonl")
+    if not path.exists():
+        return False
+    try:
+        for line in reversed(path.read_text().splitlines()):
+            row = json.loads(line)
+            at = parse_time(row.get("at"))
+            text = str(row.get("text", ""))
+            if (at and 0 <= (current-at).total_seconds() <= MAX_AGE_SECONDS
+                    and row.get("channel") == "webhook" and needs_human(text)
+                    and (FAMILIES[family]["name"] in text or "安全验证需处理" in text)):
+                return True
+    except (OSError, ValueError, AttributeError):
+        return True  # unknown receipt
+    return False
+
+
+def contact(family, auth=False):
+    import sys
+    action = ("请在平台官方入口完成登录或验证，勿在群里发送验证码。" if auth else
+              "自动处理未取得恢复确认，请核对任务状态并安排人工处理。")
+    text = f"【技术值守】{FAMILIES[family]['name']}需要协助。\n{action}\n{now_local():%F %T}"
+    try:
+        subprocess.run([sys.executable, str(ROOT / "scripts/ops_notify.py")], input=text,
+                       text=True, timeout=35, capture_output=True, env=dict(os.environ, OPS_NOTIFY_CHANNEL="webhook"))
+    except (OSError, subprocess.TimeoutExpired):
+        log("提醒回执待核实，不自动重发。")
 
 
 def dispatch(args: argparse.Namespace) -> dict[str, Any]:
@@ -208,7 +276,18 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
     state["handled"] = handled
 
     runs = read_json(RUNS_PATH, {"tasks": {}})
-    candidates = [c for c in ledger_candidates(runs, current) + launchd_candidates(launchctl_rows())
+    rows = launchctl_rows()
+    ledger = ledger_candidates(runs, current)
+    launches = launchd_candidates(rows)
+    # A launchd exit can precede the ledger age threshold. Never route an auth failure to AI.
+    for task_id, task in (runs.get("tasks") or {}).items():
+        if not isinstance(task, dict) or task.get("status") != "failed":
+            continue
+        if needs_human(str(task.get("message", "")), task.get("failure_type", "")):
+            for candidate in launches:
+                if TASK_FAMILY.get(task_id) == candidate["family"]:
+                    candidate["human"] = True
+    candidates = [c for c in ledger + launches
                   if c["key"] not in handled]
     result: dict[str, Any] = {"at": f"{current:%F %T}", "candidates": candidates, "action": "none"}
 
@@ -216,6 +295,34 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
         for item in items:
             handled[item["key"]] = f"{time.time():.0f}|{why}"
 
+    enabled = not DISABLED_FLAG.exists() and os.environ.get("AI_WATCH_AUTO_ENABLED", "1") == "1"
+    if not args.seed and enabled and in_active_window(current):
+        # Let in-process and scheduled retries finish before spending an AI call.
+        if os.environ.get("WATCH_PRODUCTION") == "1":
+            observed = state.setdefault("observed", {})
+            ready = []
+            for c in candidates:
+                family = c["family"]
+                running = any(rows.get(label, ("-", ""))[0] != "-" for label in FAMILIES[family]["labels"])
+                if c["human"] or (not running and (c["source"]=="ledger" or
+                        time.time()-observed.setdefault(c["key"], time.time()) >= 110)):
+                    ready.append(c)
+            candidates = ready
+            result["candidates"] = ready
+        margin = [c for c in candidates if c["family"] == "order_margin"]
+        if margin or state.get("margin_retry", {}).get("done") is False:
+            stage = retry_margin(state, current, rows, args.dry_run)
+            if stage in ("checking", "verified"):
+                result["action"] = stage
+                mark(margin, stage)
+                candidates = [c for c in candidates if c not in margin]
+            elif stage == "escalate" and not margin:
+                candidates.append(dict(family="order_margin", source="local", key="margin-check|"+today,
+                                       detail="重算未得到当天完整结果", human=False))
+        retry = state.get("margin_retry", {})
+        if retry.get("done") and not retry.get("verified") and not retry.get("escalated") and not any(c["family"]=="order_margin" for c in candidates):
+            candidates.append(dict(family="order_margin", source="local", key="margin-check|"+today,
+                                   detail="重算未得到当天完整结果", human=False))
     if args.seed:
         mark(candidates, "seed")
         result["action"] = "seeded"
@@ -231,6 +338,13 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
         human = [c for c in candidates if c["human"]]
         if human:
             mark(human, "needs-human")
+            if not args.dry_run and os.environ.get("WATCH_PRODUCTION") == "1":
+                for family in {item["family"] for item in human}:
+                    sent = state.setdefault("auth_contact", {})
+                    if time.time()-sent.get(family,0) >= FAMILY_COOLDOWN_SECONDS and not auth_notice_exists(current,family):
+                        sent[family] = time.time()
+                        write_json(STATE_PATH, state)
+                        contact(family, auth=True)
             log("需要人工处理（通知器已提醒），不唤醒 Codex：" + "；".join(c["key"] for c in human))
         by_family: dict[str, list[dict[str, Any]]] = {}
         for c in candidates:
@@ -241,14 +355,21 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             history = family_runs.get(family, [])
             if len(history) >= FAMILY_DAILY_MAX or state.get("runs", 0) >= DAILY_MAX:
                 mark(items, "daily-limit")
-                log(f"{FAMILIES[family]['name']}今天的自动值守次数已用完，只保留通知。")
+                if not args.dry_run and os.environ.get("WATCH_PRODUCTION")=="1" and family not in state.setdefault("limit_notice",[]):
+                    state["limit_notice"].append(family)
+                    write_json(STATE_PATH,state)
+                    contact(family)
+                log(f"{FAMILIES[family]['name']}今天的自动值守次数已用完。")
                 continue
             if history and time.time() - history[-1] < FAMILY_COOLDOWN_SECONDS:
                 continue  # 刚处理过同一类问题，冷却后再看
             if lock_busy():
                 result["action"] = "busy"
                 break  # 下一轮再试，不标记
-            request = build_request(family, items)
+            if family == "order_margin" and state.get("margin_retry"):
+                request = "订单毛利已尝试本机重算，日期、明细或退出状态未通过。只排查与核实，不得再次补跑。"
+            else:
+                request = build_request(family, items)
             result.update(action="run", family=family, request=request)
             if args.dry_run:
                 break
@@ -257,7 +378,12 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             if rc == BUSY_EXIT:
                 result["action"] = "busy"
                 break
+            if family == "order_margin" and state.get("margin_retry"):
+                state["margin_retry"]["escalated"] = True
             mark(items, f"watched-rc{rc}")
+            if rc != 0:
+                write_json(STATE_PATH, state)
+                contact(family)
             history.append(time.time())
             family_runs[family] = history
             state["runs"] = state.get("runs", 0) + 1

@@ -29,6 +29,9 @@ def work(db,force=False):
             raise
     with db:
         db.execute('BEGIN IMMEDIATE')
+        deferred=center.read(db,'review-deferred')
+        if deferred:
+            evolution.queue_review(db,hub,deferred[0],stamp,deferred[1])
         jobs=center.read(db,'jobs',[])
         for j in jobs:
             if j['status']=='分析中':
@@ -53,6 +56,7 @@ def work(db,force=False):
     with db:
         db.execute('BEGIN IMMEDIATE')
         jobs=center.read(db,'jobs',[])
+        evolution.release_plan(db,hub,job)
         center.write(db,'jobs',[job if j['id']==job['id'] else j for j in jobs])
 
 

@@ -55,8 +55,14 @@ def refresh(db,root,h,stamp,stores=ix.STORES):
                 break
             if a['priority']<2:
                 continue
-            item=create_alert(db,a,h,True)
+            if any(t.get('observed')==day and t.get('signal') and t['scope']==a['store'] and
+                   t['title'].startswith(a['platform']+' · ') for t in h.latest(db)):
+                continue
+            create_alert(db,a,h,True)
             count=sum(r.get('automatic',False) and r.get('observed')==day for r in h.latest(db))
+    if stamp[11:16]>='10:55':
+        import manager
+        manager.schedule(db,h,board,rows,stamp,root)
     return board
 
 
@@ -167,10 +173,14 @@ def alert(board,b,h):
 def execute(job,ai):
     ai.usage_sink=[]
     prompt=('只读分析脱敏门店聚合数字。禁止工具、文件、命令和外部操作。day为昨日，week为上周同日。'
-            'code为snapshot时做常规经营对比，否则指触发的规则，orders为三天订单下滑，review为多条差评，profit为毛利为负，ticket为单均收入下滑。'
+            'code为snapshot时做常规经营对比，否则指触发的规则，conversion为单日订单与下单率下降，orders为三天订单下滑，review为多条差评，profit为毛利为负，ticket为单均收入下滑。'
             '只有两日快照，不推断三天数值或因果。'+('提供两条证据和核查方向。' if job['task']=='诊断' else '独立复核，找反例和数据缺口。')+
             '仅输出180字以内中文，不建议直接操作。'+json.dumps(job['data'],allow_nan=False))
     try:
+        if job['task']=='稳定性评估':
+            prompt=('仅分析七日匿名汇总。禁止调用工具或执行操作。失败记录含重试，后续成功不等于全部恢复。'
+                    '给出一个最值得改进的环节、验证方法与下一版通过标准，少于180字。覆盖不足时说明限制。'
+                    +json.dumps(job['data'],ensure_ascii=False))
         reply=ai.invoke(job['provider'],prompt,timeout=75).strip()
         if not reply:
             raise ValueError('empty')

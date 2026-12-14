@@ -4,19 +4,20 @@
 set -euo pipefail
 ROOT="${OPERATION_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 [[ "$(hostname | tr '[:upper:]' '[:lower:]')" == *mini* ]] || { echo "仅允许在 Mac mini 安装"; exit 64; }
+CODE="${0:A:h:h}"
 LABEL="com.summer.operation.ai-watch-auto"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG_DIR="$HOME/Library/Logs/xiong-operation/ai-watch"
 mkdir -p "$LOG_DIR"
 PYTHON="$ROOT/business-report-dashboard/.venv/bin/python"
 [[ -x "$PYTHON" ]] || PYTHON=/usr/bin/python3
-[[ -e "$ROOT/outputs/ai_watch/auto_state.json" ]] || "$PYTHON" "$ROOT/scripts/ai_watch_auto.py" --seed >/dev/null
-/usr/bin/python3 - "$PLIST" "$LABEL" "$PYTHON" "$ROOT" "$LOG_DIR" <<'PY'
+[[ -e "$ROOT/outputs/ai_watch/auto_state.json" ]] || "$PYTHON" "$CODE/scripts/ai_watch_auto.py" --seed >/dev/null
+/usr/bin/python3 - "$PLIST" "$LABEL" "$PYTHON" "$ROOT" "$LOG_DIR" "$CODE" <<'PY'
 import plistlib, sys
-plist, label, python, root, log = sys.argv[1:]
-plistlib.dump({"Label": label, "ProgramArguments": [python, f"{root}/scripts/ai_watch_auto.py"],
+plist, label, python, root, log, code = sys.argv[1:]
+plistlib.dump({"Label": label, "ProgramArguments": [python, f"{code}/scripts/ai_watch_auto.py"],
                "WorkingDirectory": root, "StartInterval": 120, "RunAtLoad": False,
-               "EnvironmentVariables": {"TZ": "Asia/Shanghai", "PYTHONNOUSERSITE": "1",
+               "EnvironmentVariables": {"OPERATION_ROOT": root, "WATCH_PRODUCTION": "1", "TZ": "Asia/Shanghai", "PYTHONNOUSERSITE": "1",
                                         "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"},
                "StandardOutPath": f"{log}/auto-dispatch.log", "StandardErrorPath": f"{log}/auto-dispatch.err.log"},
               open(plist, "wb"))
@@ -24,3 +25,18 @@ PY
 launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo "已安装：每 2 分钟检查定时任务失败并自动唤醒值守（$LABEL）"
+if [[ "$CODE" == "$HOME/Library/Application Support/xiong-operation/watch-release" ]]; then
+  LABEL="com.summer.operation.watch-release"
+  PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+  /usr/bin/python3 - "$PLIST" "$LABEL" "$PYTHON" "$CODE" "$LOG_DIR" <<'PY'
+import plistlib, sys
+plist,label,python,code,logs=sys.argv[1:]
+with open(plist,'wb') as f:
+    plistlib.dump(dict(Label=label,ProgramArguments=[python,code+'/scripts/watch_release.py'],
+        WorkingDirectory=code,StartCalendarInterval=dict(Weekday=1,Hour=4,Minute=15),
+        EnvironmentVariables=dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin',TZ='Asia/Shanghai'),
+        StandardOutPath=logs+'/release.log',StandardErrorPath=logs+'/release.err.log'),f)
+PY
+  launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
+  launchctl bootstrap "gui/$(id -u)" "$PLIST"
+fi

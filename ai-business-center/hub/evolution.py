@@ -243,6 +243,7 @@ def scan(db,h,root,stamp,send,force=False,inventory=None):
         if sunday:
             history.insert(0,week)
             center.write(db,'evo-notice',dict(day=cutoff,status='发送待核实'))
+            queue_review(db,h,week,stamp,cutoff)
         center.write(db,'evo-history',history[:105])
     if sunday:
         day=cutoff
@@ -259,7 +260,7 @@ def view(db,h):
     learned={m.get('source','').split(' ')[0] for m in records if m['kind']=='memory'}
     drafts=[dict(id=t['id'],title=t['title'],scope=t['scope'],text=suggested_experience(t))
             for t in records if t['status']=='已验收' and t['id'] not in learned]
-    return dict(**center.read(db,'evo-live',{}),drafts=drafts,history=center.read(db,'evo-history',[]),
+    return dict(stability=next((j for j in center.read(db,'jobs',[]) if j['task']=='稳定性评估'),{}),**center.read(db,'evo-live',{}),drafts=drafts,history=center.read(db,'evo-history',[]),
                 notice=center.read(db,'evo-notice',{}),error=center.read(db,'evo-error',''),
                 releases=center.read(db,'evo-releases',[]),links={t['improvement']:t['id'] for t in records if t.get('improvement')})
 
@@ -276,3 +277,31 @@ def plan(db,h,b):
                 return h.change(db,dict(action='建单',scope='内核改进',title=p['title'][:82]+' '+k[:5],
                     goal=r['end']+' '+p['evidence']+' '+p['plan']+' 仅交付改进方案和验证标准，不执行上线或修改规则。'),True,extra={'improvement':k})
     raise ValueError('建议已更新，请刷新后再试')
+
+
+def queue_review(db,h,week,stamp,cutoff):
+    jobs=center.read(db,'jobs',[])
+    ref='稳定性评估 · '+cutoff
+    if any(j['ref']==ref for j in jobs):
+        return
+    today=stamp[:10]
+    data={'有记录天数':week['covered'],'失败记录':week['failed'],'模型失败':week['modelFailures'],
+          '重复退回':week['repeated'],'待核实类别':sum(x['state']=='待核实' for x in week['failures']),
+          '各类别失败次数':sorted([x['count'] for x in week['failures']],reverse=True)}
+    if sum(j['day']==today for j in jobs)>=6:
+        center.write(db,'review-deferred',[week,cutoff])
+        return
+    job=dict(id=key(ref),ref=ref,day=today,task='稳定性评估',provider='Codex',status='排队中',data=data,created=stamp)
+    center.write(db,'jobs',[job]+jobs)
+    center.write(db,'review-deferred',None)
+
+
+def release_plan(db,h,job):
+    if job['task']!='稳定性评估':
+        return
+    if any(t.get('improvement')==job['id'] for t in h.latest(db)):
+        return
+    h.change(db,dict(action='建单',actor='技术值守',scope='内核改进',title=job['ref']+' · 版本核查',
+        goal='核对本周失败记录、修复证据和已验证主分支版本。模型建议仅供核查。'+job['reply']+
+        ' 对比升级前后同类失败率。经开发测试、主分支发布和正式入口回归后记录版本。值守不直接改代码或配置。'),
+        extra=dict(improvement=job['id'],role='技术值守'))

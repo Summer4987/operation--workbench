@@ -139,3 +139,25 @@ class Team(unittest.TestCase):
         self.assertFalse(team.reconcile(doc,'滨江','美团',self.day,dict(orders=28,income=924.89))[1])
         self.assertFalse(team.product({},dict())[1])
         self.assertIn('2 → 1',team.product({'饭':(1,.5)},{'饭':(2,.4)})[0])
+
+    def test_manager_review(self):
+        import manager
+        data=self.api('老板工作台')['assignments']
+        self.assertEqual(len(data),2)
+        self.assertIn('产品经理',[j['role'] for j in data[0]['jobs']])
+        day=ix.shift(self.day,1)
+        board=dict(day=day,issues=[],alerts=[])
+        with self.db:
+            manager.schedule(self.db,hub,board,{},hub.now(),self.source)
+        self.assertIn('缺日报',self.api('老板工作台')['assignments'][0]['result'])
+        rows={('望京',p,d):dict(orders=30,income=300) for p in ix.PLATFORMS for d in (day,ix.shift(day,-7))}
+        with self.db:
+            manager.schedule(self.db,hub,board,rows,hub.now(),self.source)
+        self.assertTrue(all(w['done'] and w['initial'] for w in self.api('老板工作台')['assignments']))
+
+    def test_conversion(self):
+        rows={('望京','美团',d):dict(orders=n,income=20*n,order_conversion=c) for d,n,c in
+              [(self.day,16,.15),(ix.shift(self.day,-7),20,.20)]}
+        self.assertEqual(ix.diagnose(rows,'望京','美团',self.day)[0]['code'],'conversion')
+        rows['望京','美团',self.day]['order_conversion']=None
+        self.assertFalse(ix.diagnose(rows,'望京','美团',self.day))
