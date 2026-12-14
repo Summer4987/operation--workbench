@@ -115,6 +115,8 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         team.tick(conn,hub,srv.root.parent/'production',lambda _:True)
     page.reload()
     page.wait_for_selector('text=总经理汇报')
+    click('推广学习')
+    page.wait_for_selector('#learning')
     page.get_by_text('展开岗位分工与证据').first.click()
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.get_by_text('建立产品经理跟进单').first.click()

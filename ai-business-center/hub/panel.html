@@ -259,6 +259,29 @@ function models(b){
  }
  grid(panel(b,'任务明细'),['日期','来源','任务','执行端','结果','输入','缓存','输出','估算元'],list.map(x=>[x.day,x.ref,x.task,x.provider,x.status,fmt(x.input),fmt(x.cached_input),fmt(x.output),fmt(x.cost,5)]))
 }
+function learningCard(main,learning){
+ const card=panel(main,'推广学习')
+ card.id='learning'
+ sub(card,'午餐 13:25、晚餐 20:25 复盘。先看加价后是否仍慢、降价后是否停花，再看不同日期的同类调整能否通过验证。')
+ if(learning?.disabled)node(card,'p','应用已暂停，继续记录。','neg')
+ if(!learning?.entries?.length){sub(card,learning?.error||'等待本机首次归档。');return}
+ for(const e of learning.entries){
+  const valid=e.shops.filter(r=>!r.excluded)
+  const sum=k=>valid.reduce((v,r)=>v+r[k],0)
+  node(card,'h3',e.day+' · '+e.meal)
+  node(card,'p',valid.length+' 项可复盘，排除 '+(e.shops.length-valid.length)+' 项。严格样本 '+sum('samples')+' 条，本餐可核对的学习调整 '+sum('applied')+' 次。')
+  sub(card,e.next+' 可用规则 '+sum('passed')+' 条。'+(sum('passed')?'仅在同店、同平台、同餐段、同计划与相似缺口下收窄一角。':'目前沿用原盘中规则。'))
+  const details=node(card,'details','')
+  node(details,'summary','展开'+e.meal+'各店记录')
+  for(const r of valid)for(const x of r.decisions||[]){
+    const t=Math.floor(x.half/2)+(x.half%2?':30':':00')
+    node(details,'p',r.name+' '+r.platform+' · '+t+' 起半小时，原价 '+fmt(x.bid/100,2)+' 元，'+(x.delta>0?'加':'降')+Math.abs(x.delta)+' 分改为 '+(Math.abs(x.delta)-10)+' 分。'+x.days+' 对历史记录，训练期平均偏差减少 '+fmt(x.gain*100,1)+'%，最近一对另行通过。')
+  }
+  grid(details,['门店','平台','已确认','加后仍慢','降后未增','短时反向','末次缺口/元','严格样本','次日通过'],[...e.shops].sort((a,b)=>(b.weak||0)-(a.weak||0)).map(r=>[r.name,r.platform,...(r.excluded?['已排除','—','—','—','—','—','—']:[r.edits,r.weak,r.flat,r.flip,fmt(r.endGap==null?null:r.endGap/100,2),r.samples,r.passed])]))
+ }
+ sub(card,'末次缺口为最后观测时的计划减实耗，正数表示落后。旧记录仅作线索，缺数据或余额耗尽排除。新记录须同计划、回读成功且下一轮读数可比。至少三对不同日期，前两对以上平均偏差改善至少 20%，最近一对也改善才可能采用。')
+}
+
 function boss(b){
  const host=node(b,'section','')
  sub(host,'正在核对经营、任务与复查记录…')
@@ -282,7 +305,7 @@ function boss(b){
   for(const [label,n,fn] of [
     ['待验收',waits.length,()=>tasks('待验收')],['进行中',tickets.filter(t=>t.status==='进行中').length,()=>tasks('进行中')],
     ['待领取',tickets.filter(t=>t.status==='待领取').length,()=>tasks('待领取')],['待复查',followups.length,()=>document.getElementById('watch').scrollIntoView()],
-    ['待关注门店',new Set(board.alerts.map(a=>a.store)).size,()=>go('主动诊断')]]){
+    ['推广学习','',()=>document.getElementById('learning').scrollIntoView()],['待关注门店',new Set(board.alerts.map(a=>a.store)).size,()=>go('主动诊断')]]){
    button(bar,label+' '+n,fn)
   }
   const cols=node(host,'div','','cols')
@@ -317,6 +340,7 @@ function boss(b){
     ['start','实际实施日','date',board.today],['reason','采取了什么措施及依据','area'],['goal','判断标准','area']
    ],()=>go('老板工作台')))
   }
+  learningCard(main,data.learning)
   const track=panel(main,'效果跟踪');track.id='watch'
   sub(track,'第 3、7 天比较上周同日，第 14 天比较前两周。缺失不算零。')
   for(const c of data.cases){

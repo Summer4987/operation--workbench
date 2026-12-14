@@ -276,7 +276,7 @@ def view(db,h):
     waiting=sum(t['status']=='待验收' for t in tasks)
     due=sum(x['status'] in ('待复盘','缺数据') for c in cases for x in c['checks'])
     brief=f"{stamp[:10]} 老板工作台\n"+center.read(db,'team-live','实时快照待刷新')+f"\n待验收 {waiting} 项，超时 {len(late)} 项，跟踪节点待查 {due} 项。"
-    return dict(cases=cases,clock=CLOCK,roles=ROLES,plans=PLANS,late=late,runs=current,history=runs,brief=brief,
+    return dict(learning=center.read(db,'bid-learning',{}),cases=cases,clock=CLOCK,roles=ROLES,plans=PLANS,late=late,runs=current,history=runs,brief=brief,
                 stamp=center.read(db,'team-stamp',''),error=center.read(db,'team-error',''))
 
 
@@ -332,11 +332,16 @@ def tick(db,h,root,send):
     runs=center.read(db,'team-clock',{})
     due=[slot for slot,_,_ in CLOCK if slot<=stamp[11:16] and slot not in runs.get(day,{})]
     upgrade='09:30' in runs.get(day,{}) and '项缺失或口径不一致' in runs[day]['09:30']['body']
-    if not upgrade and not due and last and datetime.fromisoformat(stamp)-datetime.fromisoformat(last)<timedelta(minutes=15):
+    if center.read(db,'bid-learning') and not upgrade and not due and last and datetime.fromisoformat(stamp)-datetime.fromisoformat(last)<timedelta(minutes=15):
         return
     board=center.read(db,'board',{})
     rows=ix.read(root,ix.shift(day,-1))[0] if center.read(db,'team-cases',{}) else {}
     snapshot=live(root,day)
+    try:
+        from bid_learning import dashboard
+        learning=dashboard(root)
+    except (ImportError,KeyError,ValueError,TypeError,AttributeError,OSError):
+        learning={'error':'学习记录暂时不可用'}
     msg=''
     with db:
         db.execute('BEGIN IMMEDIATE')
@@ -345,6 +350,7 @@ def tick(db,h,root,send):
             if ix.shift(c['start'],13)>=ix.shift(day,-90):
                 review(c,rows,ix.shift(day,-1))
         center.write(db,'team-cases',cs)
+        center.write(db,'bid-learning',learning)
         center.write(db,'team-live',snapshot)
         center.write(db,'team-stamp',stamp)
         center.write(db,'team-error','')
@@ -412,3 +418,16 @@ def backfill(db,h,root,ai):
         for t,r in items:
             if h.history(db,t['id'])[0]['rev']==t['rev']:
                 save(db,t,compile_case(root,t,r,choices.get(t['id']),'Antigravity',h.now()))
+
+
+def learning_brief(data,stores):
+    lines=['推广学习 · '+('应用已关闭' if data.get('disabled') else '按同店、平台和餐段分别验证')]
+    for entry in data.get('entries',[]):
+        rows=[r for r in entry['shops'] if not stores or any(s in r['name'] for s in stores)]
+        valid=[r for r in rows if not r['excluded']]
+        lines.append(entry['day']+' '+entry['meal']+f" · 复盘 {len(valid)} 项，排除 {len(rows)-len(valid)} 项。"+
+                     f"严格样本 {sum(x['samples'] for x in valid)} 条，次日通过 {sum(x['passed'] for x in valid)} 条规则。")
+        for r in valid if stores else sorted(valid,key=lambda x:-x['weak'])[:3]:
+            lines.append(f"{r['name']} {r['platform']} · 加后仍慢 {r['weak']} 次，降后未增 {r['flat']} 次，短时反向 {r['flip']} 次。")
+    lines.append('以上为相邻读数线索，不能认定操作错误。未通过验证继续用原规则。' if data.get('entries') else '暂无已归档餐段。')
+    return '\n'.join(lines)

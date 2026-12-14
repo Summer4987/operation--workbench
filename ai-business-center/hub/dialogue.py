@@ -78,6 +78,9 @@ def dispatch(db,h,text,channel):
         return {'text':s}
     if not text or text.startswith(('值守','/控','联网搜索')) or QUOTED.search(text):
         return {}
+    if text in ('推广学习','推广学习报告') or (stores and '推广学习' in text and not SENSITIVE.search(text)):
+        from team import learning_brief
+        return reply(learning_brief(center.read(db,'bid-learning',{}),stores))
     if text in ('内核进化','内核日报','每日复盘','内核周报','升级建议','内核体检','内核版本','持续进化'):
         import evolution
         live=center.read(db,'evo-live',{})

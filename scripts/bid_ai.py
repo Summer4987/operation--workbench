@@ -14,7 +14,8 @@ OUT = ai.ROOT / "outputs/bid_ai"
 OPENINGS = {588:"lunch",978:"dinner"}
 REVIEWS = {795:"lunch",1215:"dinner"}
 CHECKS = [*range(645,750,15),*range(1035,1200,15)]
-SLOTS = [*CHECKS,*REVIEWS]
+LEARNING = {805:'lunch',1225:'dinner'}
+SLOTS = [*CHECKS,*REVIEWS,*LEARNING]
 
 
 def shops():
@@ -53,6 +54,14 @@ def main():
     with (OUT/("lock" if live else "test-lock")).open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_NB|fcntl.LOCK_EX)
         ai.usage_sink = []
+        if live and slot in LEARNING:
+            if __package__:
+                from . import bid_learning
+            else:
+                import bid_learning
+            doc=bid_learning.archive(OUT.parent/'bid_learning',now.date(),LEARNING[slot],live=True)
+            print('learning',doc['day'],doc['meal'],len(doc['rows']))
+            return
         if opening:
             path = OUT/(("opening-" if live else "preview-opening-")+opening+".json")
             if live and ai.meal.load(path).get("day")==now.date().isoformat():

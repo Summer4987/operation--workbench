@@ -51,3 +51,7 @@ team=json.loads(call(route,{'action':'老板工作台'}))
 assert len(team['roles'])==6 and len(team['clock'])==7 and not team['error']
 assert '联合调查' in call('/operation-workbench/ops-skills/index.html')
 print('Boss workbench, team schedule and skill verified')
+
+assert '推广学习' in panel and 'learning' in team
+assert '推广学习报告' in call('/operation-workbench/ops-skills/index.html')
+print('Verified promotion learning panel and skill')
