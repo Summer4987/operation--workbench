@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),(key,width)
             if key=='hub':
                 f=p.frame_locator('#hub iframe')
-                f.get_by_text('总经理汇报',exact=True).wait_for()
+                f.get_by_text('门店调查结果',exact=True).wait_for()
                 assert not f.get_by_text('经营驾驶舱',exact=True).count()
                 assert not f.locator('#business .money').count()
                 assert f.locator('body').evaluate('e=>e.scrollWidth<=innerWidth')

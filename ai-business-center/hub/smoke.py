@@ -35,7 +35,7 @@ assert 'hub-handoff' in call('/operation-workbench/ops-skills/index.html')
 print('Navigation and skill verified')
 
 panel=call(route)
-assert all(label in panel for label in ['经营驾驶舱','门店档案','决策追踪','主动诊断','模型与费用'])
+assert all(label in panel for label in ['今日待办','门店档案','决策追踪','主动诊断','模型与费用'])
 board=json.loads(call(route,{'action':'驾驶舱'}))
 assert len(board['profiles'])==16 and not board['health']
 assert len(board['trend'])==14 and board['trend'][-1]['expected']==32
@@ -46,7 +46,7 @@ evo=json.loads(call(route,{'action':'内核进化'}))
 assert 'drafts' in evo and evo['releases']
 print('Evolution and release register available')
 
-assert '老板工作台' in panel and '交代联合调查' in panel
+assert '老板工作台' in panel and '查一家店' in panel
 team=json.loads(call(route,{'action':'老板工作台'}))
 assert len(team['roles'])==6 and len(team['clock'])==7 and not team['error']
 assert '联合调查' in call('/operation-workbench/ops-skills/index.html')

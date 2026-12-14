@@ -29,7 +29,7 @@ pre{font:inherit;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}#actions{m
 <nav><button id="tasks">任务中心</button><button id="memories">长期记忆</button><input id="query" type="search" placeholder="搜索单号、门店、内容" aria-label="搜索"><select id="filter" aria-label="筛选"></select></nav>
 <div class="grid"><div id="list"></div><article id="detail">正在读取…</article></div>
 </section></main>
-<dialog id="modal"><form id="edit"><h2 id="heading"></h2><p class="sub">仅记录经营资料，不执行平台操作。请勿填写密码、密钥或顾客隐私。</p><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">取消</button><button class="primary" id="save">保存</button></div></form></dialog>
+<dialog id="modal"><form id="edit"><h2 id="heading"></h2><p class="sub">请勿填写密码或顾客隐私。</p><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">取消</button><button class="primary" id="save">保存</button></div></form></dialog>
 <script>
 const $=id=>document.getElementById(id)
 function node(parent,tag,text,cls=''){
@@ -83,7 +83,7 @@ function render(){
   node(b,'span',x.status,x.status==='待验收'?'tag gold':'tag')
   node(b,'small','　'+x.scope)
   node(b,'strong',x.title)
-  node(b,'small',(x.category||x.holder||x.id)+' · '+x.time.slice(5,16).replace('T',' '))
+  node(b,'small',((x.category||x.holder)?(x.category||x.holder)+' · ':'')+x.time.slice(5,16).replace('T',' '))
  }
  const current=++seq,d=$('detail');d.replaceChildren()
  if(!selected){
@@ -94,33 +94,36 @@ function render(){
 }
 function show({history,packet}){
  const r=history[0],d=$('detail')
- node(d,'small',r.id+'　·　第 '+r.rev+' 版　·　'+r.status)
+ node(d,'small',r.status)
  node(d,'h2',r.title)
  node(d,'div',[r.scope,r.category,r.holder&&'领取人 '+r.holder,r.time.slice(0,16).replace('T',' ')].filter(Boolean).join('　·　'),'sub')
- for(const [k,t] of [['goal','要求与验收标准'],['content','记忆内容'],['source','来源依据'],['progress','已完成'],['next','下一步'],['feedback','最近退回意见'],['delivery',['待验收','已验收'].includes(r.status)?'交付正文':'前次交付（已退回）'],['sha','正文校验值 SHA-256'],['note','说明']]){
+ for(const [k,t] of [['goal','要做什么'],['content','记忆内容'],['source','来源依据'],['progress','已完成'],['next','下一步'],['feedback','最近退回意见'],['delivery',['待验收','已验收'].includes(r.status)?'处理结果':'上次的结果（已退回）'],['note','说明']]){
   if(r[k]&&!(k==='note'&&r.feedback===r.note)){node(d,'h3',t);node(d,k==='sha'?'small':'pre',r[k])}
  }
  const bar=node(d,'div','','row');bar.id='actions'
  const actions={'待领取':['领取'],'待接手':['领取'],'待修改':['领取'],'进行中':r.holder==='老板'?['进度','交接','提交']:['交接'],'待验收':['验收','退回'],'有效':['更新','失效']}
  for(const a of actions[r.status]||[])button(bar,a,()=>edit(a,r),'primary')
  if(r.status==='已验收'&&!all.some(x=>x.source?.startsWith(r.id+' · ')))button(bar,'沉淀经验',()=>experience(r))
- const copy=button(bar,'复制交接记录',async()=>{try{await navigator.clipboard.writeText(packet);copy.textContent='已复制'}catch{handoff.open=true}})
- const handoff=node(d,'details','');node(handoff,'summary','交接记录 · 可粘贴给新窗口');node(handoff,'pre',packet)
- if(r.delivery)button(bar,'下载正文',()=>{
+ const more=fold(d,'交给其他 AI 或下载')
+ const copy=button(more,'复制交接记录',async()=>{try{await navigator.clipboard.writeText(packet);copy.textContent='已复制'}catch{handoff.open=true}})
+ const handoff=node(more,'details','');node(handoff,'summary','交接记录 · 可粘贴给新窗口');node(handoff,'pre',packet)
+ if(r.delivery)button(more,'下载正文',()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([r.delivery],{type:'text/plain;charset=utf-8'}))
   a.download=r.id+'-v'+r.rev+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
  })
- node(d,'h3','操作历史')
+ const log=fold(d,'编号和操作记录')
+ sub(log,r.id+' · 第 '+r.rev+' 版')
+ if(r.sha)sub(log,'校验值 '+r.sha)
  for(const x of history){
-  const item=node(d,'details','')
+  const item=node(log,'details','')
   node(item,'summary',x.time.slice(0,16).replace('T',' ')+'　'+x.actor+' · '+x.action+' · v'+x.rev)
   node(item,'pre',[x.goal,x.content,x.source,x.progress,x.next,x.note,x.delivery].filter(Boolean).join('\n'))
  }
 }
 const schema={建单:['scope','title','goal'],记忆:['scope','title','category','content','source'],更新:['content','source'],失效:['note'],进度:['progress','next'],交接:['progress','next'],提交:['delivery'],退回:['note']}
-const labels={scope:'项目或门店',title:'标题',goal:'要求与验收标准',category:'类别',content:'记忆内容',source:'来源依据',note:'原因和要求',progress:'已完成的工作',next:'下一步',delivery:'交付正文（最多三万字，可附成果位置）'}
+const labels={scope:'项目或门店',title:'标题',goal:'要做什么',category:'类别',content:'记忆内容',source:'来源依据',note:'原因和要求',progress:'已完成的工作',next:'下一步',delivery:'完成了什么（可附链接）'}
 function edit(action,r={}){
- $('heading').textContent=({验收:'确认验收当前版本？验收后将结单',领取:'由老板领取这张任务单？',交接:'保存进度并释放给下一个窗口',记忆:'新增长期记忆'})[action]||action
+ $('heading').textContent=({验收:'确认完成？确认后将关闭这项任务',领取:'你要接手这项任务吗？',交接:'保存进度，交给别人继续做',记忆:'新增长期记忆'})[action]||action
  $('save').textContent='确认'+action;$('fields').replaceChildren();$('error').textContent=''
  for(const k of schema[action]||[]){
   const label=node($('fields'),'label',labels[k])

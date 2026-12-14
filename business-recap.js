@@ -495,7 +495,7 @@
         <div class="br-detail">
           <div class="br-action-box">
             <div class="br-action-main">
-              <span class="br-action-label">下一步建议</span>
+              <span class="br-action-label">建议</span>
               <p class="br-action-text">${esc(s.story.next)}</p>
               ${old ? `<div class="br-prev-note">上次复盘（${label(previous)}）：当时 ${old.diff == null ? '无对比' : sign(old.diff, 0) + '单'} → 本次 ${s.diff == null ? '无对比' : sign(s.diff, 0) + '单'} · 上次建议「${esc(old.story.next)}」</div>` : ''}
             </div>
@@ -507,7 +507,7 @@
             </label>
           </div>
 
-          ${showPeriodNote ? `<div class="br-period-note"><span>时段拆解</span>${esc(s.story.why)}</div>` : ''}
+          ${showPeriodNote ? `<div class="br-period-note"><span>分时段看</span>${esc(s.story.why)}</div>` : ''}
 
           ${trendCells.length ? `<div class="br-trend-strip">${trendCells.join('')}</div>` : ''}
 
@@ -579,7 +579,7 @@
     const focusRight = renderFocusCard('good', cases.length ? '标杆参考' : '涨幅领先', cases[0] || up[0], isQuick);
     const hasFocus = Boolean(focusLeft || focusRight);
 
-    const providerLabel = r.provider === 'Codex' ? 'AI 洞察' : r.provider;
+    const providerLabel = r.provider === 'Codex' ? 'AI 分析' : r.provider;
     const listItems = choices[filter] || [];
 
     host.innerHTML = `
@@ -592,7 +592,7 @@
           <span class="br-date-pill">对比上周 ${r.base.slice(5)}${r.baseStamp ? ' ' + r.baseStamp : ''}</span>
         </div>
         <div class="br-topbar-right">
-          ${isQuick && dailyIndex >= 0 ? `<button type="button" class="br-jump-daily" data-day="${dailyIndex}">看 ${data.reports[dailyIndex].day.slice(5)} 全天诊断 →</button>` : ''}
+          ${isQuick && dailyIndex >= 0 ? `<button type="button" class="br-jump-daily" data-day="${dailyIndex}">看 ${data.reports[dailyIndex].day.slice(5)} 全天数据 →</button>` : ''}
           <select aria-label="选择复盘日期和时段" id="brPeriod">
             ${data.reports.map((x, i) => `<option value="${i}" ${i === index ? 'selected' : ''}>${label(x)}</option>`).join('')}
           </select>
@@ -603,7 +603,7 @@
 
       ${hasFocus ? `
         <section class="br-focus-section" aria-label="今日重点关注">
-          <div class="br-section-label">今日最先关注</div>
+          <div class="br-section-label">重点门店</div>
           <div class="br-focus-grid">${focusLeft}${focusRight}</div>
         </section>` : ''}
 
@@ -616,7 +616,7 @@
               </button>`).join('')}
             <button type="button" data-filter="案例库" aria-pressed="${filter === '案例库'}">✦ 案例库</button>
           </div>
-          ${filter !== '案例库' ? `<span class="br-toolbar-hint">按单量波动排序 · 点击门店展开原因</span>` : ''}
+          ${filter !== '案例库' ? `<span class="br-toolbar-hint">点店名看详情</span>` : ''}
         </div>
 
         ${filter === '案例库'
@@ -624,12 +624,12 @@
           : `<div class="br-store-list">${listItems.map(s => renderStoreRow(s, r, previous, maxAbsDiff)).join('') || '<div class="br-empty">当前筛选下暂无门店</div>'}</div>`}
       </section>
 
-      <footer class="br-foot">
-        <span>口径说明：统计美团与淘宝闪购，仅上周与本期均有记录计入涨跌。</span>
+      <details class="br-foot"><summary>这些数据怎么算？</summary>
+        <span>只比较美团和淘宝闪购。两周都有记录的门店才算涨跌。</span>
         <span>${isQuick
-          ? '实时快报取整点后 5 分钟内快照；进店、下单、新老客及毛利请看全天复盘。'
-          : '推广费与毛利取各自晚间核算结果；评价均分仅含已收集样本；客诉仅含已分析会话。'}</span>
-      </footer>`;
+          ? '快报取整点后 5 分钟内的数据。更多指标见全天复盘。'
+          : '推广费和毛利用晚间统计，评价和投诉只算已收集和分析的部分。'}</span>
+      </details>`;
 
     host.hidden = false;
   }

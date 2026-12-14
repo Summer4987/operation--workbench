@@ -889,7 +889,7 @@ function priorityItems() {
     {
       type: "未处理订货订单",
       title: dailyOrderPendingSummary?.status === "failed" ? "读取失败" : pendingOrders.count === null ? "读取中" : `${num(pendingOrders.count)} 单`,
-      detail: pendingOrders.count === null ? "等待订货后台同步" : pendingOrders.detail || (pendingOrders.count ? "点击前往订货后台处理待发订单" : "暂无积压订货单"),
+      detail: pendingOrders.count === null ? "等待订货后台同步" : pendingOrders.detail || (pendingOrders.count ? "查看待发货订单" : "暂无积压订货单"),
       level: pendingOrders.count === null ? "warning" : pendingOrders.count ? "danger" : "ok",
       href: "#ordering",
       actionLabel: "去处理订货",
@@ -2146,8 +2146,8 @@ function renderHomeDashboard() {
   function split(key, a, b, metric, time) {
     const fmt = metric==="income" ? brandMoney : n=>num(n)+" 单";
     brandCard(key, a && b ? fmt(a[metric]+b[metric]) : "—", time,
-      [["11 店 · 双平台",a ? fmt(a[metric]) : "待同步",key==="Yesterday"?"daily":"overview"],
-       ["直营 5 店 · 银豹",b ? fmt(b[metric]) : posWait]]);
+      [["11 店 · 两平台",a ? fmt(a[metric]) : "待同步",key==="Yesterday"?"daily":"overview"],
+       ["直营 5 店 · 全渠道",b ? fmt(b[metric]) : posWait]]);
   }
   split("Income",regular,direct,"income",stamp);
   split("Orders",regular,direct,"orders",stamp);
@@ -2157,18 +2157,18 @@ function renderHomeDashboard() {
   const {m,e,unique,spend} = brandPromotion(biddingSnapshot,data.eleme_bid_dashboard,today);
   const partial = m.count!==16 || e.count!==16;
   const stale = !m.fresh || !e.fresh || biddingFetchError || data.elemeFeedFailed;
-  brandCard("Promo",spend==null ? "—" : brandMoney(spend/100),spend==null ? "待同步" : stale ? "最近快照" : partial ? "部分回读" : "今日累计",
-    [["美团 "+m.count+"/16",m.cents == null ? "—" : brandMoney(m.cents/100),"bidding"],["饿了么 "+e.count+"/16",e.cents == null ? "—" : brandMoney(e.cents/100),"eleme-bidding"]]);
+  brandCard("Promo",spend==null ? "—" : brandMoney(spend/100),spend==null ? "待同步" : stale ? "上次数据" : partial ? "部分门店" : "今日累计",
+    [["美团 "+m.count+"/16",m.cents == null ? "—" : brandMoney(m.cents/100),"bidding"],["淘宝闪购 "+e.count+"/16",e.cents == null ? "—" : brandMoney(e.cents/100),"eleme-bidding"]]);
 
   const alerts = priorityItems();
   alerts[0].type = "余额预警";
   alerts[2].type = "未处理订单";
   if (brandStock) Object.assign(alerts[1],{title:brandStock.count+" 项",level:brandStock.count?"warning":"ok",
-    detail:`数量预警 ${brandStock.low} · 到期备货 ${brandStock.due}`});
+    detail:`库存偏低 ${brandStock.low} · 该备货了 ${brandStock.due}`});
   const issues = x=>x.known ? x.issues.size+" 家" : "待同步";
-  alerts.push({type:"调价待处理门店",title:m.known && e.known ? unique+" 家" : "待核对",
+  alerts.push({type:"调价待核对",title:m.known && e.known ? unique+" 家" : "待核对",
     level:unique || !m.known || !e.known ? "warning":"ok", href:!m.issues.size && e.issues.size ? "#eleme-bidding":"#bidding",
-    detail:`美团 ${issues(m)} · 饿了么 ${issues(e)}${stale ? " · 快照":""}`,
+    detail:`美团 ${issues(m)} · 淘宝闪购 ${issues(e)}${stale ? " · 上次数据":""}`,
     names:[...new Set([...m.issues,...e.issues])].join("、")});
   const activeAlerts = alerts.filter((a) => a.level !== "ok");
   const alertTag = document.getElementById("homeAlertSummaryTag");
@@ -2255,7 +2255,7 @@ function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFa
       return;
     }
     container.innerHTML = `
-      <p class="focus-hint">${brandDay(1)} · 16 家门店 · 仅美团和饿了么，直营店不含其他渠道</p>
+      <p class="focus-hint">${brandDay(1)} · 16 家门店 · 只算美团和淘宝闪购</p>
       <div class="clean-table-wrap">
         <table class="clean-table daily-focus">
           <thead>
@@ -2311,20 +2311,20 @@ function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFa
   const focus = homeFocusTab === "attention";
   const displayList = focus ? drops : enriched.sort((a,b) => b.income - a.income);
   const hint = focus ? `${drops.length} 家单量下滑或零单 · 按减少单量排序` :
-    `${displayList.length} 家门店 · 按营业额从高到低排列`;
+    `${displayList.length} 家店，按营业额排序`;
 
   const failBanner = rtFailures.length
     ? `<div class="inline-alert-bar">⚠ ${escapeHtml(rtFailures.map((f) => `${f.platform} 采集缺失 ${num(f.missing_count || 0)} 店`).join("；"))} <a href="#overview">查看详情 →</a></div>`
     : "";
 
   if (!displayList.length) {
-    container.innerHTML = `${failBanner}<div class="empty-line">${rtStores.length ? "可比门店暂无下滑或零单" : "等待今日实时数据快照"}</div>`;
+    container.innerHTML = `${failBanner}<div class="empty-line">${rtStores.length ? "没有掉单或零单的门店" : "等待今天的数据"}</div>`;
     return;
   }
 
   container.innerHTML = `
     ${failBanner}
-    <p class="focus-hint">${escapeHtml(hint)} · 直营总数含京东、堂食等渠道，双平台明细取银豹外卖汇总</p>
+    <p class="focus-hint">${escapeHtml(hint)} · 直营店总额含堂食、京东等收入</p>
     <div class="clean-table-wrap">
       <table class="clean-table live-focus">
         <thead>
