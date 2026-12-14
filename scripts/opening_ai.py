@@ -52,6 +52,30 @@ def history(state, now, meal, observations=False):
     return records
 
 
+def rapid_cap_count(state, now, meal, recent):
+    # Require a real opening, an early observed ceiling, and late underdelivery.
+    start, duration = (630,120) if meal=="lunch" else (1020,180)
+    days = {now.date()-timedelta(days=r[0]):[] for r in recent if r[4] and r[1] is not None}
+    for row in state.get("logs",[]):
+        if row.get("type")!="decision" or row.get("simulation") is not False or row.get("opening"):
+            continue
+        t = datetime.fromtimestamp(row["at"]/1000)
+        m = t.hour*60+t.minute-start
+        if t.date() in days and 0<=m<duration and all(type(row.get(k)) is int for k in ("before","expected","actual")):
+            days[t.date()].append((m,row["before"],row["expected"],row["actual"]))
+    count = 0
+    for points in days.values():
+        points.sort()
+        if not points or points[0][0]>12 or points[-1][0]<duration-12:
+            continue
+        _,_,base,spent = points[0] if meal=="dinner" else (0,0,0,0)
+        _,bid,target,actual = points[-1]
+        if (bid==110 and target>base and 0<=actual-spent<.95*(target-base)
+                and any(m<=15 and b==110 and a<e for m,b,e,a in points)):
+            count+=1
+    return count
+
+
 def prepare(now,meal,data):
     inputs = {}
     for key,value in data.items():
@@ -76,7 +100,7 @@ def prepare(now,meal,data):
         inputs[key] = [tag,base,records[0] if records and records[0][0]==1 else None,
                        len(speeds),round(median(speeds),2) if speeds else None,
                        [r[3] for r in recent],None,None,confirmed,
-                       [[r[1],r[2],r[3]] for r in recent]]
+                       [[r[1],r[2],r[3]] for r in recent],rapid_cap_count(state,now,meal,recent) if confirmed>=3 else 0]
     return inputs
 
 
@@ -89,8 +113,8 @@ def plan(now,meal,inputs,live):
               "只输出JSON对象，键为全部编号字符串，值只能是整数-1、0或1，每档一角。"
               "两个平台都只看同餐段消耗速度和出价，结合昨日和同类日。持续慢则加，显著快则降，矛盾或不足则维持。"
               "输入[平台,上次开场分,昨日[距今天数,开场分,前40分钟内实际与计划消耗比,期间典型出价分,是否同类日],"
-              "近期样本数,近期速度中位数,对应典型出价分列表,有完整实盘开场记录的天数,近七次[开场分,消耗比,典型出价分]]。实盘不足3天时速度包含平台观察值，不推断因果。多次消耗慢且典型出价比开场高时优先上调一档，反之同理。"
-              +json.dumps(dict(enumerate([list(v[:6])+list(v[8:10]) for v in inputs.values()])),allow_nan=False))
+              "近期样本数,近期速度中位数,对应典型出价分列表,有完整实盘开场记录的天数,近七次[开场分,消耗比,典型出价分],同类日首15分钟封顶且末段仍封顶未达95%次数]。至少两次且近期持续慢优先加一档。实盘不足3天时速度包含平台观察值，不推断因果。多次消耗慢且典型出价比开场高时优先上调一档，反之同理。"
+              +json.dumps(dict(enumerate([list(v[:6])+list(v[8:11]) for v in inputs.values()])),allow_nan=False))
     choices = {}
     for provider in ("Codex","Antigravity"):
         try:
@@ -105,11 +129,14 @@ def plan(now,meal,inputs,live):
             choices={}
     for i,(key,(_,base,yesterday,n,speed,_,_,_,confirmed,*_)) in enumerate(inputs.items()):
         delta = choices.get(str(i),0)
+        capped = inputs[key][10] if len(inputs[key])>10 else 0
+        if choices and capped>=2 and confirmed>=3 and speed is not None and speed<.95:
+            delta=1
         # A single slow day is insufficient evidence to increase. Never chase an overspent opening.
         if speed is None or n<3 or (delta>0 and (n<2 or speed>=0.95 or
                 (yesterday and yesterday[2] is not None and yesterday[2]>1.1))):
             delta=0
         if delta<0 and speed<=1 and not (yesterday and yesterday[2] is not None and yesterday[2]>1.1):
             delta=0
-        doc["rows"][key]=dict(base=base,bid=max(30,min(110,base+delta*10)),samples=n,speed=speed,confirmed=confirmed)
+        doc["rows"][key]=dict(base=base,bid=max(30,min(110,base+delta*10)),samples=n,speed=speed,confirmed=confirmed,rapidCaps=capped)
     return doc

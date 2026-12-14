@@ -41,3 +41,12 @@ class Funds(unittest.TestCase):
         self.assertFalse(f.auto_funded("mt",state("267168671|32346101|cpc-manual")))
         self.assertFalse(f.auto_funded("mt",{}))
         self.assertEqual(f.store_name("朝阳门店"),"朝阳门店")
+
+    def test_hours(self):
+        day="2026-12-14"
+        snap=dict(day=day,deliveryHours="自定义时段 10:30-12:00等",bidScope="10:00-14:00")
+        self.assertIn("核实",f.hours_check("mt",{},snap,day,True))
+        self.assertIsNone(f.hours_check("mt",{},snap,day,False))
+        st=dict(delivery=dict(day=day,hours=[[630,750],[1050,1140]]))
+        self.assertEqual(f.hours_check("el",st,{},day,True),"")
+        self.assertIn("17:30",f.hours_check("el",st,{},day,False))

@@ -102,6 +102,33 @@ def flat(state, now, start):
             and len({r["actual"] for r in rows[-3:]})==1)
 
 
+def hours_check(tag, state, snap, day, lunch):
+    start, end = (630,750) if lunch else (1020,1200)
+    if tag=="el":
+        delivery = state.get("delivery") or {}
+        hours = delivery.get("hours") if delivery.get("day")==day else None
+        partial = False
+    else:
+        text = (snap.get("deliveryHours") or "") if snap.get("day")==day else ""
+        delivery = state.get("delivery") or {}
+        if not text and delivery.get("day")==day:
+            text = delivery.get("text") or ""
+        hours = [(int(a)*60+int(b),int(c)*60+int(d))
+                 for a,b,c,d in re.findall(r"(\d{1,2}):(\d\d)\s*[-–—至~]\s*(\d{1,2}):(\d\d)",text)] or None
+        partial = "等" in text or "…" in text
+    if hours is None:
+        return None
+    spans = [(max(a,start),min(b,end)) for a,b in hours if a<end and b>start]
+    if partial and not spans:
+        return None
+    if sum(b-a for a,b in spans)>=end-start:
+        return ""
+    shown = "、".join(f"{a//60:02}:{a%60:02}–{b//60:02}:{b%60:02}" for a,b in spans)
+    if partial:
+        return "仅显示"+shown+"等，需核实完整投放时段"
+    return "调价窗口内可投 "+(shown or "无重叠时段")
+
+
 def main(live=False, probe=False):
     now = datetime.now()
     minute = now.hour*60+now.minute
@@ -117,12 +144,17 @@ def main(live=False, probe=False):
     budgets = budget_map(load(ROOT/"config/promo_budget_overrides.json"),now)
     stores = []
     ids = set(load(EL/"mode.json")["shops"])
+    covered = set()
     for tag,folder,file,field in [("mt",MT,"fleet-public-status.json","id"),("el",EL,"eleme-fleet-status.json","shopId")]:
         for s in load(folder/file).get("stores",[]):
             i = str(s[field])
-            if not i.isalnum() or s.get("paused") or s.get("status")=="inspection_paused" or (tag=="el" and i not in ids):
+            if not i.isalnum() or (tag=="mt" and (s.get("paused") or s.get("status")=="inspection_paused")) or (tag=="el" and i not in ids):
                 continue
             st = load(folder/f"state-{i}.json")
+            if tag=="el":
+                covered.add(i)
+                if i=="1341993161" and (s.get("paused") or (st.get("lastSnapshot") or {}).get("status")=="paused"):
+                    continue
             stores.append((tag,i,s,st,flat(st,ms,start)))
     age = ms-cache.get("at",0)
     urgent = any(tag=="el" and (idle or cache.get("shops",{}).get(i,{}).get("value")==0)
@@ -164,14 +196,26 @@ def main(live=False, probe=False):
         ready = opening_ok(st,day,meal)
         rows[key] = dict(name=name,autoFunded=automatic,value=value,at=at,need=need,status=status,opening=ready,flat=idle,
                          promotion=snap.get("status"),spend=spend)
-        if status and need!=0:
+        prior = old.get("rows",{}).get(key,{})
+        stale = prior.get("stale",0)+1 if status=="待核实" and 0<ms-old.get("at",0)<=6*60000 else int(status=="待核实")
+        hours = hours_check(tag,st,snap,day,lunch)
+        rows[key].update(stale=stale,hours=hours)
+        if hours and need!=0 and snap.get("status")=="running":
+            alerts[key+"时段"] = label+" "+hours
+        change = st.get("externalChange") or {}
+        if start<=change.get("at",0)<=ms:
+            for field,title in (("bid","出价"),("budget","预算")):
+                if field in change:
+                    before,after = change[field]
+                    alerts[key+field+str(change["at"])] = label+f" {title}变化 {before/100:.2f}→{after/100:.2f}元，来源待核实"
+        if status and need!=0 and (status!="待核实" or stale>=3):
             detail = f"余额{value/100:.2f}元，计划还需{need/100:.2f}元" if status=="偏低" else "余额"+status
             alerts[key+status] = label+" "+detail
         if not ready and need!=0 and status!="已用尽" and (620<=minute<=634 or (1008 if tag=="el" else 1035)<=minute<=1039):
             alerts[key+"开场"] = label+" 开场价待确认"
-        if idle and status!="已用尽" and need and (snap.get("status")!="running" or status=="待核实"):
+        if idle and status!="已用尽" and need and (snap.get("status")!="running" or stale>=3):
             alerts[key+"停花"] = label+" 消耗未增长，请核对投放状态"+("" if automatic else "与余额")
-    if error or not stores or sum(t=="el" for t,*_ in stores)!=len(ids) or not any(t=="mt" for t,*_ in stores):
+    if error or not stores or covered!=ids or not any(t=="mt" for t,*_ in stores):
         alerts["覆盖"] = "余额或门店范围未完整核实"
     sent = set(old.get("sent",[]))
     new = alerts.keys()-sent

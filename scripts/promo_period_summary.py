@@ -82,6 +82,8 @@ def build(period: str, now: datetime) -> str:
             mt_adj[e.get("name", "")] = mt_adj.get(e.get("name", ""), 0) + 1
     el = load(ELEME / "eleme-fleet-status.json", {})
     el_stores = el.get("stores", []) if el.get("day") == day else []
+    paused = (load(ELEME/"state-1341993161.json",{}).get("lastSnapshot") or {}).get("status")=="paused"
+    el_stores = [s for s in el_stores if not (str(s.get("shopId"))=="1341993161" and (paused or s.get("paused")))]
     el_adj: dict[str, int] = {}
     for e in events(ELEME / "eleme-fleet-events.jsonl", day, window):
         if e.get("type") == "adjusted":

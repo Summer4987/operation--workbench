@@ -45,3 +45,16 @@ class Opening(unittest.TestCase):
             o.plan(self.now,"dinner",inputs,False)
             for token in ("98765","87654","转化","进店率","下单率"):
                 self.assertNotIn(token,invoke.call_args.args[1])
+
+    def test_live_ceiling_and_fallback(self):
+        rows=[dict(type="decision",simulation=False,before=110,expected=1000,actual=800,
+                   at=int(datetime(2026,12,12,h,m).timestamp()*1000)) for h,m in [(10,40),(12,23)]]
+        recent=[[1,70,.8,110,1]]
+        self.assertEqual(o.rapid_cap_count({"logs":rows},self.now,"lunch",recent),1)
+        rows[-1]["simulation"]=True
+        self.assertEqual(o.rapid_cap_count({"logs":rows},self.now,"lunch",recent),0)
+        inputs={"el:1":["el",70,None,3,.8,[],None,None,3,[],2]}
+        with patch.object(o.ai,"invoke",return_value='{"0":0}'):
+            self.assertEqual(o.plan(self.now,"lunch",inputs,False)["rows"]["el:1"]["bid"],80)
+        with patch.object(o.ai,"invoke",return_value='{}'):
+            self.assertEqual(o.plan(self.now,"lunch",inputs,False)["rows"]["el:1"]["bid"],70)
