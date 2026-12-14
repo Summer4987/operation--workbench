@@ -10,19 +10,7 @@ import reliability
 import schedule
 import team
 
-RULES={
- 2:'platform-recover budget-retry platform-access login-health qwai-phone-health menu-collect page-collect platform-export chat-collect',
- 3:'promo-opening promo-pace promo-budget promo-bid promo-balance',
- 4:'new-launch menu-create menu-update menu-sync menu-availability menu-category campaign-sync campaign-price campaign-gate full-reduction packing-fee region-price store-launch decor-sync review-draft appeal-draft',
- 5:'settlement-check'}
-LEVEL={s:k for k,v in RULES.items() for s in v.split()}
-def catalog():
-    items=[]
-    for path in sorted((evidence.PROJECT/'ops-skills/skills').glob('*/SKILL.md')):
-        key=path.parent.name
-        title=next((l[2:] for l in path.read_text().splitlines() if l.startswith('# ')),key)
-        items.append(dict(skill=key,name=title,level=LEVEL.get(key,1)))
-    return items
+from skill_center import catalog,sweep
 
 def options(jobs):
     known={x['skill']:x['status']=='通过' for x in jobs}
@@ -109,6 +97,7 @@ def refresh(db,h,root,stamp):
                       passed=passed,jobs=jobs,options=options(jobs),version=version,checked=stamp,
                       overdue=stamp>=deadline and passed<len(jobs),status='证据齐全' if passed==len(jobs) else '需补证')
     process_followups(db,h,plans,records)
+    sweep(db,h,root,plans,rows,stamp)
     accounts=materials.compute(root,available,rows,inputs)
     health=reliability.scan(db,h,root,stamp)
     grouped=Counter(x['role'] for v in plans.values() for x in v['jobs'] if x['status']!='通过')

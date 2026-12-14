@@ -184,6 +184,11 @@ def run(body, root=ROOT, owner=False):
             rows = history(db, field(body,'id',24))
             return dict(packet=packet(rows),history=[tv.present(t) for t in rows],brief=tv.summary(rows[0]))
         h=sys.modules[__name__]
+        if action=='技能中心':
+            import skill_center
+            require(owner,'仅限老板操作')
+            db.execute('BEGIN')
+            return skill_center.view(db,h)
         if action=='总经理':
             import director
             db.execute('BEGIN')
@@ -199,7 +204,11 @@ def run(body, root=ROOT, owner=False):
             return center.action(db,body,h,owner,root.parent/'production')
         with db:
             db.execute('BEGIN IMMEDIATE')
-            if action in ('选择核查方案','补充材料'):
+            if action in ('技能运行','技能复核'):
+                import skill_center
+                require(owner,'仅限老板操作')
+                result=skill_center.action(db,h,root.parent/'production',body)
+            elif action in ('选择核查方案','补充材料'):
                 import director,materials
                 require(owner,'仅限老板操作')
                 result=director.choose(db,h,body) if action=='选择核查方案' else materials.submit(db,h,body)
@@ -253,7 +262,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split('?')[0] != BASE:
             return self.send(404,{})
         if self.command=='GET':
-            return self.send(200,PAGE.read_bytes().replace(b'<!--CENTER-->',PAGE.with_name('panel.html').read_bytes()))
+            return self.send(200,PAGE.read_bytes().replace(b'<!--CENTER-->',PAGE.with_name('panel.html').read_bytes()+PAGE.with_name('skill_panel.html').read_bytes()))
         if self.headers.get('Origin')!=ORIGIN or self.headers.get('Content-Type')!='application/json' or self.headers.get('X-Hub')!='1':
             return self.send(403,{'error':'请从正式工作台操作'})
         try:

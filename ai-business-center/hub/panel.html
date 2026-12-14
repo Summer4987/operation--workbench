@@ -89,6 +89,7 @@ function tasks(filter='',id='',kind='task'){switchTo(kind,filter,id);go('协作'
 function profile(name){store=name;go('门店档案')}
 const navItems=[['老板工作台','今日待办'],['主动诊断','看门店'],['协作','任务'],['决策追踪','看效果']]
 const extras=[
+ ['技能中心','技能中心','按岗位运行核查、生成草案和查看复核记录'],
  ['模型与费用','AI 分析结果和费用','看 AI 的回答、使用记录和费用估算'],
  ['运行质量','系统运行情况','查看自动任务失败的原因和后续进展'],
  ['持续进化','改进建议和历史版本','看每周总结、保存经验或查看维护记录']
@@ -109,6 +110,7 @@ function draw(){
  for(const [key,label,hint] of extras)node(button(tools,label,()=>go(key)),'small',hint)
  const b=$('business');b.replaceChildren();b.hidden=tab==='协作';$('original').hidden=!b.hidden
  if(b.hidden)return
+ if(tab==='技能中心'){skillsPanel(b);return}
  if(tab==="持续进化"){evolutionPanel(b);return}
  if(board.health)node(b,'p',board.health,'neg')
  if(!board.profiles){sub(b,'经营日报还没准备好，请稍后刷新。');return}
@@ -409,7 +411,8 @@ function executive(host){
   grid(jobs,['下次计划','任务','负责岗位','状态','需要什么'],d.services.map(x=>[x.at,x.title,x.role,x.state,x.resource]))
   const reg=fold(wrap,'查看权限 · '+d.skills.length+' 项技能')
   sub(reg,'这里列出 AI 可以做的事。已做的事请看调查结果。')
-  grid(reg,['技能','权限'],d.skills.map(x=>[x.name,['','只读或草稿','按授权维护','原推广授权','发布前审批','财务独立确认'][x.level]]))
+  button(reg,'打开技能中心',()=>go('技能中心'))
+  grid(reg,['技能','岗位','权限','核查标准'],d.skills.map(x=>[x.name,x.role,x.mode+' · '+x.access,x.standard]))
  }).catch(()=>sub(wrap,'读取失败，请刷新核对。'))
 }
 

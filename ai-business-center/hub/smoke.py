@@ -65,3 +65,8 @@ assert '单平台主餐' in call('/operation-workbench/ops-skills/index.html')
 print('Verified operating plan, evidence intake, recovery dashboard and skills')
 assert manager['services'] and any(x['title']=='中枢巡检' and x['state']!='未加载' for x in manager['services'])
 print('Production schedule available')
+skills=json.loads(call(route,{'action':'技能中心'}))
+assert len({x['skill'] for x in skills['skills']})==79
+assert all(x['standard'] and x['access'] and x['role'] for x in skills['skills'])
+assert 'skillsPanel' in panel and 'launchSkill' in call('/operation-workbench/ops-skills/index.html')
+print('Verified 79 owner skill routes and skill catalogue link')

@@ -1,0 +1,144 @@
+<style>
+.skillbox{overflow-wrap:anywhere;min-width:0}
+.skillbox label{display:flex;flex-direction:column;gap:5px;margin:9px 0;flex:1 1 156px;min-width:0}
+.skillbox :is(input,select,textarea,canvas){box-sizing:border-box;max-width:100%;min-width:0}
+.skillbox textarea{width:100%;min-height:100px}
+.skillbox pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.65}
+.skillbox details{padding:10px 0;border-top:1px solid #e3e9e6}
+.skillbox summary{cursor:pointer}
+.skillbox canvas{display:block;margin:12px auto}
+</style>
+<script>
+let skillChoice=location.hash.match(/^#skill=([a-z-]+)$/)?.[1]||'',skillScope={}
+if(skillChoice)go('技能中心')
+function localLayout(host,key,v){
+ const files=node(host,'input','');files.type='file';files.accept='image/png,image/jpeg,image/webp';files.multiple=key==='new-banner'
+ sub(host,'选择'+(files.multiple?'两张':'一张')+'已授权原图，仅本机排版。原图和生成图均不上传，交接只包含排版方案。')
+ const target=node(host,'div','')
+ files.onchange=async()=>{
+  target.replaceChildren()
+  try{
+   const list=[...files.files]
+   if(list.length!==(files.multiple?2:1)||list.some(f=>f.size>15000000||!/^image\/(jpeg|png|webp)$/.test(f.type)))throw Error()
+   const cv=node(target,'canvas',''),w=cv.width=v.宽度,h=cv.height=v.高度,m=v.安全边距
+   const pen=cv.getContext('2d'),title=key==='image-fit'?0:Math.min(h*.16,w*.09)
+   pen.fillStyle='#fff8ea';pen.fillRect(0,0,w,h)
+   const col=(w-2*m)/list.length,high=h-2*m-title
+   for(const [i,f] of list.entries()){
+    const im=await createImageBitmap(f),ratio=Math.min(col/im.width,high/im.height)
+    pen.drawImage(im,m+i*col+(col-im.width*ratio)/2,m+(high-im.height*ratio)/2,im.width*ratio,im.height*ratio);im.close()
+   }
+   if(title){
+    pen.fillStyle='#332014';pen.font='bold '+title*.7+'px sans-serif';pen.textAlign='center'
+    pen.fillText(v.标题,w/2,h-m-title*.2,w-2*m)
+   }
+   button(target,'保存 PNG 草图',()=>cv.toBlob(blob=>{
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=key+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+   }))
+  }catch{target.textContent='请核对原图数量和格式，每张不超过 15 MB'}
+ }
+}
+async function skillsPanel(host){
+ const box=node(host,'section','','skillbox')
+ try{
+  const d=await api({action:'技能中心'})
+  if(!box.isConnected)return
+  const find=k=>d.skills.find(x=>x.skill===k)
+  const top=panel(box,'技能中心 · '+d.skills.length+' 项')
+  sub(top,'按门店和业务日核查本机资料。自动巡检只读，确认交接只建复核单。这里不能提交平台操作。')
+  const filters=line(top),q=node(filters,'input','');q.placeholder='搜索工作内容，如新品上架';q.type='search'
+  const role=choose(filters,'岗位',['全部岗位',...new Set(d.skills.map(x=>x.role))],'全部岗位',filter)
+  const choices=node(top,'select','');choices.setAttribute('aria-label','技能名称');choices.style.width='100%'
+  const form=panel(box,''),result=panel(box,'本次结果')
+  result.hidden=true
+  function filter(){
+   const word=q.value.trim().toLowerCase()
+   const synonyms={'新品上架':'new-launch','上新':'new-launch','菜品销量':'dish-sales','销量分析':'dish-sales','菜单检查':'menu-audit','掉线':'login-health','出价':'promo-bid','补跑':'budget-retry','差评回复':'review-draft','经营复盘':'store-deep-review','对账':'settlement-check'}
+   const options=d.skills.filter(x=>(role.value==='全部岗位'||role.value===x.role)&&(!word||x.skill===synonyms[word]||[x.name,x.q,x.group,x.skill,x.standard].join(' ').toLowerCase().includes(word)))
+   choices.replaceChildren()
+   for(const x of options)node(choices,'option',x.role+' · '+x.name+' / '+x.mode).value=x.skill
+   choices.value=[synonyms[word],word,skillChoice,'sales-daily',options[0]?.skill].find(k=>options.some(x=>x.skill===k))||''
+   renderSkill()
+  }
+  function renderSkill(){
+   result.hidden=true;form.replaceChildren()
+   const x=find(choices.value)
+   if(!x){sub(form,'未匹配到技能，请调整关键词或岗位。');return}
+   skillChoice=x.skill
+   node(form,'h2',x.name+' · '+x.mode);sub(form,x.role+'负责，'+x.access)
+   node(form,'p','核查标准　'+x.standard);sub(form,'常见需求　'+x.q)
+   const scope=line(form)
+   function field(p,text){const el=node(p,'label','');node(el,'span',text);return el}
+   const s=choose(field(scope,'门店'),'技能门店',d.stores,skillScope.store||store||d.stores[0],v=>skillScope.store=v)
+   const p=choose(field(scope,'平台'),'技能平台',d.platforms,skillScope.platform||d.platforms[0],v=>skillScope.platform=v)
+   const date=node(field(scope,'业务日'),'input','');date.type='date';date.max=d.today;date.value=skillScope.day||board.day||d.today;date.onchange=()=>skillScope.day=date.value
+   function inputs(parent,sample){
+    const parts=[],row=line(parent)
+    for(const [k,t] of Object.entries(sample)){
+     if(find(k)||k==='核实项'){
+      const child=node(parent,'div','');node(child,'strong',find(k)?.name||k)
+      parts.push([k,inputs(child,t)]);continue
+     }
+     const label=field(row,k),obj=typeof t==='object',bool=typeof t==='boolean'
+     const el=bool?choose(label,k,['请选择','是','否'],'请选择',()=>{}):node(label,obj?'textarea':'input','')
+     if(!bool)el.placeholder=obj?JSON.stringify(t):String(t)
+     if(typeof t==='number'){el.type='number';el.step='any';el.min=0}
+     parts.push([k,()=>{const val=el.value.trim();if(!val||bool&&val==='请选择')throw Error('请填写'+k)
+      return bool?val==='是':obj?JSON.parse(val):typeof t==='number'?Number(val):val}])
+    }
+    return ()=>Object.fromEntries(parts.map(([k,read])=>[k,read()]))
+   }
+   const params=inputs(form,x.example)
+   if(Object.keys(x.example).length)sub(form,'灰字为格式示例，不会代填。请勿输入顾客信息、凭证或验证码。')
+   const msg=sub(form,''),controls=line(form)
+   const run=button(controls,'运行本机核查',async()=>{
+    run.disabled=true;msg.textContent='正在核对…';result.hidden=true
+    try{
+     const v=params(),r=await api({action:'技能运行',skill:x.skill,store:s.value,platform:p.value,day:date.value,version:x.version,params:v,request:crypto.randomUUID()})
+     if(!run.isConnected)return
+     result.hidden=false;result.replaceChildren();receipt(result,r)
+     if(r.ready&&v.宽度)localLayout(result,x.skill,v)
+     if(r.ready&&v['dish-photo'])localLayout(result,'dish-photo',v['dish-photo'])
+     d.history.unshift(r);historyList();msg.textContent=''
+    }catch(e){msg.textContent=e instanceof SyntaxError?'请按示例填写清单或字段组':e.message}
+    finally{run.disabled=false}
+   },'active')
+   button(controls,'补经营资料',()=>go('经营资料'))
+  }
+  function receipt(parent,r){
+   const x=find(r.skill)
+   node(parent,'strong',[r.store,r.platform,r.day,x.name,r.state].join(' · '))
+   sub(parent,r.at.slice(0,16).replace('T',' ')+'　'+r.sources.join('、')+'　'+(r.next||r.decision||''))
+   node(parent,'pre',r.text)
+   if(r.task)button(parent,'查看交接单',()=>tasks('',r.task))
+   if(!r.id||r.decision)return
+   const actions=line(parent),msg=sub(parent,'')
+   for(const decision of r.ready?(x.level===4?['确认交接','退回']:['有用','退回']):['退回']){
+    button(actions,decision==='确认交接'?'确认草案并建复核单':decision,async()=>{
+     if(decision==='确认交接'&&!confirm('仅交接当前范围和版本的草案，不提交平台。确认建单？'))return
+     try{
+      const updated=await api({action:'技能复核',id:r.id,rev:r.rev,fingerprint:r.fingerprint,decision})
+      Object.assign(r,updated);result.hidden=false;result.replaceChildren();receipt(result,r);historyList()
+     }catch(e){msg.textContent=e.message}
+    })
+   }
+  }
+  const auto=panel(box,'自动巡检 · '+d.automatic.length+' 项'),hist=panel(box,'近期核查与复核')
+  function list(p,rows){
+   for(const r of rows){
+    const det=node(p,'details','')
+    node(det,'summary',[r.day,r.store,r.platform,find(r.skill).name,r.decision||r.next||r.state].join(' · '))
+    det.ontoggle=()=>{if(det.open&&det.children.length===1)receipt(node(det,'div',''),r)}
+   }
+  }
+  function historyList(){
+   hist.replaceChildren();node(hist,'h2','近期核查与复核')
+   sub(hist,'最近 '+d.history.length+' 次，已采纳或交接 '+d.history.filter(r=>['有用','确认交接'].includes(r.decision)).length+' 次，退回 '+d.history.filter(r=>r.decision==='退回').length+' 次')
+   list(hist,d.history)
+  }
+  sub(auto,'重点调查每轮补查本地资料，连续三次缺证标明负责岗位。')
+  list(auto,d.automatic);historyList()
+  choices.onchange=renderSkill;q.oninput=filter;filter()
+ }catch(e){sub(box,e.message)}
+}
+</script>

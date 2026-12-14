@@ -174,6 +174,24 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         page.wait_for_selector('#alert:has-text("资料已保存")')
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     assert not errors,errors
+    page.get_by_role('button',name='更多 ▾').click()
+    page.locator('#tools button',has_text='技能中心').click()
+    page.wait_for_selector('.skillbox h2:has-text("79 项")')
+    selector=page.get_by_label('技能名称')
+    assert selector.locator('option').count()==79
+    selector.select_option('sales-daily')
+    page.get_by_label('技能门店').select_option('望京')
+    click('运行本机核查')
+    page.locator('.skillbox pre').first.wait_for()
+    assert '40 单' in page.locator('.skillbox pre').first.inner_text()
+    page.locator('.skillbox input[type=search]').fill('新品上架')
+    assert selector.input_value()=='new-launch'
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.goto(hub.ORIGIN+hub.BASE+'#skill=budget-retry')
+    page.reload()
+    page.wait_for_selector('.skillbox h2:has-text("受控")')
+    assert selector.input_value()=='budget-retry'
+    assert not errors,errors
     browser.close()
     srv.shutdown()
     print('浏览器建单、交接、重载、退回、验收、记忆及手机宽度测试通过')
