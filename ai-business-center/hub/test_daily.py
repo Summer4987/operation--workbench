@@ -41,6 +41,17 @@ class Daily(unittest.TestCase):
         self.chat('作废记忆 '+r['id'])
         self.assertFalse(self.chat('新品上架要求').get('context'))
 
+    def test_antigravity(self):
+        self.chat('以后新品必须先算毛利')
+        self.assertIn('已退出',self.chat('Claude，查看任务')['text'])
+        self.assertNotIn('antigravity',self.chat('反重力，密码12345678'))
+        data=self.chat('Antigravity，望京新品的毛利要求和任务')['antigravity']
+        self.assertEqual(len(data['memories']),1)
+        self.assertEqual(len(data['tasks']),2)
+        self.assertNotIn('goal',data['tasks'][0])
+        self.assertNotIn('summary',data)
+        self.assertIn('antigravity',self.chat('反重力，望京任务'))
+
     def test_owner(self):
         self.assertIn('经营日报',self.chat('昨天生意怎么样？')['text'])
         self.assertIn('请说清',self.chat('查一下','external')['text'])

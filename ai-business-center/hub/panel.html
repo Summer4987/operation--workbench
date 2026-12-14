@@ -106,6 +106,7 @@ function home(b){
  for(const a of board.alerts.slice(0,2))button(node(box,'div','','entry'),a.store+' · '+a.platform+' · '+a.title,()=>go('主动诊断'),'link')
  if(!pending.length&&!board.alerts.length&&!due.length)sub(box,'暂无待验收、待复盘或异常事项。')
  const taskBoard=panel(b,'日常接入与验收')
+ sub(taskBoard,'跨 AI 共享 · Codex、DeepSeek、Antigravity。私聊示例「Antigravity，滨江的调查任务到哪一步了？」')
  sub(taskBoard,'在企微「熊小小助手」私聊发“昨天生意怎么样”，再发“查一下第一项”。调查完成后在通知助手看摘要。')
  for(const t of all.filter(t=>t.scope==='熊小小 AI 经营中枢'&&t.kind==='task'&&!/^第.期/.test(t.title))){
   const bar=line(taskBoard,true);button(bar,t.title,()=>tasks('',t.id),'link');node(bar,'span',t.status,'tag')

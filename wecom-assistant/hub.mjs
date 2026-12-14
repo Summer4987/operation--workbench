@@ -15,6 +15,17 @@ export async function hubAnswer(payload,config=settings(),call=llm,entry=path.jo
   let data;
   try {data=JSON.parse((await cmd).stdout);}
   catch {return {text:'经营中枢暂时不可用，未确认写入。请先查原单，避免重复操作。'};}
+  if(data.antigravity){
+    if(config.WECOM_MEMORY_MODEL_CONSENT!=='1')return {text:'当前未启用企业记忆模型共享。'};
+    try{
+      const task=promisify(execFile)('/usr/bin/python3',[path.join(path.dirname(entry),'agy_chat.py')],{timeout:27000,maxBuffer:32768});
+      task.child.stdin.on('error',()=>{});
+      task.child.stdin.end(JSON.stringify(data.antigravity));
+      const reply=(await task).stdout.trim();
+      if(!reply)throw Error('empty');
+      return {text:'Antigravity 只读分析\n'+reply};
+    }catch{return {text:'Antigravity 暂未返回结果。没有派单或更改业务，可直接查经营记忆和任务列表。'};}
+  }
   if(data.deepseek){
     if(config.WECOM_MEMORY_MODEL_CONSENT!=='1'||new URL(config.AGENT_LLM_BASE_URL||'https://api.deepseek.com').origin!=='https://api.deepseek.com')
       return {text:'当前未启用企业记忆模型共享。可直接查经营记忆与任务列表。'};

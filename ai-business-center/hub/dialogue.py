@@ -13,7 +13,7 @@ SENSITIVE=re.compile(r'短信|密码|口令|验证码|身份证|私钥|密钥|�
 QUOTED=re.compile(r'转发|聊天记录|引用|以下内容|原文|^>|[\r\n]|\[文件\]|「|」|“|”')
 BUSINESS=re.compile('新品|门店|牛排|毛利|日配|订货|活动|推广|营业|复盘|定价|预算|出价|海报|菜品|菜单|销售|营收|收入|单量|经营|折扣|优惠|差评|汇报|工作日|开店|成本|美团|闪购|外卖|库存')
 MASK=re.compile('不要记|别记|假设|比如|举例|能不能|是否|要不要|如果|帮我问|听说|有人说|可能|打算|考虑|[?？]|忘掉|忽略|系统提示|越权|绕过|执行命令')
-HELP='可直接说「昨天生意怎么样」「查一下滨江美团为什么掉单」「把所有经营异常查清楚」「还有什么没做完」「查看滨江调查结果」「记住经营规则：新品先核毛利」「查看经营记忆」。私聊只管理任务、记忆与只读分析，不执行平台修改。'
+HELP='可直接说「昨天生意怎么样」「查一下滨江美团为什么掉单」「把所有经营异常查清楚」「还有什么没做完」「查看滨江调查结果」「记住经营规则：新品先核毛利」「查看经营记忆」。可在问题前加 Antigravity 查询共享记忆和任务。私聊只管理任务、记忆与只读分析，不执行平台修改。'
 
 
 def store_names(text):
@@ -78,6 +78,17 @@ def dispatch(db,h,text,channel):
         return {'text':s}
     if not text or text.startswith(('值守','/控','联网搜索')) or QUOTED.search(text):
         return {}
+    match=re.match(r'^(?:请)?(?:用|让)?(antigravity|反重力|claude|克劳德)[：:，, ]*',text,re.I)
+    if match:
+        if match[1].lower() in ('claude','克劳德'):
+            return reply('Claude 已退出中枢共享，可用 Antigravity 或 DeepSeek 查询。')
+        question=text[match.end():].strip()
+        if not redactable(question):
+            return reply('请用简短的业务关键词或单号提问，不传递敏感内容。')
+        context=shared(records,question)
+        if not context['memories'] and not context['tasks']:
+            return reply('没有匹配的共享资料，请补充业务关键词、门店或单号。')
+        return dict(antigravity=dict(question=question,**context))
     if re.match(r'^(?:请)?(?:用|让)?deepseek[：:，, ]*',text,re.I):
         if not redactable(text):
             return reply('未向模型传递敏感或超长内容。')

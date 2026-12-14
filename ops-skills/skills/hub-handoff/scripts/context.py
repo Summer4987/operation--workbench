@@ -1,4 +1,4 @@
-"""Minimal, read-only operational context for trusted Codex and Claude clients."""
+"""Minimal, read-only operational context for trusted Codex and Antigravity clients."""
 import json
 import subprocess
 import sys
