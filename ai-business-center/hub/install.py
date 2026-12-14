@@ -26,9 +26,28 @@ def agent(name,args,interval=None):
     if interval:
         config.pop('KeepAlive')
         config.update(StartInterval=interval,EnvironmentVariables={'TZ':'Asia/Shanghai','PYTHONNOUSERSITE':'1','OPERATION_ROOT':str(ROOT.parent/'production')})
-    plist.write_bytes(plistlib.dumps(config))
-    subprocess.run(['launchctl','bootout',DOMAIN+'/'+label],capture_output=True)
-    subprocess.run(['launchctl','bootstrap',DOMAIN,str(plist)],check=True)
+    payload=plistlib.dumps(config)
+    target=DOMAIN+'/'+label
+    if plist.exists() and plist.read_bytes()==payload:
+        # Reuse a loaded tunnel. Restart the API only, never kill a running analysis.
+        loaded=subprocess.run(['launchctl','print',target],capture_output=True)
+        if loaded.returncode==0:
+            if name=='api':
+                subprocess.run(['launchctl','kickstart','-k',target],check=True)
+            elif name=='worker':
+                subprocess.run(['launchctl','kickstart',target],check=True)
+            return
+    plist.write_bytes(payload)
+    subprocess.run(['launchctl','bootout',target],capture_output=True)
+    # launchd bootout can return while the old service is still unloading.
+    for attempt in range(10):
+        proc=subprocess.run(['launchctl','bootstrap',DOMAIN,str(plist)],capture_output=True)
+        if proc.returncode==0:
+            return
+        if proc.returncode!=5:
+            break
+        time.sleep(0.5)
+    sys.exit(f'{label} load failed: {proc.stderr.decode()}')
 
 
 def install():

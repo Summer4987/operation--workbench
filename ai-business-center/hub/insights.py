@@ -128,7 +128,7 @@ def diagnose(rows,s,p,day):
         if drops:
             v,label=min(drops)
             clue=f'末日{label}较上周同日变化 {v}%，先核对营业、库存与活动记录'
-        add('orders',2,'连续三天订单下滑',f'近三天 {a:g} 单，上周同期 {b:g} 单，变化 {pct(a,b)}%。',clue)
+        add('orders',2,'连续三天订单低于上周同日',f'近三天 {a:g} 单，上周同期 {b:g} 单，变化 {pct(a,b)}%。',clue)
     if curr.get('profit') is not None and curr['profit']<0:
         add('profit',4,'当日订单毛利为负',f"订单毛利 {curr['profit']:.2f} 元，日报 {curr['orders']:g} 单。",'核对成本模板、优惠承担与异常订单')
     if curr.get('negative',0)>=2:

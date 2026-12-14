@@ -27,7 +27,8 @@ def assess(decisions,rows,day):
 
 def create_alert(db,item,h,auto):
     title=item['platform']+' · '+item['title']
-    records=[r for r in h.latest(db) if r['kind']=='task' and r['title']==title and r['scope']==item['store']]
+    records=[r for r in h.latest(db) if r['kind']=='task' and r['scope']==item['store']
+             and (r['title']==title or (r.get('signal')==item['code'] and r['title'].startswith(item['platform']+' · ')))]
     for r in records:
         if r['status']!='已验收' or r.get('observed')==item['day']:
             return r

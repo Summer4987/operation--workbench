@@ -184,7 +184,7 @@ function experience(r){
 function signal(b,a){
  const x=panel(b),head=line(x,true)
  node(head,'h2',a.store+' · '+a.platform+' · '+a.title)
- const task=all.find(t=>t.scope===a.store&&t.title===a.platform+' · '+a.title&&t.kind==='task'&&(t.status!=='已验收'||t.observed===a.day))
+ const task=all.find(t=>t.scope===a.store&&(t.title===a.platform+' · '+a.title||(t.signal===a.code&&t.title.startsWith(a.platform+' · ')))&&t.kind==='task'&&(t.status!=='已验收'||t.observed===a.day))
  node(head,'span',task?task.status:'待核对',task?'tag':'tag gold')
  node(x,'p',a.evidence);sub(x,a.check)
  const r=line(x)
