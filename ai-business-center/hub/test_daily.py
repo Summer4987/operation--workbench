@@ -51,7 +51,8 @@ class Daily(unittest.TestCase):
         self.assertIn('沿用',self.chat('新建任务：准备圣诞活动')['text'])
         self.assertIn('圣诞',self.chat('还有哪些任务没做完')['text'])
         self.assertIn('清河',self.chat('查一下清河美团为什么掉单')['text'])
-        self.assertEqual(len(hub.latest(self.db)),4)
+        self.assertIn('已建待办',self.chat('帮我在经营中枢建立一个圣诞节营销策划任务')['text'])
+        self.assertEqual(len(hub.latest(self.db)),5)
         self.assertFalse(self.chat('别查清河经营异常'))
 
     def test_flow(self):

@@ -115,7 +115,8 @@ def dispatch(db,h,text,channel):
         pending=sum(t['status']=='待验收' for t in tasks)
         return dict(text=quick(board)+f'\n另有 {pending} 份成果待验收。发「查一下第一项」继续排查，发「待验收」查看交付。',focus=board.get('alerts',[])[:1])
     if re.search('中枢进度|打通了哪些|哪些没打通|接通情况|接入进度',text):
-        return reply('\n'.join(x['title']+' · '+x['status']+' · '+x['id'] for x in tasks if x['scope']=='熊小小 AI 经营中枢') or '暂无接入记录。')
+        entries=[x for x in records if x['kind']=='task' and x['scope']=='熊小小 AI 经营中枢' and not re.match('第.期',x['title'])]
+        return reply('\n'.join(x['title']+' · '+x['status']+' · '+x['id']+'\n'+(x.get('delivery') or x.get('progress') or x['next']).split('\n')[0][:105] for x in entries) or '暂无接入记录。')
     if re.search(r'还有.*(没做完|没完成|待办|没办完)|待验收|哪些.*任务|待办清单|我的待办|中枢任务|任务列表|需要我.*(决定|处理)|交代.*(进度|完成)',text):
         current=[t for t in tasks if t['status']!='已验收' and ('待验收' not in text or t['status']=='待验收')]
         current.sort(key=lambda t:t['status']=='待验收')
@@ -133,7 +134,9 @@ def dispatch(db,h,text,channel):
         return dict(text=quick(board)+'\n可直接说「查一下第一项」或「把所有经营异常查清楚」。',focus=board.get('alerts',[])[:1])
     if re.search('决策进度|决策效果|待复盘|决策追踪',text):
         return reply('\n'.join(d['scope']+' · '+d['title']+' · '+('已复盘' if d.get('closed') else d['result']['status']) for d in board.get('decisions',[])[:10]) or '暂无决策记录。')
-    new=re.match(r'^(?:请|帮我|给我)?(?:在中枢)?(?:新建任务|建立任务|建个任务|建个待办|加个待办|创建任务|增加待办)[：:，, ]*(.+)',text)
+    new=re.match(r'^(?:请|帮我|给我)?(?:在(?:经营)?中枢)?(?:新建任务|建立任务|建个任务|建个待办|加个待办|创建任务|增加待办)[：:，, ]*(.+)',text)
+    if not new:
+        new=re.fullmatch(r'(?:请|帮我|给我)?(?:在(?:经营)?中枢)?(?:新建|建|建立|创建|增加)(?:一个|个|一张)?(.{2,180}?)(?:的)?(?:任务|待办|任务单)',text)
     intent=bool(re.search('调查|排查|查一下|查查|查清|分析|查下|查一查|为什么|怎么掉|怎么降|查第一项',text))
     if re.search('不要|别查|不用|取消|不查|别建|不需要|不用查',text):
         return {}
@@ -148,7 +151,7 @@ def dispatch(db,h,text,channel):
         t=h.change(db,dict(action='建单',title=goal[:90],goal=goal,scope=scope),True)
         return reply('已建待办 '+t['id']+'，需要人工或编程窗口接手。没有执行平台操作。')
     follow=text in ('你帮我查一下','查一下怎么回事','查一下','帮我查一下','查一下第一项','查一下，查清楚告诉我','查第一项','继续调查','查清楚告诉我','查一下，查清楚后告诉我')
-    if intent and (follow or re.search('经营异常|所有异常|几个异常|全部异常|个经营问题',text) or
+    if (intent or follow) and (follow or re.search('经营异常|所有异常|几个异常|全部异常|个经营问题',text) or
                    (stores and re.search('订单|毛利|掉单|收入|下滑|生意|经营|客单|单量|销量|差评|下单|怎么掉|怎么降|经营情况',text))):
         if re.search('订货|充值|调整预算|改价|发布|执行|提交|财务|实时|今天|近一个月|上个月',text):
             return {}
@@ -176,6 +179,9 @@ def dispatch(db,h,text,channel):
             return reply('请分门店或平台查询，每次最多 32 项。')
         items=[center.create_alert(db,a,h,False) for a in wanted]
         return reply('已核对原单，未重复派单。新的只读调查完成后发到通知助手。\n'+'\n'.join(t['scope']+' '+t['title']+' · '+t['status']+' '+t['id'] for t in items[:12]))
+    if re.search('经营调查通知|调查发了吗|调查汇报情况',text):
+        notices=center.read(db,'notices',[])
+        return reply('\n'.join(n['created'][:16].replace('T',' ')+' '+n['status']+' · '+str(len(n['items']))+' 项' for n in notices[-6:]) or '暂无调查通知。')
     if SENSITIVE.search(text):
         return {}
     context=shared(records,text)
