@@ -37,6 +37,7 @@ class Evolution(unittest.TestCase):
             for _ in range(2):
                 e.release_plan(self.db,hub,result)
         self.assertEqual(len(hub.latest(self.db)),1)
+        self.assertTrue(hub.tv.system(hub.latest(self.db)[0]))
 
     def test_week(self):
         self.scan('2026-12-13T21:59:00')

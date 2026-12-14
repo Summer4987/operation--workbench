@@ -13,7 +13,7 @@ SENSITIVE=re.compile(r'短信|密码|口令|验证码|身份证|私钥|密钥|�
 QUOTED=re.compile(r'转发|聊天记录|引用|以下内容|原文|^>|[\r\n]|\[文件\]|「|」|“|”')
 BUSINESS=re.compile('新品|门店|牛排|毛利|日配|订货|活动|推广|营业|复盘|定价|预算|出价|海报|菜品|菜单|销售|营收|收入|单量|经营|折扣|优惠|差评|汇报|工作日|开店|成本|美团|闪购|外卖|库存')
 MASK=re.compile('不要记|别记|假设|比如|举例|能不能|是否|要不要|如果|帮我问|听说|有人说|可能|打算|考虑|[?？]|忘掉|忽略|系统提示|越权|绕过|执行命令')
-HELP='可发「老板日报」「联合调查滨江美团」「滨江团队报告」。可直接说「昨天生意怎么样」「查一下滨江美团为什么掉单」「把所有经营异常查清楚」「还有什么没做完」「查看滨江调查结果」「记住经营规则：新品先核毛利」「查看经营记忆」。可在问题前加 Antigravity 查询共享记忆和任务。私聊只管理任务、记忆与只读分析，不执行平台修改。'
+HELP='可发「等我确认」「系统记录」「老板日报」「联合调查滨江美团」「滨江团队报告」。可直接说「昨天生意怎么样」「查一下滨江美团为什么掉单」「把所有经营异常查清楚」「还有什么没做完」「查看滨江调查结果」「记住经营规则：新品先核毛利」「查看经营记忆」。可在问题前加 Antigravity 查询共享记忆和任务。私聊只管理任务、记忆与只读分析，不执行平台修改。'
 
 
 def store_names(text):
@@ -48,10 +48,13 @@ def quick(board):
     return text+'\n'+('\n'.join(f"{x['store']}{x['platform']}：{x['evidence']}" for x in alerts[:5]) if alerts else '现有数据未触发重点提醒。')
 
 
+import task_view as tv
+
+
 def selected_tasks(records,text):
     ids=set(re.findall(r'T[0-9A-F]{10}',text.upper()))
     stores=store_names(text)
-    return [r for r in records if r['kind']=='task' and (not ids or r['id'] in ids)
+    return [r for r in records if r['kind']=='task' and (r['id'] in ids if ids else not tv.system(r))
             and (not stores or r['scope'].rstrip('店') in stores)
             and ('美团' not in text or '美团' in r['title'])
             and (not re.search('淘宝|闪购|饿了么',text) or '淘宝' in r['title'])]
@@ -144,14 +147,14 @@ def dispatch(db,h,text,channel):
             return reply(result)
     if not stores and re.search('昨天.*生意',text) and re.search('关注|处理|决定',text):
         pending=sum(t['status']=='待验收' for t in tasks)
-        return dict(text=quick(board)+f'\n另有 {pending} 份成果待验收。发「查一下第一项」继续排查，发「待验收」查看交付。',focus=board.get('alerts',[])[:1])
-    if re.search('中枢进度|打通了哪些|哪些没打通|接通情况|接入进度',text):
-        entries=[x for x in records if x['kind']=='task' and x['scope']=='熊小小 AI 经营中枢' and not re.match('第.期',x['title'])]
-        return reply('\n'.join(x['title']+' · '+x['status']+' · '+x['id']+'\n'+(x.get('delivery') or x.get('progress') or x['next']).split('\n')[0][:105] for x in entries) or '暂无接入记录。')
-    if re.search(r'还有.*(没做完|没完成|待办|没办完)|待验收|哪些.*任务|待办清单|我的待办|中枢任务|任务列表|需要我.*(决定|处理)|交代.*(进度|完成)',text):
-        current=[t for t in tasks if t['status']!='已验收' and ('待验收' not in text or t['status']=='待验收')]
-        current.sort(key=lambda t:t['status']=='待验收')
-        return reply(f'未结事项 {len(current)} 项。\n'+'\n'.join(f"{x['scope']} · {x['title']}｜{x['status']} {x['id']}" for x in current[:14])+'\n发「查看 单号」看进度和成果。')
+        return dict(text=quick(board)+f'\n有 {pending} 项等你确认。发「等我确认」看结果。',focus=board.get('alerts',[])[:1])
+    if re.search('系统记录|中枢进度|打通了哪些|哪些没打通|接通情况|接入进度',text):
+        entries=[x for x in records if tv.system(x)]
+        return reply('\n'.join(tv.name(x)+' · '+tv.label(x) for x in entries) or '暂无接入记录。')
+    if re.search(r'还有.*(没做完|没完成|待办|没办完)|待验收|等我确认|哪些.*任务|待办清单|我的待办|中枢任务|任务列表|需要我.*(决定|处理)|交代.*(进度|完成)',text):
+        current=[t for t in tasks if t['status']!='已验收' and (not re.search('待验收|等我确认',text) or t['status']=='待验收')]
+        current.sort(key=lambda t:t['status']!='待验收')
+        return reply(f'共 {len(current)} 项。\n'+'\n'.join(f"{x['scope'] if x['scope']!=tv.SCOPE else '全品牌'} · {tv.name(x)}｜{tv.label(x)} {x['id']}" for x in current[:14])+'\n发「查看 单号」看进度和成果。')
     if re.search(r'\bT[0-9A-F]{10}|T[0-9A-F]{10}',text,re.I) or re.search('调查结果|排查结果|调查进度|查得怎么样|查到哪|查完了吗',text):
         if not re.search('T[0-9a-fA-F]{10}',text):
             tasks=[t for t in tasks if t.get('signal')]
@@ -160,7 +163,7 @@ def dispatch(db,h,text,channel):
         t=tasks[0]
         if len(tasks)>1:
             return reply('\n'.join(r['id']+' '+r['title'] for r in tasks[:8])+'\n请发「查看 单号」。')
-        return reply(f"{t['scope']} · {t['title']} · {t['status']}\n{t['id']} 第{t['rev']}版\n"+(t.get('delivery') or t.get('progress') or t['goal'])[:1900]+'\n'+t['next'])
+        return reply(f"{t['scope']} · {tv.name(t)} · {tv.label(t)}\n"+((tv.summary(t) if '完整报告' not in text else '') or t.get('delivery') or t.get('progress') or t['goal'])[:1900]+(f"\n看详情请发「完整报告 {t['id']}」" if tv.summary(t) and t.get('delivery') and '完整报告' not in text else f"\n{t['id']}"))
     if re.search('昨天.*(生意|经营概况|经营情况|生意如何)|经营日报|经营异常有哪些|今天有什么异常|看.*经营异常|今天有.*要关注',text) and not stores:
         return dict(text=quick(board)+'\n可直接说「查一下第一项」或「把所有经营异常查清楚」。',focus=board.get('alerts',[])[:1])
     if re.search('决策进度|决策效果|待复盘|决策追踪',text):
@@ -178,16 +181,16 @@ def dispatch(db,h,text,channel):
         scope=stores[0] if len(stores)==1 else '全品牌'
         prior=next((x for x in tasks if x['title']==goal[:90] and x['scope']==scope and x['status']!='已验收'),None)
         if prior:
-            return reply('沿用原单 '+prior['id']+' · '+prior['status'])
+            return reply('沿用原单 '+prior['id']+' · '+tv.label(prior))
         t=h.change(db,dict(action='建单',title=goal[:90],goal=goal,scope=scope),True)
-        return reply('已建待办 '+t['id']+'，需要人工或编程窗口接手。没有执行平台操作。')
+        return reply('已建待办 '+t['id']+'，还没人接手，店铺设置未变。')
     follow=text in ('你帮我查一下','查一下怎么回事','查一下','帮我查一下','查一下第一项','查一下，查清楚告诉我','查第一项','继续调查','查清楚告诉我','查一下，查清楚后告诉我')
     if (intent or follow) and (follow or re.search('经营异常|所有异常|几个异常|全部异常|个经营问题',text) or
                    (stores and re.search('订单|毛利|掉单|收入|下滑|生意|经营|客单|单量|销量|差评|下单|怎么掉|怎么降|经营情况',text))):
         if re.search('订货|充值|调整预算|改价|发布|执行|提交|财务|实时|今天|近一个月|上个月',text):
             return {}
         if board.get('day')!=ix.shift(today,-1) or center.read(db,'health',''):
-            return reply('没有最新完整的巡检快照，未派单。')
+            return reply('昨天的数据还没收齐，暂时没安排调查。')
         alerts=board.get('alerts',[])
         if follow:
             focus=center.read(db,'focus:'+channel,{})
@@ -209,7 +212,7 @@ def dispatch(db,h,text,channel):
         if len(wanted)>32:
             return reply('请分门店或平台查询，每次最多 32 项。')
         items=[center.create_alert(db,a,h,False) for a in wanted]
-        return reply('已核对原单，未重复派单。新的只读调查完成后发到通知助手。\n'+'\n'.join(t['scope']+' '+t['title']+' · '+t['status']+' '+t['id'] for t in items[:12]))
+        return reply('已核对原单，未重复派单。新的只读调查完成后发到通知助手。\n'+'\n'.join(t['scope']+' '+tv.name(t)+' · '+tv.label(t)+' '+t['id'] for t in items[:12]))
     if re.search('经营调查通知|调查发了吗|调查汇报情况',text):
         notices=center.read(db,'notices',[])
         return reply('\n'.join(n['created'][:16].replace('T',' ')+' '+n['status']+' · '+str(len(n['items']))+' 项' for n in notices[-6:]) or '暂无调查通知。')

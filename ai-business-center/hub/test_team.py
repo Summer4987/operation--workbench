@@ -71,7 +71,7 @@ class Team(unittest.TestCase):
         def send(text):
             return dialogue.conversation(hub,self.root,dict(channel='owner',event=text,text=text))
         self.assertNotIn('只读调查',send('不要联合调查清河').get('text',''))
-        self.assertIn('只读调查',send('最近清河生意不好，帮我查清楚，给我一个改善方案')['text'])
+        self.assertIn('不改店铺设置',send('最近清河生意不好，帮我查清楚，给我一个改善方案')['text'])
         self.run_jobs()
         self.assertIn('技术值守',send('清河美团团队报告')['text'])
         self.assertIn('老板工作台',send('老板日报')['text'])

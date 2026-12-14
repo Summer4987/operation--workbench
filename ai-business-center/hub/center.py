@@ -118,7 +118,7 @@ def action(db,b,h,owner,root):
             origin=d
         else:
             history=h.history(db,field(b,'id'))
-            require(history and history[0]['status']=='已验收','仅可从已验收任务沉淀')
+            require(history and history[0]['status']=='已验收' and not h.tv.system(history[0]),'只能保存已完成的经营任务经验')
             origin=history[0]
         return h.change(db,dict(action='记忆',scope=origin['scope'],title='复盘 · '+origin['title'][:75]+' '+origin['id'],
                          category='经验',source=origin['id']+' · 老板确认',content=field(b,'content')),True)

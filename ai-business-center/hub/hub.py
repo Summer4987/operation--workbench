@@ -1,5 +1,6 @@
 """熊小小一期。每次修改新增完整版本，SQLite 事务内检查领取人和版本。"""
 import center
+import task_view as tv
 import evolution
 import team
 import hashlib
@@ -75,6 +76,15 @@ def packet(rows):
     return '\n'.join(lines)
 
 
+def complete_system(db,b,r,owner,actor):
+    require(not owner and actor.startswith('Codex·') and tv.system(r),'只有维护程序可以归档系统任务')
+    releases=center.read(db,'evo-releases',[])
+    require(releases and releases[0]['state']=='回归及正式入口通过' and
+            releases[0]['version']==b.get('release'),'请先核对当前线上版本和测试结果')
+    r.update(status='系统已完成',systemWork=True,verification=field(b,'verification'),
+             release=b['release'],next='',holder='')
+
+
 def change(db, b, owner=False, extra=None):
     action = field(b, 'action', 16)
     actor = '老板' if owner else field(b, 'actor', 60)
@@ -85,12 +95,14 @@ def change(db, b, owner=False, extra=None):
         scope, title = field(b, 'scope', 80), field(b, 'title', 100)
         kind = 'task' if task else 'memory'
         for old in latest(db):
-            if (old['kind'], old['scope'], old['title']) == (kind, scope, title) and old['status'] not in ('已验收','已失效'):
+            if (old['kind'], old['scope'], old['title']) == (kind, scope, title) and old['status'] not in ('已验收','已失效','系统已完成'):
                 raise ValueError('已有同名记录，请接续 '+old['id'])
         r = dict(id=('T' if task else 'M')+secrets.token_hex(5).upper(), rev=0,
                  kind=kind, title=title, scope=scope, holder='')
         if task:
-            r.update(status='待领取', goal=field(b,'goal'), next='领取后按验收标准开始')
+            system=b.get('systemWork') is True
+            require(not system or (not owner and actor.startswith('Codex·') and scope==tv.SCOPE),'系统任务只能由维护程序创建')
+            r.update(status='待领取', goal=field(b,'goal'), next='',systemWork=system)
         else:
             category = field(b,'category')
             require(category in CATEGORIES, '请选择记忆类别')
@@ -99,9 +111,14 @@ def change(db, b, owner=False, extra=None):
         rows = history(db, field(b,'id',24))
         require(rows, '未找到记录')
         r = rows[0]
-        require(b.get('rev') == r['rev'], '原单已更新，请刷新后核对版本')
+        require(b.get('rev') == r['rev'], '任务有新进展，请刷新后再试')
         status = r['status']
-        if action in ('失效','更新'):
+        if tv.system(r):
+            require(not owner,'系统维护由程序处理，无需你确认')
+        if action=='系统归档':
+            require(status=='待验收' and b.get('sha')==r['sha']==digest(r['delivery']),'任务已变更，请重新检查结果')
+            complete_system(db,b,r,owner,actor)
+        elif action in ('失效','更新'):
             require(owner and status == '有效', '仅老板可变更有效记忆')
             if action == '更新':
                 r.update(content=field(b,'content'), source=field(b,'source',500))
@@ -113,17 +130,19 @@ def change(db, b, owner=False, extra=None):
             r.update(status='进行中', holder=actor)
         elif action in ('进度','交接','提交'):
             require(status == '进行中' and (actor == r['holder'] or (owner and action=='交接')),
-                    '请由原领取人更新，或请老板交接')
+                    '请让负责人更新进度，或由老板转交任务')
             if action == '提交':
                 text = field(b,'delivery',30000)
-                r.update(status='待验收', delivery=text, sha=digest(text), holder='', next='老板核对本版成果')
+                r.update(status='待验收', delivery=text, sha=digest(text), holder='', next='请查看结果，确认完成或退回修改')
+                if tv.system(r):
+                    complete_system(db,b,r,owner,actor)
             else:
                 r.update(progress=field(b,'progress'), next=field(b,'next'))
                 if action == '交接':
                     r.update(status='待接手', holder='')
         elif action in ('验收','退回'):
-            require(owner and status=='待验收', '只允许老板确认待验收版本')
-            require(b.get('sha')==r['sha']==digest(r['delivery']), '交付内容变化，请重新核对')
+            require(owner and status=='待验收' and not tv.system(r), '只有老板可以确认经营任务的结果')
+            require(b.get('sha')==r['sha']==digest(r['delivery']), '结果已更新，请重新查看')
             if action == '验收':
                 r.update(status='已验收', next='已结束')
             else:
@@ -146,10 +165,10 @@ def run(body, root=ROOT, owner=False):
             import dialogue
             return dialogue.shared(latest(db),field(body,'query',380))
         if action=='列表':
-            return latest(db)
+            return [tv.present(t) for t in latest(db)]
         if action=='查看':
             rows = history(db, field(body,'id',24))
-            return dict(history=rows, packet=packet(rows))
+            return dict(packet=packet(rows),history=[tv.present(t) for t in rows],brief=tv.summary(rows[0]))
         h=sys.modules[__name__]
         if action=='老板工作台':
             db.execute('BEGIN')

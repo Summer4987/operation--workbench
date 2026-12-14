@@ -1,0 +1,106 @@
+"""Readable task summaries. Keep the original delivery and version history intact."""
+import re
+
+SCOPE = '熊小小 AI 经营中枢'
+# Reviewed pre-classification titles only. New tasks always carry an explicit flag.
+LEGACY = {
+    '第一期交付与验收':'搭建任务中心',
+    '第二期 · 门店档案和经营决策':'记录各店情况和经营决定',
+    '第三期 · 主动诊断和经验沉淀':'自动发现异常并记录处理办法',
+    '第四期 · 经营驾驶舱和模型协作':'接入经营看板和多个 AI',
+    '第五至八期 · 岗位协作与老板工作台':'把门店调查和待办放在一起',
+    '内核持续进化与版本回退':'检查系统更新并保留旧版',
+    '跨 AI 共享企业记忆和任务':'换个 AI 也能接着做',
+    '日常对话沉淀经营记忆':'记住日常对话中的经营要求',
+    '调查后主动汇报':'调查结束后自动发报告',
+    '企微一句话管理中枢':'在企微里查任务、安排工作',
+    '自动领取与深入调查':'自动调查门店异常',
+    '双平台推广策略学习与回放验证':'回看美团和淘宝闪购的调价效果',
+    '企微手机端新版私聊收发验证':'测试手机企微能否收到回复',
+}
+WORDS = {'待领取':'待安排','待接手':'等人接手','待修改':'需要修改','进行中':'正在处理',
+         '待验收':'等你确认','已验收':'已完成','系统已完成':'系统已完成'}
+
+
+def system(t):
+    if t.get('kind')=='task' and t.get('scope')=='内核改进' and t.get('improvement'):
+        return True
+    return (t.get('kind')=='task' and t.get('scope')==SCOPE and not t.get('signal')
+            and t.get('systemWork', t.get('title') in LEGACY) is True)
+
+
+def label(t):
+    if system(t):
+        return {'待验收':'等待系统验证','待领取':'尚未开始','已验收':'已完成'}.get(t['status'],WORDS.get(t['status'],t['status']))
+    return WORDS.get(t['status'],t['status'])
+
+
+def name(t):
+    if t.get('improvement'):
+        return t['title'].removesuffix(' '+t['improvement'][:5])
+    if system(t):
+        return LEGACY.get(t['title'],t['title'])
+    return {'经营报表覆盖和财务口径补齐':'核对各店报表，补齐算净利润需要的成本',
+            '美团 · 核查下单环节和单量差异':'美团 · 查下单页变化和两张报表的订单差异',
+            '美团 · 单日订单和下单率同时下降':'美团 · 订单少了，下单率也降了'}.get(t['title'],t['title'])
+
+
+def summary(t):
+    if system(t):
+        if t.get('verification'):
+            return t['verification']
+        if t['title']=='企微手机端新版私聊收发验证' and t['status']=='待领取':
+            return '服务端已通过测试。还需用手机给熊小小工作助手发「接通情况」，看能否收到回复。'
+        return ''
+    if t['status']=='待领取':
+        goal=t.get('goal','')
+        coverage=re.fullmatch(r'(\d+月\d+日)毛利覆盖(\d+)/(\d+)，(\d+)项单量不同，(\d+)项仅收入不同。核实门店覆盖、统计时间和金额口径。补充按平台的商品明细及租金、人工、水电、损耗等实际成本后再核算净利。不得自动修改财务数据。',goal)
+        if coverage:
+            day,have,total,orders,income=coverage.groups()
+            return (f'{day}应有 {total} 份毛利数据，收到 {have} 份。{orders} 份订单数对不上，另有 {income} 份收入对不上。'
+                    '先核对门店、统计时间和金额，再补齐各平台商品明细、租金、人工、水电和损耗，最后算净利润。只查账，不改账。')
+        mismatch=re.fullmatch(r'关联 T[0-9A-F]+。核对(.+?)美团可售库存、起送门槛、活动叠加与结算页变动。核对日报(\d+)单与毛利表(\d+)单的统计范围、退款、预订单和时点。只读补证，不自动操作平台。',goal)
+        if mismatch:
+            return (f'日报有 {mismatch[2]} 单，毛利表有 {mismatch[3]} 单。先查退款、预订单和统计时间，'
+                    f'再对比 {mismatch[1]}的库存、起送价、优惠和结算页。只查看，不改店铺设置。')
+    if not t.get('signal') or t['status'] not in ('待验收','已验收'):
+        return ''
+    body=t.get('delivery','')
+    date=re.search(r'｜(\d{4}-\d\d-\d\d) 对比 (\d{4}-\d\d-\d\d)',body)
+    if not date:
+        return ''
+    lines=[f'{date[1][5:]} 和上周同一天（{date[2][5:]}）相比']
+    for k,unit in [('订单','单'),('收入','元'),('下单率','%'),('订单毛利','元'),('推广花费','元')]:
+        row=re.search(r'^'+k+r' ([\d,.]+)%? → ([\d,.]+)%?$',body,re.M)
+        if row:
+            lines.append(f'{k}从 {row[1]}{unit} 变为 {row[2]}{unit}')
+    if '建议核对下单页库存、起送门槛和活动叠加' in body:
+        lines.append('\n建议先查有没有缺货、起送价是否变了、优惠能否一起用。原因还没确定。')
+    return '\n'.join(lines) if len(lines)>2 else ''
+
+
+def plain(text):
+    for old,new in [
+        ('实时快照 · ','已收到 '),('店平台组合，已覆盖小计','份门店数据（按平台分别统计），合计'),
+        ('核对库存、起送和活动门槛','查库存、起送价和优惠条件'),
+        ('对照同餐消耗与进店，不自动追加预算','比较同一餐段的推广费和进店人数，不加预算'),
+        ('仍需排查，优先复核原单','问题还在，先看上次的调查'),
+        ('先核对下单页库存、起送门槛和活动叠加','先查有没有缺货、起送价是否变化、优惠能否一起用'),
+        ('报表对齐前保留各自口径','两张报表的数据先分开看'),
+        ('确认原因后仅试一项改动，以订单和订单毛利复查，未确认前维持现状','查明原因后一次只改一项，再看订单和毛利有没有改善'),
+        ('条诊断提示','项异常提醒'),('差异需核对统计范围，不等于漏单','先核对两张表的统计范围，再判断有没有漏单'),
+        ('复盘覆盖','已检查'),('个岗位待补证','个岗位还要补充资料')]:
+        text=text.replace(old,new)
+    return text
+
+
+def clock_body(body):
+    # Old summaries mixed maintenance and business. Keep the source in the archive.
+    body=re.sub(r'待验收 \d+ 项，超时 \d+ 项，跟踪节点待查 \d+ 项。','',body)
+    return plain(body.strip()) or '已检查任务进度，最新数量见今日待办。'
+
+
+def present(t):
+    if t['kind']!='task':
+        return t
+    return dict(t,systemWork=system(t),displayTitle=name(t),displayStatus=label(t))

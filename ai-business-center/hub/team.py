@@ -190,7 +190,7 @@ def review(c,rows,day):
 def chat(db,h,text,stores):
     if text in ('老板日报','老板工作台','团队进度','总经理日报'):
         data=view(db,h)
-        return data['brief']+'\n'+'\n'.join(x['scope']+' '+x['platform']+' '+x['status']+' '+x['plan'] for x in data['cases'][:4])
+        return data['brief']+'\n'+'\n'.join(x['scope']+' '+x['platform']+' '+h.tv.label(x)+' '+x['plan'] for x in data['cases'][:4])
     if len(stores)!=1:
         if text.startswith(('联合调查','团队调查')):
             return '请指定一家门店，例如联合调查滨江美团。'
@@ -200,7 +200,7 @@ def chat(db,h,text,stores):
         if not cases:
             return '尚无该店团队报告。'
         c=cases[0]
-        return c['scope']+' '+c['day']+' '+c['platform']+' '+c['status']+'\n'+'\n'.join(x['role']+' · '+x['detail'] for x in c['steps'])+'\n'+c['plan']
+        return c['scope']+' '+c['day']+' '+c['platform']+' '+h.tv.label(c)+'\n'+'\n'.join(x['role']+' · '+x['detail'] for x in c['steps'])+'\n'+c['plan']
     if not re.search('联合调查|团队调查|总经理.*(?:查|分析)|改善方案|菜品优化|推广复盘|毛利排查',text):
         return
     if re.search('取消|模拟|可以吗|？|不需要|不要|别查|假设|如果|不用|例如|能否|是否|记住|以后|查看|为什么要|新建任务|建个任务|创建任务|新建待办',text):
@@ -208,7 +208,7 @@ def chat(db,h,text,stores):
     focus=next((x for x in PLANS if x in text),PLANS[0])
     platforms=[p for p in ix.PLATFORMS if p in text or (p=='淘宝闪购' and '饿了么' in text)] or ix.PLATFORMS
     items=[assign(db,h,dict(scope=stores[0],platform=p,focus=focus)) for p in platforms]
-    return '已核对原单，按昨日数据只读调查。\n'+'\n'.join(t['title']+' '+t['status']+' '+t['id'] for t in items)+'\n发「'+stores[0]+'团队报告」查看结果。'
+    return '按昨天的数据调查，不改店铺设置。\n'+'\n'.join(h.tv.name(t)+' '+h.tv.label(t)+' '+t['id'] for t in items)+'\n发「'+stores[0]+'团队报告」查看结果。'
 
 
 def live(root,day):
@@ -231,7 +231,7 @@ def live(root,day):
         return '未匹配到实时门店数据'
     def value(k):
         return num(ix.total(ix.number(r.get(k)) for r in items))
-    return f"{at[11:16]} 实时快照 · {n}/32 店平台组合，已覆盖小计 {value('orders')} 单，{value('income')} 元。"
+    return f"{at[11:16]} 已收到 {n}/32 份门店数据（按平台分别统计），合计 {value('orders')} 单，{value('income')} 元。"
 
 
 def meal(root,day,period):
@@ -258,7 +258,7 @@ def overdue(tasks,stamp):
 def view(db,h):
     stamp=h.now()
     records_all=h.latest(db)
-    tasks=[t for t in records_all if t['kind']=='task']
+    tasks=[t for t in records_all if t['kind']=='task' and not h.tv.system(t)]
     records={r['id']:r for r in tasks}
     cases=[]
     for c in center.read(db,'team-cases',{}).values():
@@ -272,12 +272,22 @@ def view(db,h):
     cases.sort(key=lambda c:c['at'],reverse=True)
     late=overdue(tasks,stamp)
     runs=center.read(db,'team-clock',{})
+    for slots in runs.values():
+        for item in slots.values():
+            item['body']=h.tv.clock_body(item['body'])
     current=runs.get(stamp[:10],{})
     waiting=sum(t['status']=='待验收' for t in tasks)
     due=sum(x['status'] in ('待复盘','缺数据') for c in cases for x in c['checks'])
-    brief=f"{stamp[:10]} 老板工作台\n"+center.read(db,'team-live','实时快照待刷新')+f"\n待验收 {waiting} 项，超时 {len(late)} 项，跟踪节点待查 {due} 项。"
+    brief=f"{stamp[:10]} 老板工作台\n"+center.read(db,'team-live','实时数据还没更新')+f"\n{waiting} 项等你确认，{len(late)} 项已超时，{due} 项要复查效果。"
+    brief=h.tv.plain(brief)
+    for case in cases:
+        case['plan']=h.tv.plain(case['plan'])
     import manager
     assignments=manager.view(db,records)
+    for w in assignments:
+        w['result']=h.tv.plain(w['result'])
+        for j in w['jobs']:
+            j['action']=h.tv.plain(j['action'])
     if assignments and assignments[0]['day']>=ix.shift(stamp[:10],-2):
         w=assignments[0]
         brief+='\n运营经理 · '+w['day']+' 起跟进 '+str(sum(x['day']==w['day'] for x in assignments))+' 项，优先'+w['jobs'][0]['action']+'。'
@@ -377,7 +387,7 @@ def tick(db,h,root,send):
                 open_cases=[c for c in data['cases'] if c['status']=='待验收']
                 if open_cases:
                     first=max(open_cases,key=lambda x:(x['risk'],x['day']))
-                    item['body']+='\n优先核对 '+first['scope']+' '+first['platform']+' '+first['day']+' 的调查，'+str(first['risk'])+' 个岗位待补证。'
+                    item['body']+='\n优先核对 '+first['scope']+' '+first['platform']+' '+first['day']+' 的调查，'+str(first['risk'])+' 个岗位还要补充资料。'
                 item['body']+='\n晚餐'+batch['20:30']['body'].split('。')[0]+'。'
             batch[slot]=item
             if slot=='21:00':

@@ -78,7 +78,7 @@ function profile(name){store=name;go('门店档案')}
 function draw(){
  $('sections').replaceChildren()
  const names={'协作':'任务与记忆','老板工作台':'今日待办','主动诊断':'门店异常','持续进化':'系统改进','决策追踪':'决策跟进','模型与费用':'AI 用量与费用'}
- for(const label of sections)button($('sections'),names[label]||label,()=>go(label),tab===label?'active':'')
+ for(const label of sections)button($('sections'),names[label]||label,()=>label==='协作'?tasks():go(label),tab===label?'active':'')
  const b=$('business');b.replaceChildren();b.hidden=tab==='协作';$('original').hidden=!b.hidden
  if(b.hidden)return
  if(tab==="持续进化"){evolutionPanel(b);return}
@@ -141,7 +141,7 @@ function stores(b){
  const pair=node(b,'div','','cols');graph(panel(pair),x.trend)
  const links=panel(pair,'门店记录')
  const matches=all.filter(r=>r.scope.replace(/店$/,'')===store&&r.status!=='已失效')
- for(const r of matches)button(node(links,'div','','entry'),r.status+' · '+r.title,()=>tasks('',r.id,r.kind),'link')
+ for(const r of matches)button(node(links,'div','','entry'),say(r.status)+' · '+titleOf(r),()=>tasks('',r.id,r.kind),'link')
  for(const d of board.decisions.filter(x=>x.scope===store||x.control===store))button(node(links,'div','','entry'),'决策 · '+d.title,()=>go('决策追踪'),'link')
  if(links.children.length===1)sub(links,'暂无关联记录，任务或记忆的范围填写店名即可关联。')
  const ai=panel(b,'单店分析与复核')
@@ -191,21 +191,21 @@ function decisions(b){
   if(d.control)rows.push([d.control+'（对照）',fmt(r.controlBefore,2),fmt(r.controlAfter,2),percent(r.controlDelta)])
   grid(x,[labelsMetric[d.metric],'上周同期','观察期','变化'],rows)
   if(r.diff!=null)sub(x,'相对对照店变化 '+r.diff+' 个百分点')
-  if(d.closed){node(x,'h3','复盘结论 · 已沉淀到长期记忆');node(x,'pre',d.conclusion)}
+  if(d.closed){node(x,'h3','复盘结论 · 已保存');node(x,'pre',d.conclusion)}
   else if(r.end<board.today)button(x,'确认复盘并存入经验',()=>flow('复盘 · '+d.title,'请写明观察结果、证据局限和下一步。缺数据时请明确说明。',{action:'复盘',id:d.id,result:r},[['content','复盘结论','area']]))
  }
 }
 function experience(r){
- flow('沉淀经验','确认后写入长期记忆，保留来源单号。',{action:'沉淀经验',id:r.id},[['content','可复用做法、适用条件与例外','area',r.delivery?.slice(0,1800)]],x=>tasks('',x.id,'memory'))
+ flow('记住这个做法','保存后，AI 可以参考这次的做法。',{action:'沉淀经验',id:r.id},[['content','下次遇到什么情况，应该怎么做','area',r.delivery?.slice(0,1800)]],x=>tasks('',x.id,'memory'))
 }
 function signal(b,a){
  const x=panel(b),head=line(x,true)
  node(head,'h2',a.store+' · '+a.platform+' · '+a.title)
  const task=all.find(t=>t.scope===a.store&&(t.title===a.platform+' · '+a.title||(t.signal===a.code&&t.title.startsWith(a.platform+' · ')))&&t.kind==='task'&&(t.status!=='已验收'||t.observed===a.day))
- node(head,'span',task?task.status:'待核对',task?'tag':'tag gold')
+ node(head,'span',task?say(task.status):'待核对',task?'tag':'tag gold')
  node(x,'p',a.evidence);sub(x,a.check)
  const r=line(x)
- if(task)button(r,'查看原单',()=>tasks('',task.id),'primary')
+ if(task)button(r,'查看任务',()=>tasks('',task.id),'primary')
  else button(r,'建立待办',()=>flow('建立排查任务',a.evidence,{action:'追踪异常',alert:a},[],t=>tasks('',t.id)),'primary')
  modelButtons(r,{alert:a})
 }
@@ -228,17 +228,13 @@ function signals(b){
  const q=line(p)
  choose(q,'平台筛选',['全部','美团','淘宝闪购'],channelFilter,v=>{channelFilter=v;draw()})
  const items=board.alerts.filter(x=>channelFilter==='全部'||x.platform===channelFilter)
- if(!items.length)sub(p,'所选范围内暂无触发项。')
+ if(!items.length)sub(p,'所选范围内没有发现异常。')
  for(const a of items)signal(b,a)
  const open=all.filter(t=>t.signal&&t.status!=='已验收'&&t.observed!==board.day)
  if(open.length){
-  const follow=panel(b,'往期未结事项')
-  for(const t of open)button(node(follow,'div','','entry'),t.observed+' · '+t.scope+' · '+t.title+' · '+t.status,()=>tasks('',t.id),'link')
+  const follow=panel(b,'之前没做完的事')
+  for(const t of open)button(node(follow,'div','','entry'),t.observed+' · '+t.scope+' · '+titleOf(t)+' · '+say(t.status),()=>tasks('',t.id),'link')
  }
- const closed=all.filter(t=>t.status==='已验收'&&!all.some(x=>x.source?.startsWith(t.id+' · ')))
- const x=panel(b,'待沉淀经验')
- if(!closed.length)sub(x,'任务验收后可从交付正文提炼经验，确认后写入长期记忆。')
- for(const r of closed){const row=line(x,true);node(row,'span',r.title);button(row,'提炼经验',()=>experience(r))}
 }
 function models(b){
  const head=panel(b,'模型分工与用量')
@@ -300,7 +296,7 @@ function boss(b){
  sub(host,'正在读取待办…')
  api({action:'老板工作台'}).then(data=>{
   host.replaceChildren()
-  const tickets=all.filter(t=>t.kind==='task')
+  const tickets=all.filter(t=>t.kind==='task'&&!t.systemWork)
   const waits=tickets.filter(t=>t.status==='待验收')
   const followups=data.cases.flatMap(c=>c.checks.filter(x=>['待复盘','缺数据'].includes(x.status)))
   const due=board.decisions.filter(d=>!d.closed&&d.result.end<board.today)
@@ -313,7 +309,7 @@ function boss(b){
   const stats=node(host,'div','','work-stats')
   for(const [label,n,fn] of [
     ['等你确认',waits.length,()=>tasks('待验收')],['正在处理',tickets.filter(t=>t.status==='进行中').length,()=>tasks('进行中')],
-    ['还没人接',tickets.filter(t=>t.status==='待领取').length,()=>tasks('待领取')],['需关注的店',new Set(board.alerts.map(a=>a.store)).size,()=>go('主动诊断')]]){
+    ['待安排',tickets.filter(t=>t.status==='待领取').length,()=>tasks('待领取')],['需关注的店',new Set(board.alerts.map(a=>a.store)).size,()=>go('主动诊断')]]){
    const item=button(stats,'',fn)
    node(item,'span',label);node(item,'b',String(n))
   }
@@ -324,13 +320,13 @@ function boss(b){
   for(const w of (data.assignments||[]).slice(0,12)){
    const box=node(managerBox,'details','')
    node(box,'summary',w.day.slice(5)+' '+w.store+' · '+w.platform+' ｜ '+w.result)
-   node(box,'p',w.reason)
-   sub(box,w.checked+' 对比上周同日 · '+w.due+' 复查 · 自然观察')
+   if(!w.jobs.length)node(box,'p',w.reason)
+   sub(box,w.checked+' 对比上周同日 · '+w.due+' 复查 · 只看数据变化')
    for(const j of w.jobs){
     node(box,'b',j.role+' · '+j.action)
     node(box,'p',j.evidence)
    }
-   button(box,'原单 · '+w.status,()=>tasks('',w.id))
+   button(box,'查看任务 · '+say(w.status),()=>tasks('',w.id))
   }
   const lead=panel(main,'门店调查结果')
   if(!data.cases.length)sub(lead,'点「查一家店」，看看订单、推广和毛利有什么变化。')
@@ -339,7 +335,7 @@ function boss(b){
    if(i===2)previous=fold(lead,'其他调查（'+(data.cases.length-2)+'）')
    const card=node(previous||lead,'div','','entry')
    node(card,'strong',c.scope+' · '+c.platform+' · '+c.focus)
-   sub(card,c.day.slice(5)+' 对比上周同日 · '+c.status)
+   sub(card,c.day.slice(5)+' 对比上周同日 · '+say(c.status))
    const fact=c.summary.replace(c.scope+c.platform+'，','').replace(/。\d+ 个岗位需补证。$/,'')
     .replace(/订单 ([\d,]+) → ([\d,]+) 单/,(_,old,now)=>{
      const diff=Number(now.replaceAll(',',''))-Number(old.replaceAll(',',''))
@@ -347,7 +343,7 @@ function boss(b){
     }).replace(/(订单毛利|收入)变化 ([+-])([\d,.]+) 元/g,(_,k,sign,v)=>k+(Number(v)===0?'持平':(sign==='-'?'少了':'多了')+v+' 元'))
      .replace('订单毛利变化 不可比','毛利暂时无法比较')
    node(card,'p',fact+'。')
-   const advice=c.plan.split('。')[0].replace('先核对','先查').replace('下单页库存、起送门槛和活动叠加','有没有缺货、起送价是否变化、优惠能否一起用').replace('当日营业与缺货时段','当天有没有暂停营业或缺货')
+   const advice=c.plan.split('。')[0].replace('先核对','先查').replace('当日营业与缺货时段','当天有没有暂停营业或缺货')
    node(card,'p','建议'+advice+'。','pos')
    const buttons=line(card)
    button(buttons,c.status==='待验收'?'看结果，确认或退回':'查看任务',()=>tasks('',c.id),'primary')
@@ -361,8 +357,8 @@ function boss(b){
     node(a,'strong',x.role+' · '+x.status,x.status==='待核实'?'neg':'pos')
     if(x.role==='总经理'){sub(a,c.model);node(a,'p',c.plan)}
     else{node(a,'p',x.detail);sub(a,x.plan)}
-    if(x.task)button(a,'查看跟进任务 · '+x.progress,()=>tasks('',x.task))
-    else if(['已验收','待验收'].includes(c.status))button(a,'请'+x.role+'跟进',()=>flow('添加跟进任务','任务将放入待领取列表，不会改动店铺。',{action:'岗位跟进',id:c.id,rev:c.version,step:x.id},[],r=>tasks('',r.id)))
+    if(x.task)button(a,'查看跟进任务 · '+say(x.progress),()=>tasks('',x.task))
+    else if(['已验收','待验收'].includes(c.status))button(a,'请'+x.role+'跟进',()=>flow('添加跟进任务','任务将放入待安排列表，不会改动店铺。',{action:'岗位跟进',id:c.id,rev:c.version,step:x.id},[],r=>tasks('',r.id)))
    }
    for(const mid of c.memory){
     const mem=all.find(x=>x.id===mid&&x.status==='有效')
@@ -382,12 +378,12 @@ function boss(b){
    }
   }
   const panelTasks=panel(side,'下一步')
-  const open=tickets.filter(t=>data.late.includes(t.id)||['待修改','待接手'].includes(t.status)||t.parent&&t.status!=='已验收')
+  const open=tickets.filter(t=>!data.cases.some(c=>c.id===t.id)&&(data.late.includes(t.id)||['待领取','待修改','待接手'].includes(t.status))||t.parent&&t.status!=='已验收')
   if(due.length)button(line(panelTasks),'看 '+due.length+' 项决策的效果',()=>go('决策追踪'),'link')
   if(followups.length)sub(panelTasks,followups.length+' 个结果待复查，请看对应门店的后续效果。')
-  for(const t of open.slice(0,3))button(line(panelTasks),t.title+' · '+(data.late.includes(t.id)?'已超时':t.status),()=>tasks('',t.id),'link')
+  for(const t of open.slice(0,3))button(line(panelTasks),scopeOf(t)+' · '+titleOf(t)+' · '+(data.late.includes(t.id)?'已超时':say(t.status)),()=>tasks('',t.id),'link')
   const other=waits.filter(t=>!data.cases.some(c=>c.id===t.id)&&!open.includes(t))
-  for(const t of other.slice(0,3))button(line(panelTasks),t.title+' ›',()=>tasks('',t.id),'link')
+  for(const t of other.slice(0,3))button(line(panelTasks),scopeOf(t)+' · '+titleOf(t)+' ›',()=>tasks('',t.id),'link')
   if(!other.length&&!open.length&&!due.length&&!followups.length)sub(panelTasks,'暂无其他待办')
   button(line(panelTasks),'查看全部任务',()=>tasks())
   const daily=panel(side,'今天的安排')
@@ -416,6 +412,7 @@ function evolutionPanel(b){
  api({action:'内核进化'}).then(e=>{
   host.replaceChildren()
   const head=panel(host,'系统改进')
+  button(head,'查看系统记录',()=>tasks('系统记录'),'link')
   sub(head,'每晚 10 点总结，周日发周报。')
   if(e.stability?.day){
    const job=e.stability
@@ -429,10 +426,10 @@ function evolutionPanel(b){
    for(const [k,title] of [['daily','本日复盘'],['week','近七天建议']])
     button(tabs,title,()=>{evoPeriod=k;draw()},evoPeriod===k?'active':'')
    const r=e[evoPeriod]
-   sub(head,r.start+' 至 '+r.end+'　·　当前预览，账本有记录 '+r.covered+'/'+r.days+' 天')
+   sub(head,r.start+' 至 '+r.end+'　·　有记录 '+r.covered+'/'+r.days+' 天')
    if(r.first)sub(head,'本期最早一条可用运行记录为 '+r.first+'。重试可能产生多条失败记录，缺失时段无法判断。')
    const cells=node(head,'div','','money')
-   for(const [label,n] of [['失败事件',r.covered?r.failed:'—'],['提交次数',r.delivered],['通过验收',r.accepted],['退回次数',r.returned]]){
+   for(const [label,n] of [['失败事件',r.covered?r.failed:'—'],['提交次数',r.delivered],['确认完成',r.accepted],['退回次数',r.returned]]){
     const cell=panel(cells);node(cell,'small',label);node(cell,'b',n)
    }
    sub(head,'多次退回 '+r.repeated+' 张　·　中枢模型失败或中断 '+r.modelFailures+' 次')
@@ -441,13 +438,13 @@ function evolutionPanel(b){
    for(const p of r.proposals){
     const item=node(recommendations,'div','','entry'),bar=line(item,true)
     node(bar,'strong',p.title)
-    if(e.links[p.key])button(bar,'查看改进单',()=>tasks('',e.links[p.key]))
+    if(e.links[p.key])button(bar,'查看改进任务',()=>tasks('',e.links[p.key]))
     else button(bar,'列为待办',()=>flow('建立改进待办','仅建立方案评估任务，不会自动改代码或上线。',{action:'改进立项',key:p.key},[],x=>tasks('',x.id)))
     node(item,'p',p.evidence);sub(item,p.plan)
-    for(const id of p.ids.slice(0,6))button(item,'查看 '+id,()=>tasks('',id,id.startsWith('M')?'memory':'task'),'link')
+    for(const id of p.ids.slice(0,6))button(item,'查看 '+(all.find(x=>x.id===id)?.displayTitle||all.find(x=>x.id===id)?.title||'详情'),()=>tasks('',id,id.startsWith('M')?'memory':'task'),'link')
    }
    const health=fold(host,'系统运行情况')
-   sub(health,'最近检查 '+e.daily.stamp.slice(0,16).replace('T',' ')+'。模型按近期真实回执判断，技能核对结构和安装入口。')
+   sub(health,'最近检查 '+e.daily.stamp.slice(0,16).replace('T',' ')+'。')
    if(Date.now()-Date.parse(e.daily.stamp)>75*60000)node(health,'p','检查结果已超过 75 分钟，请核实后台任务。','neg')
    for(const check of e.daily.checks){
     const item=node(health,'div','','entry'),bar=line(item,true)
@@ -460,7 +457,7 @@ function evolutionPanel(b){
   for(const d of e.drafts){
    const item=node(drafts,'div','','entry')
    node(item,'strong',d.title);node(item,'pre',d.text)
-   button(item,'查看原单',()=>tasks('',d.id))
+   button(item,'查看任务',()=>tasks('',d.id))
    button(item,'编辑并存入经验',()=>experience({id:d.id,delivery:d.text}),'primary')
   }
   const archives=fold(host,'往日总结')
@@ -468,7 +465,7 @@ function evolutionPanel(b){
   for(const r of e.history){
    const entry=node(archives,'details','')
    node(entry,'summary',r.end+'　'+(r.days===1?'每日复盘':'每周建议'))
-   sub(entry,'有记录 '+r.covered+'/'+r.days+' 天，失败事件 '+(r.covered?r.failed:'未知')+'，验收 '+r.accepted+' 张，退回 '+r.returned+' 次。')
+   sub(entry,'有记录 '+r.covered+'/'+r.days+' 天，失败事件 '+(r.covered?r.failed:'未知')+'。')
    for(const f of r.failures)node(entry,'p',f.name+'　'+f.count+' 条　'+f.state)
    for(const p of r.proposals)node(entry,'p',p.title+'。'+p.evidence+' '+p.plan)
   }

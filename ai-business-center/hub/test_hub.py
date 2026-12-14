@@ -46,6 +46,44 @@ class TestHub(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.act('领取',g)
 
+    def test_maintenance(self):
+        import dialogue
+        import json
+        actor='Codex·测试'
+        args=dict(scope=hub.tv.SCOPE,title='自动领取与深入调查',goal='测试')
+        proof=dict(verification='检查通过',release='a'*40)
+        with hub.connect(self.root) as db:
+            hub.center.write(db,'evo-releases',[dict(version=proof['release'],state='回归及正式入口通过')])
+        with self.assertRaises(ValueError):
+            self.act('建单',owner=True,systemWork=True,**args)
+        task=self.act('建单',actor=actor,systemWork=True,**args)
+        active=self.act('领取',task,actor)
+        for bad in [{},dict(proof,release='旧版'),dict(proof,verification='')]:
+            with self.assertRaises(ValueError):
+                self.act('提交',active,actor,delivery='完成',**bad)
+        closed=self.act('提交',active,actor,delivery='完成',**proof)
+        self.assertEqual(closed['status'],'系统已完成')
+        business=self.act('建单',owner=True,**args)
+        pending=self.act('提交',self.act('领取',business),delivery='门店结果')
+        with self.assertRaises(ValueError):
+            self.act('系统归档',pending,actor,**proof)
+        old=dict(pending,id='T0000000000',title='跨 AI 共享企业记忆和任务')
+        old.pop('systemWork')
+        with hub.connect(self.root) as db:
+            for r in [old,dict(old,id='T1111111111',status='已验收')]:
+                db.execute('INSERT INTO versions VALUES(?,?,?)',(r['id'],r['rev'],json.dumps(r)))
+            self.assertEqual(hub.evolution.view(db,hub)['drafts'],[])
+            self.assertEqual([r['id'] for r in dialogue.selected_tasks(hub.latest(db),'任务列表')],[pending['id']])
+        with self.assertRaises(ValueError):
+            self.act('验收',old,owner=True)
+        for stale in [dict(old,sha='错误'),dict(old,rev=1)]:
+            with self.assertRaises(ValueError):
+                self.act('系统归档',stale,actor,**proof)
+        archived=self.act('系统归档',old,actor,**proof)
+        self.assertEqual(archived['status'],'系统已完成')
+        self.assertEqual(archived['sha'],old['sha'])
+        self.assertEqual(self.act('验收',pending,owner=True)['status'],'已验收')
+
     def test_race(self):
         r=self.new()
         def claim(actor):

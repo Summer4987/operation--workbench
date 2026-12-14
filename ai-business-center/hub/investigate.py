@@ -173,7 +173,7 @@ def notify(db,h,send):
             return
         n.update(status='发送待核实',attempt=h.now())
         center.write(db,'notices',queue)
-    lines=[f"【经营调查】{len(n['items'])} 项已提交，等你验收。"]
+    lines=[f"【经营调查】{len(n['items'])} 项调查有了结果，请查看。"]
     for item in n['items']:
         lines.append(item['day']+' 对比上周同日，'+item['summary']+'。建议'+item['check']+'。')
     lines+=['仅作排查，尚未确认原因。可在助手私聊问「调查结果」，或到经营中枢查看。',h.now()[:16].replace('T',' ')]

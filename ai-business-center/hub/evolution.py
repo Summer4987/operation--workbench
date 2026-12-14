@@ -80,13 +80,13 @@ def suggested_experience(t):
     lines=[s.strip() for s in t.get('delivery','').splitlines() if s.strip()]
     evidence=next((s for s in lines if any(w in s for w in ('建议','注意','应当','核对','需要','避免'))),lines[0] if lines else '')
     return (f"适用范围：{t['scope']}，{t['title']}。\n"
-            f"已验收成果摘录：{evidence[:300]}\n"
+            f"处理结果：{evidence[:300]}\n"
             "复用前核对日期、门店范围与证据是否仍然成立。请补充例外和复查标准。")
 
 
 def snapshot(db,h,stamp,skill,doc):
     day=stamp[:10]
-    records=h.latest(db)
+    records=[t for t in h.latest(db) if not h.tv.system(t)]
     tasks=[t for t in records if t['kind']=='task']
     memories=[t for t in records if t['kind']=='memory' and t['status']=='有效']
     suggestions=[]
@@ -168,12 +168,12 @@ def report(db,h,stamp,days,book,checks,issues):
         if n>=2 or state=='待核实':
             propose('运行',name+'失败排查',f'{n} 条失败事件，{state}。','对照失败时段、重试和成功记录，区分同一次重试和独立故障。')
     events=[json.loads(x[0]) for x in db.execute("SELECT body FROM versions WHERE replace(substr(json_extract(body,'$.time'),1,19),'T',' ')>=? AND replace(substr(json_extract(body,'$.time'),1,19),'T',' ')<?",(since,until))]
-    tasks=[r for r in events if r['kind']=='task']
+    tasks=[r for r in events if r['kind']=='task' and not h.tv.system(r)]
     returned=Counter(t['id'] for t in tasks if t['action']=='退回')
     titles={t['id']:t['title'] for t in tasks}
     for tid,n in returned.items():
         if n>=2:
-            propose('技能','补充验收标准',titles[tid]+f'，被退回 {n} 次。','对照每次退回意见，整理交付前自检清单，并判断是否需更新对应技能。',[tid])
+            propose('技能','写清楚任务怎样才算完成',titles[tid]+f'，被退回 {n} 次。','对照每次退回意见，整理交付前自检清单，并判断是否需更新对应技能。',[tid])
     manual=defaultdict(set)
     for t in tasks:
         if t['action'] in ('领取','提交') and not t.get('signal') and not t.get('improvement'):
@@ -186,9 +186,9 @@ def report(db,h,stamp,days,book,checks,issues):
         propose('模型','核对模型调用失败',f'{len(jobs)} 次未成功或中断。','核对登录、额度和返回格式，不自动重试。')
     accepted=[r for r in tasks if r['action']=='验收']
     if accepted:
-        propose('经验','整理本期验收经验',f'{len(accepted)} 张任务通过验收。','在经验草稿中选择值得复用的做法，补齐适用条件和例外。',[r['id'] for r in accepted])
+        propose('经验','记下这次有效的做法',f'{len(accepted)} 项经营任务已完成。','在经验草稿中选择值得复用的做法，补齐适用条件和例外。',[r['id'] for r in accepted])
     if not proposals:
-        propose('抽查','抽查下一次交付质量','本期暂无明确的升级线索。','选一张新交付，核对数据来源、日期与实际成果是否一致。')
+        propose('抽查','检查下一次任务结果','暂时没有发现需要改进的地方。','选一张新交付，核对数据来源、日期与实际成果是否一致。')
     return dict(start=since[:16],end=until[:16],stamp=stamp,first=entries[0][0][:16] if entries else '',
                 covered=len({ix.shift(v[0][:10],int(v[0][11:16]>='22:00')) for v in entries}),days=days,failed=sum(count.values()),
                 failures=failures,delivered=sum(t['action']=='提交' for t in tasks),accepted=len(accepted),
@@ -199,7 +199,7 @@ def report(db,h,stamp,days,book,checks,issues):
 def summary(r):
     title='内核每日复盘' if r['days']==1 else '内核每周升级建议'
     intro=f"【{title}】{r['start']} 至 {r['end']}，运行账本有记录 {r['covered']} 天。"
-    line=f"中枢提交 {r['delivered']} 次，验收 {r['accepted']} 张，退回 {r['returned']} 次。"
+    line=f"经营任务提交 {r['delivered']} 次，确认完成 {r['accepted']} 项，退回 {r['returned']} 次。"
     line+=f"账本记录 {r['failed']} 条失败事件。" if r['covered'] else '账本缺数据。'
     parts=[f"{x['name']} {x['count']} 条，{x['state']}" for x in r['failures'][:4]]
     # No task titles, memory content, paths, commands or raw model replies in notifications.
@@ -256,11 +256,16 @@ def scan(db,h,root,stamp,send,force=False,inventory=None):
 
 
 def view(db,h):
-    records=h.latest(db)
+    records=[t for t in h.latest(db) if not h.tv.system(t)]
     learned={m.get('source','').split(' ')[0] for m in records if m['kind']=='memory'}
     drafts=[dict(id=t['id'],title=t['title'],scope=t['scope'],text=suggested_experience(t))
             for t in records if t['status']=='已验收' and t['id'] not in learned]
-    return dict(stability=next((j for j in center.read(db,'jobs',[]) if j['task']=='稳定性评估'),{}),**center.read(db,'evo-live',{}),drafts=drafts,history=center.read(db,'evo-history',[]),
+    live=center.read(db,'evo-live',{})
+    history=center.read(db,'evo-history',[])
+    system_ids={t['id'] for t in h.latest(db) if h.tv.system(t)}
+    for r in [*live.values(),*history]:
+        r['proposals']=[p for p in r['proposals'] if not system_ids.intersection(p['ids'])]
+    return dict(stability=next((j for j in center.read(db,'jobs',[]) if j['task']=='稳定性评估'),{}),**live,drafts=drafts,history=history,
                 notice=center.read(db,'evo-notice',{}),error=center.read(db,'evo-error',''),
                 releases=center.read(db,'evo-releases',[]),links={t['improvement']:t['id'] for t in records if t.get('improvement')})
 
@@ -275,7 +280,7 @@ def plan(db,h,b):
         for p in r['proposals']:
             if p['key']==k:
                 return h.change(db,dict(action='建单',scope='内核改进',title=p['title'][:82]+' '+k[:5],
-                    goal=r['end']+' '+p['evidence']+' '+p['plan']+' 仅交付改进方案和验证标准，不执行上线或修改规则。'),True,extra={'improvement':k})
+                    goal=r['end']+' '+p['evidence']+' '+p['plan']+' 只写改进办法和检查步骤，先不改系统。'),True,extra={'improvement':k})
     raise ValueError('建议已更新，请刷新后再试')
 
 

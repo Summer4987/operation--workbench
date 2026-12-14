@@ -81,7 +81,8 @@ class Daily(unittest.TestCase):
             self.assertEqual(r['status'],'待验收')
             self.assertEqual(r['rev'],3)
             self.assertIn('订单量影响',r['delivery'])
-            self.assertIn('模型复核',self.chat('查看 '+r['id'])['text'])
+            self.assertIn('等你确认',self.chat('查看 '+r['id'])['text'])
+            self.assertIn('模型复核',self.chat('完整报告 '+r['id'])['text'])
         self.assertEqual(center.read(self.db,'notices')[0]['status'],'已送达接口')
 
     def test_recovery(self):
