@@ -18,11 +18,11 @@ def call(path,b=None,origin=base):
         return response.read().decode()
 
 
-assert 'AI 经营中枢' not in call(route)
+assert 'id="sections"' not in call(route)
 pid=subprocess.check_output(['systemctl','show','inventory-board','-p','MainPID','--value'],text=True).strip()
 env=dict(p.split(b'=',1) for p in Path('/proc/'+pid+'/environ').read_bytes().split(b'\0') if b'=' in p)
 call('/api/auth/login',dict(username=env.get(b'OPERATION_AUTH_USERNAME',b'summer').decode(),password=env[b'INVENTORY_PASSWORD'].decode()))
-assert 'AI 经营中枢' in call(route)
+assert 'id="sections"' in call(route)
 assert isinstance(json.loads(call(route,{'action':'列表'})),list)
 try:
     call(route,{'action':'列表'},'https://invalid.example')
@@ -36,6 +36,8 @@ print('Navigation and skill verified')
 
 panel=call(route)
 assert all(label in panel for label in ['今日待办','门店档案','决策追踪','主动诊断','模型与费用'])
+assert all(label in panel for label in ['先看处理结果','看门店','看效果','给 AI 的要求','补资料和对账','保存资料'])
+assert '按下方示例粘贴核验数据' not in panel
 board=json.loads(call(route,{'action':'驾驶舱'}))
 assert len(board['profiles'])==16 and not board['health']
 assert len(board['trend'])==14 and board['trend'][-1]['expected']==32
