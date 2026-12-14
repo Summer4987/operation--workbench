@@ -88,7 +88,10 @@ def wait_order_total(page, view, platform, date):
         if verified and count is not None and 0 < len(ids) <= count and check_dates(text, platform, date):
             sample = (count, tuple(ids))
         elif verified and not ids and count in (None, 0):
-            if re.search(r'(?m)^(暂无订单|暂无数据|没有符合条件的订单)$', text):
+            empty = {'暂无订单', '暂无数据', '没有符合条件的订单'}
+            if platform == 'mt':
+                empty.add('无相关订单')
+            if any(line.strip() in empty for line in text.splitlines()):
                 sample = (0, ())
         if sample is not None and sample == previous:
             return text, sample[0]

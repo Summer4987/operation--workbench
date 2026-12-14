@@ -66,7 +66,13 @@ def parse_record(rec,costs,*,normalize_name=normalize):
                 base=D(re.search(r'商家优惠后金额\n¥([\d.]+)',text)[1])
                 commission=D(re.search(r'技术服务费\(佣金\)\n-¥([\d.]+)',text)[1])
                 delivery=D(re.search(r'配送服务费\n-¥([\d.]+)',text)[1])
-                assert base-commission-delivery==listed
+                # Only itemized charges count. The formula mentions 其他支出 even when absent.
+                fees = re.findall(r'(?m)^其他支出\n([^\n]*)', text)
+                if any(not re.fullmatch(r'-[¥￥]\d+(?:\.\d{1,2})?', fee) for fee in fees):
+                    raise ValueError('其他支出金额格式异常')
+                other = sum((D(fee[2:]) for fee in fees), D(0))
+                if base - other - commission - delivery != listed:
+                    raise ValueError('淘宝闪购预计收入与明细不符')
                 head=text.split('展开进度')[0]
             assert order_time.startswith(rec['date'][5:]+' ')
             refunded=any(w in head for w in ['订单已退款','已同意用户退款申请','订单已取消','订单取消','拒绝接单'])
