@@ -187,3 +187,25 @@ def test_manual_password_reset(env):
  assert u.get('/api/access/me').status_code==401
  for value,status in [(a['initial_password'],401),(password,200)]:
   assert u.post('/api/auth/login',json={'username':a['account']['username'],'password':value}).status_code==status
+
+def test_member_daily_dates_and_reviews(env):
+ client,tmp=env
+ u=member(client,create(client,stores=['direct-2'],permissions={'direct-daily':['view','export'],'direct-reviews':['view']}))
+ data=tmp/'data/business-report-dashboard/data';data.mkdir(parents=True)
+ (data/'direct-latest.json').write_text(json.dumps({
+  'store_summary':[{'store':'银泰城店','total_orders':9999}],
+  'records':[{'store':'银泰城店','date':'2026-12-12','orders':10,'income':200},
+             {'store':'银泰城店','date':'2026-12-13','orders':2,'income':30,'platform':'美团','raw':'secret'},
+             {'store':'银泰城店','date':'2026-12-13','orders':3,'income':40,'platform':'饿了么'},
+             {'store':'朝阳门店','date':'2026-12-14','orders':55}],
+  'review_summary':{'stores':{'银泰城店':{'date':'2026-12-13','platforms':{'美团':{'current_rating':4.9,'status':'ready','negative_count':0,'bad_reviews':['secret']}}}}}}))
+ path='/api/access/data/direct-daily'
+ result=u.get(path).json()
+ assert result['dates']==['2026-12-13','2026-12-12'] and result['report_date']=='2026-12-13'
+ assert result['summary']=={'orders':5,'income':70,'row_count':2} and 'secret' not in str(result)
+ assert u.get(path+'?date=2026-12-14').status_code==400
+ export=u.get(path+'?export=true&date=2026-12-12').text
+ assert '2026-12-12' in export and '2026-12-13' not in export
+ assert u.post('/api/access/ask',json={'module':'direct-daily','date':'2026-12-12'}).json()['summary']['orders']==10
+ reviews=u.get('/api/access/data/direct-reviews').json()
+ assert reviews['rows'][0]['rating']==4.9 and 'secret' not in str(reviews)

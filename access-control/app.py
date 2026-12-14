@@ -317,10 +317,10 @@ def workbook():
  except (OSError,ValueError): return {}
 
 
-def store_id(name):
+def store_id(name, directory=None):
  # Exact canonical names/explicit suffix aliases only. Never use substring matching.
  name=str(name or '').strip()
- for s in catalog():
+ for s in (catalog() if directory is None else directory):
   aliases={s['name'],s['name'].removesuffix('门店').removesuffix('店')}
   if not s['name'].endswith('店'): aliases|={s['name']+'店',s['name']+'门店'}
   if name in aliases:return s['id']
@@ -329,22 +329,24 @@ def store_id(name):
 
 # Only these scalar business fields may cross the account boundary. No raw text,
 # source URLs, platform account IDs, file names, tokens or cross-store narratives.
-FIELDS={'date','platform','orders','income','total_orders','total_income','total_impressions','impressions','visit_conversion','order_conversion','customer_paid','total_customer_paid','balance','status','targetBudget','period','time','suggested_bid','current_bid','rating','avg_rating','review_count','negative_count','total_reviews','total_negative','sku','name','quantity','stock','unit','available_qty','warning_threshold','product_name','stock_quantity','current_stock','order_id','created_at','submitted_at','total_quantity','amount','product','outbound_quantity'}
+FIELDS={'pending_count','date','platform','orders','income','total_orders','total_income','total_impressions','impressions','visit_conversion','order_conversion','customer_paid','total_customer_paid','balance','status','targetBudget','period','time','suggested_bid','current_bid','rating','avg_rating','review_count','negative_count','total_reviews','total_negative','sku','name','quantity','stock','unit','available_qty','warning_threshold','product_name','stock_quantity','current_stock','order_id','created_at','submitted_at','total_quantity','amount','product','outbound_quantity'}
 
 
 def scoped_rows(items,actor):
- output=[]
+ output=[]; directory=catalog()
  for item in items if isinstance(items,list) else []:
   if not isinstance(item,dict):continue
-  sid=store_id(item.get('store') or item.get('store_name'))
+  sid=store_id(item.get('store') or item.get('store_name'),directory)
   if sid not in actor['stores']:continue
   result={k:v for k,v in item.items() if k in FIELDS and isinstance(v,(str,int,float,bool,type(None)))}
-  result['store_id']=sid;result['store']=next(s['name'] for s in catalog() if s['id']==sid)
+  if item.get('customer_paid_available') is False:result['customer_paid']=None
+  result['store_id']=sid;result['store']=next(s['name'] for s in directory if s['id']==sid)
   output.append(result)
  return output
 
 
-def data_for(actor,module):
+def data_for(actor,module,date=None):
+ report={}
  require(actor,module)
  data=workbook(); generated_at=''; rows=[]
  if module in {'daily','direct-daily','reviews','direct-reviews'}:
@@ -352,9 +354,28 @@ def data_for(actor,module):
   generated_at=source.get('generated_at','')
   if module.endswith('reviews'):
    stores=(source.get('review_summary') or {}).get('stores',{})
-   items=[{'store':k,**v} for k,v in stores.items() if isinstance(v,dict)] if isinstance(stores,dict) else stores
+   items=[]
+   if isinstance(stores,dict):
+    for name,info in stores.items():
+     if not isinstance(info,dict):continue
+     platforms=info.get('platforms') or {}
+     if not platforms:items.append({**info,'store':name})
+     for platform,v in platforms.items():
+      items.append({'store':name,'platform':platform,'date':info.get('date'),'rating':v.get('current_rating'),
+                    'negative_count':v.get('negative_count') if v.get('status')=='ready' else None,
+                    'pending_count':v.get('pending_count') if v.get('status')=='ready' else None,
+                    'review_count':v.get('review_count')})
+   else:items=stores
    rows=scoped_rows(items,actor)
-  else: rows=scoped_rows(source.get('store_summary',[]),actor)
+  else:
+   # Only authorized individual days may contribute to dates, totals and exports.
+   records=scoped_rows(source.get('records',[]),actor)
+   dates=sorted({r['date'] for r in records if re.fullmatch(r'\d{4}-\d{2}-\d{2}',str(r.get('date')))},reverse=True)
+   if date and date not in dates:raise HTTPException(400,'该日期没有可见日报')
+   selected=date or (dates[0] if dates else '')
+   report={'dates':dates,'report_date':selected}
+   rows=[r for r in records if selected and r.get('date')==selected]
+  rows.sort(key=lambda r:(r['store_id'],str(r.get('platform'))))
  elif module=='overview':
   source=read_json('outputs/realtime_order_income/latest.json') or data.get('realtime',{})
   generated_at=source.get('generated_at','');rows=scoped_rows(source.get('stores',[]),actor)
@@ -389,12 +410,12 @@ def data_for(actor,module):
  # Recompute every aggregate from scoped rows; source-wide totals never leave.
  total_orders=sum(float(r.get('total_orders',r.get('orders',0)) or 0) for r in rows)
  total_income=sum(float(r.get('total_income',r.get('income',0)) or 0) for r in rows)
- return {'module':module,'generated_at':generated_at,'rows':rows,'summary':{'row_count':len(rows),'orders':total_orders,'income':round(total_income,2)},'stores':[s for s in catalog() if s['id'] in actor['stores']]}
+ return {**report,'module':module,'generated_at':generated_at,'rows':rows,'summary':{'row_count':len(rows),'orders':total_orders,'income':round(total_income,2)},'stores':[s for s in catalog() if s['id'] in actor['stores']]}
 
 
 @app.get('/api/access/data/{module}')
-def data_route(module:str,request:Request,export:bool=False):
- actor=identity(request);require(actor,module,'export' if export else 'view');data=data_for(actor,module)
+def data_route(module:str,request:Request,export:bool=False,date:str=None):
+ actor=identity(request);require(actor,module,'export' if export else 'view');data=data_for(actor,module,date)
  if not export:return data
  output=io.StringIO();keys=sorted(set().union(*(r.keys() for r in data['rows']))) if data['rows'] else ['store']
  writer=csv.DictWriter(output,fieldnames=keys);writer.writeheader()
@@ -440,7 +461,14 @@ def review_request(request_id:str,request:Request,payload:dict):
 
 @app.post('/api/access/ask')
 def ask(request:Request,payload:dict):
- actor=identity(request);module=str(payload.get('module','overview'));data=data_for(actor,module)
+ actor=identity(request);module=str(payload.get('module','overview'));data=data_for(actor,module,payload.get('date'))
+ if module.endswith('daily'):
+  summary=data['summary']
+  answer=f"{data['report_date']} 共 {summary['orders']:,.0f} 单，营业额 {summary['income']:,.2f} 元。" if data['rows'] else '暂无可见日报。'
+  return {'answer':answer,'summary':summary}
+ if module.endswith('reviews'):
+  counts=[r['negative_count'] for r in data['rows'] if r.get('negative_count') is not None]
+  return {'answer':f'已统计 {len(counts)} 条门店平台记录，共 {sum(counts)} 条差评。' if counts else '暂无差评统计。','summary':data['summary']}
  # Deliberately no calls to the unscoped production agent. Answers depend only
  # on already filtered data, preventing prompt-based expansion of access.
  return {'answer':f"你有权查看的本模块共有 {len(data['rows'])} 条记录，总单量 {data['summary']['orders']:g}，总营业额 {data['summary']['income']:.2f} 元。数据时间：{data['generated_at'] or '暂无'}。未授权门店未参与汇总。",'summary':data['summary']}
