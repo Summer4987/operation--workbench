@@ -14,6 +14,11 @@ case "${1:-}" in
     patch_name=owner_channels
     message='Pair a verified external WeChat conversation with the existing owner'
     ;;
+  --hub-owner)
+    patch_name=hub_owner
+    message='Route verified owner-only conversations to the local operations hub'
+    [[ -r "$project/wecom-assistant/hub.mjs" && -r "$HOME/Library/Application Support/xiong-operation/hub-release/ai-business-center/hub/dialogue.py" ]]
+    ;;
   --sqlite-reuse)
     patch_name=repository_connection_reuse
     message='Reuse one SQLite connection per thread to stop constant WAL index rewrites'

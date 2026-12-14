@@ -79,7 +79,8 @@ def action(db,b,h,owner,root):
         calls=[j for j in jobs if j['day']>=ix.shift(today,-29)]+board.get('calls',[])
         budget(calls,rates)
         return dict(**{k:v for k,v in board.items() if k!='calls'},calls=calls,rates=rates,
-                    decisions=decisions,today=today,health=read(db,'health',''))
+                    decisions=decisions,today=today,health=read(db,'health',''),
+                    notices=read(db,'notices',[])[-15:])
     require(owner,'仅限老板操作')
     if op=='记录决策':
         scope=field(b,'scope',80)

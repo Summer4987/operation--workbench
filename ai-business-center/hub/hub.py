@@ -140,6 +140,9 @@ def run(body, root=ROOT, owner=False):
     require(isinstance(body,dict), '需要 JSON 对象')
     with closing(connect(root)) as db:
         action = body.get('action')
+        if action=='工作背景':
+            import dialogue
+            return dialogue.shared(latest(db),field(body,'query',380))
         if action=='列表':
             return latest(db)
         if action=='查看':
@@ -221,6 +224,12 @@ if __name__=='__main__':
         server.serve_forever()
     else:
         try:
-            print(json.dumps(run(json.load(sys.stdin)),ensure_ascii=False,indent=2))
+            payload=json.load(sys.stdin)
+            if sys.argv[1:]==['private-chat']:
+                import dialogue
+                result=dialogue.conversation(sys.modules[__name__],ROOT,payload)
+            else:
+                result=run(payload)
+            print(json.dumps(result,ensure_ascii=False,indent=2))
         except ValueError as e:
             sys.exit(str(e))

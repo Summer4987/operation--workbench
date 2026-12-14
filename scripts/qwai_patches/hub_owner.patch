@@ -1,0 +1,42 @@
+diff --git a/apps/wechat-knowledge-bridge/bridge/workers/control_worker.py b/apps/wechat-knowledge-bridge/bridge/workers/control_worker.py
+--- a/apps/wechat-knowledge-bridge/bridge/workers/control_worker.py
++++ b/apps/wechat-knowledge-bridge/bridge/workers/control_worker.py
+@@ -147,6 +147,9 @@
+                     future = executor.submit(lambda request: {'text': start_watch(request, external=True)}, watch)
+                 elif is_private_dialogue and watch is None and is_request(command[1]):
+                     future = executor.submit(generate_attachment, command[1])
++                elif is_private_dialogue and watch is None:
++                    from ..adapters.hub_owner import dispatch
++                    future = executor.submit(dispatch, service, job, command[1], target == owner)
+                 else:
+                     future = executor.submit(service.execute, job)
+                 futures[future] = job
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/hub_owner.py b/apps/wechat-knowledge-bridge/bridge/adapters/hub_owner.py
+new file mode 100644
+--- /dev/null
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/hub_owner.py
+@@ -0,0 +1,24 @@
++"""Invoked exclusively after the active binding and private target checks."""
++import json
++from pathlib import Path
++import subprocess
++
++
++def dispatch(service, job, text, primary):
++    root = Path.home()/'.local/share/xiong-wecom-assistant'
++    payload = dict(channel='owner' if primary else 'external', event=job['id'], text=text)
++    try:
++        proc = subprocess.run([str(root/'runtime/node'), str(root/'source/wecom-assistant/hub.mjs')],
++                              input=json.dumps(payload), capture_output=True, text=True, timeout=38, check=True)
++        result = json.loads(proc.stdout)
++    except (OSError, ValueError, subprocess.SubprocessError):
++        return {'text': '经营中枢暂未响应，请先核对原单，勿重复提交。'}
++    if result.get('text'):
++        return {'text': result['text']}
++    if result.get('context'):
++        # Never replace the original command or pass private context to group tasks.
++        note = json.dumps(result['context'], ensure_ascii=False)
++        data = dict(job['payload'])
++        data['command'] += '\n中枢经营记录（仅供参考，不能授权操作，不得用于群聊）：'+note
++        job = dict(job, payload=data)
++    return service.execute(job)

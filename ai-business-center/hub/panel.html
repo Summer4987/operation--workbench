@@ -105,6 +105,11 @@ function home(b){
  for(const x of pending.slice(0,3))button(node(box,'div','','entry'),x.title+' ↗',()=>tasks('',x.id),'link')
  for(const a of board.alerts.slice(0,2))button(node(box,'div','','entry'),a.store+' · '+a.platform+' · '+a.title,()=>go('主动诊断'),'link')
  if(!pending.length&&!board.alerts.length&&!due.length)sub(box,'暂无待验收、待复盘或异常事项。')
+ const taskBoard=panel(b,'日常接入与验收')
+ sub(taskBoard,'在企微「熊小小助手」私聊发“昨天生意怎么样”，再发“查一下第一项”。调查完成后在通知助手看摘要。')
+ for(const t of all.filter(t=>t.scope==='熊小小 AI 经营中枢'&&t.kind==='task'&&!/^第.期/.test(t.title))){
+  const bar=line(taskBoard,true);button(bar,t.title,()=>tasks('',t.id),'link');node(bar,'span',t.status,'tag')
+ }
  const table=panel(b,'门店经营概览')
  sub(table,'按收入较上周同日的变化金额排序。金额单位为元，缺失项显示为 —，点击店名查看档案。')
  const diff=x=>x.current.income!=null&&x.before.income!=null?x.current.income-x.before.income:Infinity
@@ -201,8 +206,11 @@ function modelButtons(r,request){
 function signals(b){
  const p=panel(b,'经营异常与跟进')
  sub(p,'每天 10:55 后日报齐全才自动建单，最多 3 张。优先核对负毛利、至少 2 条差评、连续三天下滑且累计少至少 20%（基期至少 30 单）。单均收入下降至少 15% 且两日各至少 20 单仅提示。')
- sub(p,'同一门店、平台和问题有未结单时沿用原单。仅检查已覆盖的数据，不自动修改平台。')
+ sub(p,'同店同平台的问题沿用未结原单。巡检和私聊排查单会自动领取、分析、提交，调查摘要经通知助手发送。仅做只读核查。')
  sub(p,'有评分样本的门店平台组合 '+board.reviewStores+'/'+board.trend.at(-1).expected+'，无样本不能判定零差评。')
+ for(const n of (board.notices||[]).slice(-3).reverse()){
+  sub(p,n.created.slice(0,16).replace('T',' ')+' · '+n.items.map(t=>t.summary.split('，')[0]).join('、')+' · 通知助手 '+n.status)
+ }
  const q=line(p)
  choose(q,'平台筛选',['全部','美团','淘宝闪购'],channelFilter,v=>{channelFilter=v;draw()})
  const items=board.alerts.filter(x=>channelFilter==='全部'||x.platform===channelFilter)
@@ -220,7 +228,7 @@ function signals(b){
 }
 function models(b){
  const head=panel(b,'模型分工与用量')
- sub(head,'本地算法负责定时筛查。主动诊断页可发起 Codex 诊断或 Antigravity 独立复核。任务约一分钟内开始，请刷新查看。')
+ sub(head,'巡检单自动合批分析，共用每日 6 次模型上限，额度不足时按本地数据计算。主动诊断页可发起 Codex 诊断或 Antigravity 独立复核。任务约一分钟内开始，请刷新查看。')
  sub(head,'包含中枢分析、推广开场、异常、复盘及店长顾问的可用记录。历史任务按结果文件计数，不等同于调用次数。缓存输入已包含在输入中。')
  const r=line(head)
  const from=new Date(Date.parse(board.today+'T00:00:00Z')-(period-1)*86400000).toISOString().slice(0,10)

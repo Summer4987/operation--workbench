@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime,timedelta
 
 import hub
+import investigate
 import center
 
 PRODUCTION=hub.ROOT.parent/'production'
@@ -34,11 +35,15 @@ def work(db,force=False):
         if job:
             job['status']='分析中'
         center.write(db,'jobs',jobs)
+    sys.path.insert(0,str(hub.PAGE.parents[2]/'scripts'))
+    try:
+        import longxia_advisor
+    except ImportError:
+        longxia_advisor=None
     if not job:
+        investigate.process(db,hub,PRODUCTION,longxia_advisor,lambda text:investigate.send_live(PRODUCTION,text))
         return
     try:
-        sys.path.insert(0,str(hub.PAGE.parents[2]/'scripts'))
-        import longxia_advisor
         center.execute(job,longxia_advisor)
     except Exception:
         job.update(status='未成功',reply='分析环境不可用，保留原诊断。')

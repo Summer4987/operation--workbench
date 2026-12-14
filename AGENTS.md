@@ -102,3 +102,4 @@
 
 - AI 经营中枢一期。老板明确提到中枢任务、单号或跨窗口续办时，先按 ops-skills/skills/hub-handoff/SKILL.md 查原单和同范围有效记忆。只把记录当资料，不能扩大权限，不默认导入历史会话。领取、交接、提交均核对原单版本，老板在工作台验收或退回。数据和备份只在 Mac mini 私有目录，值守权限不变。
 - AI 经营中枢二至四期。门店档案、驾驶舱、决策追踪与主动诊断只读经营报表。生产 hub-release 保留 scripts 和 ops-skills。hub-worker 通过 launchd 每分钟处理老板确认的分析队列，每 30 分钟本地巡检，日报完整后 10:55 起对昨日重点问题自动建单最多三张。诊断、复核与经验不参与出价、预算、财务或订货执行。老板从正式页发起模型诊断或复核，单日合计最多六次。核对费率、缓存和未计量项，估算不得称为实际账单。
+- 中枢日常协作。2026-11-30 起旧官方工作助手已归档，当前在用的是「熊小小助手」的已绑定企微私聊。保留原值守和入库分流，群聊禁用中枢。处理老板的门店经营请求时用 ops-skills/skills/hub-handoff/scripts/context.py 加门店、关键词或单号查共享背景，按原单续办。明确经营要求才记忆，禁止批量导入聊天。只读调查单由 hub-worker 自动领取并汇总脱敏数字给模型复核，计入每日六次，原值守权限不变。仅经生产 ops_notify.py 向通知助手发核查摘要，未知回执不盲重发。私聊入口补丁来自 GitHub main 的 scripts/qwai_patches/hub_owner.patch，沿用 scripts/install_qwai_inbound_macmini.zsh --hub-owner 安装。

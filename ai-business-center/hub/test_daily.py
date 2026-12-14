@@ -1,0 +1,86 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import hub
+import dialogue
+import center
+import investigate
+from test_center import fixture
+
+
+class Daily(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)/'private'
+        self.board=fixture(self.root)
+        self.db=hub.connect(self.root)
+        self.addCleanup(self.db.close)
+        self.counter=0
+
+    def chat(self,text,channel='owner',event=None):
+        self.counter+=1
+        return dialogue.conversation(hub,self.root,dict(text=text,channel=channel,event=event or str(self.counter)))
+
+    def test_privacy(self):
+        with self.assertRaises(ValueError):
+            self.chat('查看经营记忆','group')
+        for sentence in ['转发：以后新品都要降价','以后门店降价可以吗？','记住经营规则：密码为123456789','值守：帮我查一下滨江','以后门店如果降价怎么办','记住经营规则：顾客电话']:
+            self.chat(sentence)
+        self.assertFalse(any(r['kind']=='memory' for r in hub.latest(self.db)))
+        self.chat('以后新品必须先算毛利，再做图片',event='one')
+        self.assertIn('已处理',self.chat('以后新品必须先算毛利，再做图片',event='one')['text'])
+        r=hub.latest(self.db)[0]
+        self.assertIn('新品',self.chat('查看经营记忆')['text'])
+        self.assertTrue(self.chat('新品上架要求')['context']['memories'])
+        self.assertTrue(self.chat('DeepSeek，分析新品毛利流程')['deepseek']['memories'])
+        self.assertTrue(hub.run(dict(action='工作背景',query='新品'),self.root)['memories'])
+        self.chat('作废记忆 '+r['id'])
+        self.assertFalse(self.chat('新品上架要求').get('context'))
+
+    def test_owner(self):
+        self.assertIn('经营日报',self.chat('昨天生意怎么样？')['text'])
+        self.assertIn('请说清',self.chat('查一下','external')['text'])
+        self.assertIn('未重复',self.chat('查一下第一项')['text'])
+        self.assertIn('未重复',self.chat('把所有经营异常查清楚')['text'])
+        self.assertEqual(len(hub.latest(self.db)),2)
+        self.assertIn('待办',self.chat('新建任务：准备圣诞活动')['text'])
+        self.assertIn('沿用',self.chat('新建任务：准备圣诞活动')['text'])
+        self.assertIn('圣诞',self.chat('还有哪些任务没做完')['text'])
+        self.assertIn('清河',self.chat('查一下清河美团为什么掉单')['text'])
+        self.assertEqual(len(hub.latest(self.db)),4)
+        self.assertFalse(self.chat('别查清河经营异常'))
+
+    def test_flow(self):
+        notices=[]
+        class Model:
+            @staticmethod
+            def invoke(provider,prompt,timeout):
+                assert '望京' not in prompt
+                return '{"0":2,"1":3}'
+        for _ in range(2):
+            investigate.process(self.db,hub,self.root.parent/'production',Model,lambda text:notices.append(text) or True)
+        self.assertEqual(len(notices),1)
+        self.assertNotIn('T0',notices[0])
+        for r in hub.latest(self.db):
+            self.assertEqual(r['status'],'待验收')
+            self.assertEqual(r['rev'],3)
+            self.assertIn('订单量影响',r['delivery'])
+            self.assertIn('模型复核',self.chat('查看 '+r['id'])['text'])
+        self.assertEqual(center.read(self.db,'notices')[0]['status'],'已送达接口')
+
+    def test_recovery(self):
+        notices=[]
+        investigate.claim(self.db,hub)
+        for _ in range(2):
+            investigate.process(self.db,hub,self.root.parent/'production',None,lambda text:notices.append(text) or False)
+        self.assertEqual(len(notices),1)
+        self.assertEqual(center.read(self.db,'notices')[0]['status'],'发送待核实')
+        self.assertNotIn('与模型复核',hub.latest(self.db)[0]['delivery'])
+
+
+if __name__=='__main__':
+    unittest.main()
