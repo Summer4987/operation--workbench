@@ -51,10 +51,29 @@ def collect(ids):
         return dict(at=at, shops=shops)
 
 
+# Match the bound plan, never the shared headquarters account alone.
+AUTO_FUNDED = {
+    "45170840|5650880|cpc-manual",    # 朝阳门 B2
+    "59447797|26047144|cpc-manual",   # 银泰城
+    "229262133|27259618|cpc-manual",  # 万象城
+    "250627104|29363511|cpc-manual",  # 金融城
+    "267168671|32022526|cpc-manual",  # 保利中心
+}
+
+
+def auto_funded(tag, state):
+    binding = state.get("config", {}).get("fleet", {}).get("binding") or {}
+    return tag == "mt" and binding.get("key") in AUTO_FUNDED
+
+
+def store_name(name):
+    return "丽泽店" if name == "丽泽门店" else name
+
+
 def budget_map(doc, now):
     mark = doc["longxia"]["calendar"]["chinaHolidays"].get(str(now.date()))
     weekend = not re.search("班|调休工作", mark) if mark else now.weekday()>=5
-    return {(p, x["name"].replace("门店","店")):v["weekend" if weekend else "weekday"]
+    return {(p, store_name(x["name"])):v["weekend" if weekend else "weekday"]
             for x in doc["budgetSettings"]["entries"] for p,v in x["platforms"].items()}
 
 
@@ -128,7 +147,7 @@ def main(live=False, probe=False):
     for tag,i,s,st,idle in stores:
         key = tag+":"+i
         platform = "美团" if tag=="mt" else "饿了么"
-        name = s["name"].replace("门店","店")
+        name = store_name(s["name"])
         label = ("美团" if tag=="mt" else "淘宝")+name
         budget = budgets[platform,name]["lunchBudget" if lunch else "dailyBudget"]
         snap = (st.get("fleetSnapshot") if tag=="mt" else st.get("lastSnapshot")) or {}
@@ -136,11 +155,14 @@ def main(live=False, probe=False):
         need = max(0,budget-spend) if type(spend)==int else (budget if lunch else None)
         funds = (st.get("fleetBalance") or {}) if tag=="mt" else cache.get("shops",{}).get(i,{})
         value, at = funds.get("value"), funds.get("at")
-        status = check(value,at,ms,need)
+        automatic = auto_funded(tag,st)
+        status = "" if automatic else check(value,at,ms,need)
+        if automatic:
+            empty.discard(key)
         if status=="已用尽" and need!=0:
             empty.add(key)
         ready = opening_ok(st,day,meal)
-        rows[key] = dict(name=name,value=value,at=at,need=need,status=status,opening=ready,flat=idle,
+        rows[key] = dict(name=name,autoFunded=automatic,value=value,at=at,need=need,status=status,opening=ready,flat=idle,
                          promotion=snap.get("status"),spend=spend)
         if status and need!=0:
             detail = f"余额{value/100:.2f}元，计划还需{need/100:.2f}元" if status=="偏低" else "余额"+status
@@ -148,7 +170,7 @@ def main(live=False, probe=False):
         if not ready and need!=0 and status!="已用尽" and (620<=minute<=634 or (1008 if tag=="el" else 1035)<=minute<=1039):
             alerts[key+"开场"] = label+" 开场价待确认"
         if idle and status!="已用尽" and need and (snap.get("status")!="running" or status=="待核实"):
-            alerts[key+"停花"] = label+" 消耗未增长，请核对投放状态与余额"
+            alerts[key+"停花"] = label+" 消耗未增长，请核对投放状态"+("" if automatic else "与余额")
     if error or not stores or sum(t=="el" for t,*_ in stores)!=len(ids) or not any(t=="mt" for t,*_ in stores):
         alerts["覆盖"] = "余额或门店范围未完整核实"
     sent = set(old.get("sent",[]))

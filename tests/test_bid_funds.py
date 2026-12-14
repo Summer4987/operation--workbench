@@ -30,3 +30,14 @@ class Funds(unittest.TestCase):
                        "weekday":{"lunchBudget":14000},"weekend":{"lunchBudget":8400}}})]))
         self.assertEqual(f.budget_map(doc,datetime(2026,12,14))["美团","清河店"]["lunchBudget"],14000)
         self.assertEqual(f.budget_map(doc,datetime(2026,12,13))["美团","清河店"]["lunchBudget"],8400)
+
+    def test_auto_funded(self):
+        def state(key):
+            return {"config":{"fleet":{"binding":{"key":key}}}}
+        self.assertEqual(len(f.AUTO_FUNDED),5)
+        for key in f.AUTO_FUNDED:
+            self.assertTrue(f.auto_funded("mt",state(key)))
+            self.assertFalse(f.auto_funded("el",state(key)))
+        self.assertFalse(f.auto_funded("mt",state("267168671|32346101|cpc-manual")))
+        self.assertFalse(f.auto_funded("mt",{}))
+        self.assertEqual(f.store_name("朝阳门店"),"朝阳门店")
