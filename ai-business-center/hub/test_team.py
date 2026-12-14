@@ -124,6 +124,16 @@ class Team(unittest.TestCase):
         team.review(c,{},self.day)
         self.assertEqual(c['checks'][0]['note'],'保留观察')
 
+    def test_split(self):
+        y=self.day
+        r=self.board['profiles'][0]
+        m=r['channels'][0]
+        doc=dict(rows=[dict(store=r['store'],platform=m['name'],date=y,status='ok',order_count=m['day']['orders'],income=2)])
+        with patch.object(team,'margin',return_value=doc):
+            body=team.daily(self.source,self.board,ix.shift(y,1),'09:30',{})
+            self.assertIn('仅收入不同 1',body)
+            self.assertIn('缺数据或重复 3',body)
+
     def test_mismatch(self):
         doc=dict(rows=[dict(store='滨江店',date=self.day,platform='美团',status='ok',order_count=27,income=901.76)])
         self.assertFalse(team.reconcile(doc,'滨江','美团',self.day,dict(orders=28,income=924.89))[1])

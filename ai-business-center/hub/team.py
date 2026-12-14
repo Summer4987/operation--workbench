@@ -297,12 +297,23 @@ def daily(root,board,day,slot,data):
         return f"{y} 订单 {num(r['orders'])}，收入 {num(r['income'])} 元，{len(board['alerts'])} 条诊断提示。"
     doc=margin(root,y)
     if slot=='09:30':
-        gaps=[]
+        groups={k:[] for k in ('缺数据或重复','单量不同','仅收入不同','一致')}
         for store in board['profiles']:
-            for channel in store['channels']:
-                if not reconcile(doc,store['store'],channel['name'],y,channel['day'])[1]:
-                    gaps.append(store['store']+channel['name'])
-        return f"{y} 订单毛利覆盖 {r['coverage']['profit']}/{r['expected']}，小计 {num(r['partial']['profit'])} 元。{len(gaps)} 项缺失或口径不一致。"+'、'.join(gaps[:4])
+            for ch in store['channels']:
+                s,p=store['store'],ch['name']
+                hits=[x for x in doc.get('rows',[]) if ix.key(x)==(s,p,y) and x.get('status')=='ok']
+                item=hits[0] if len(hits)==1 else {}
+                n,v=ix.number(item.get('order_count')),ix.number(item.get('income'))
+                a=ch['day']
+                if None in (n,v,a.get('orders'),a.get('income')):
+                    label='缺数据或重复'
+                elif n!=a['orders']:
+                    label='单量不同'
+                else:
+                    label='一致' if v==a['income'] else '仅收入不同'
+                groups[label].append(s+p)
+        counts='，'.join(k+' '+str(len(v)) for k,v in groups.items())
+        return f"{y} 订单毛利覆盖 {r['coverage']['profit']}/{r['expected']}，小计 {num(r['partial']['profit'])} 元。"+counts+'。差异需核对统计范围，不等于漏单。'
     old=margin(root,ix.shift(y,-7))
     signals=[]
     count=0
@@ -320,7 +331,8 @@ def tick(db,h,root,send):
     last=center.read(db,'team-stamp','')
     runs=center.read(db,'team-clock',{})
     due=[slot for slot,_,_ in CLOCK if slot<=stamp[11:16] and slot not in runs.get(day,{})]
-    if not due and last and datetime.fromisoformat(stamp)-datetime.fromisoformat(last)<timedelta(minutes=15):
+    upgrade='09:30' in runs.get(day,{}) and '项缺失或口径不一致' in runs[day]['09:30']['body']
+    if not upgrade and not due and last and datetime.fromisoformat(stamp)-datetime.fromisoformat(last)<timedelta(minutes=15):
         return
     board=center.read(db,'board',{})
     rows=ix.read(root,ix.shift(day,-1))[0] if center.read(db,'team-cases',{}) else {}
@@ -344,17 +356,23 @@ def tick(db,h,root,send):
                 continue
             if slot in batch:
                 # Early reports may arrive late. Refresh incomplete summaries until the evening brief.
-                if slot in ('09:00','09:30','10:00','13:30','20:30') and stamp[11:16]<'21:00':
+                if (slot in ('09:00','09:30','10:00','13:30','20:30') and stamp[11:16]<'21:00') or (slot=='09:30' and upgrade):
                     updated=daily(root,board,day,slot,data)
                     if updated!=batch[slot]['body'] and not updated.startswith('缺'):
                         batch[slot].update(body=updated,at=stamp)
                 continue
             item=dict(at=stamp,title=title,role=role,body=daily(root,board,day,slot,data))
+            if slot=='21:00':
+                open_cases=[c for c in data['cases'] if c['status']=='待验收']
+                if open_cases:
+                    first=max(open_cases,key=lambda x:(x['risk'],x['day']))
+                    item['body']+='\n优先核对 '+first['scope']+' '+first['platform']+' '+first['day']+' 的调查，'+str(first['risk'])+' 个岗位待补证。'
+                item['body']+='\n晚餐'+batch['20:30']['body'].split('。')[0]+'。'
             batch[slot]=item
             if slot=='21:00':
                 if stamp[11:16]<'22:00':
                     item['notice']='发送待核实'
-                    msg=data['brief']+'\n'+batch['20:30']['body'].split('。')[0]+'。\n请到老板工作台核对调查结论和待办。\n'+stamp[:16].replace('T',' ')
+                    msg=item['body']+'\n请到老板工作台核对调查结论和待办。\n'+stamp[:16].replace('T',' ')
                 else:
                     item['notice']='已过发送时段，仅归档'
         center.write(db,'team-clock',{k:v for k,v in runs.items() if k>=ix.shift(day,-30)})
