@@ -284,8 +284,8 @@ def reset_password(account_id:str,request:Request,payload:dict):
  manual='password' in payload
  if manual:
   password=payload['password']
-  if not isinstance(password,str) or not 15<=len(password)<=256 or not password.strip() or any(c in password for c in '\r\n'):
-   raise HTTPException(400,'请输入 15–256 个字符的密码，不能全为空白或包含换行')
+  if not isinstance(password,str) or not 8<=len(password)<=256 or not password.strip() or any(c in password for c in '\r\n'):
+   raise HTTPException(400,'请输入 8–256 个字符的密码，不能全为空白或包含换行')
  else:
   password=secrets.token_urlsafe(16)
  with db() as con:

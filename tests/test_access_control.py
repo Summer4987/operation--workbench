@@ -176,9 +176,9 @@ def test_messages_are_scoped_including_history_and_attachments(env):
 def test_manual_password_reset(env):
  client,_=env;a=create(client);u=member(client,a)
  path='/api/access/accounts/'+a['account']['id']+'/reset-password'
- password='test-only long phrase 1214'
+ password='Demo1234'
  assert u.post(path,json={'password':password}).status_code==403
- for invalid in (None,False,123,[],{},'',' '*16,'a'*14,'b'*257,password+'\n'):
+ for invalid in (None,False,123,[],{},'',' '*16,'a'*7,'b'*257,password+'\n'):
   assert client.post(path,json={'password':invalid}).status_code==400
  assert u.get('/api/access/me').status_code==200
  r=client.post(path,json={'password':password})

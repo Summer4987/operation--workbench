@@ -201,7 +201,7 @@ $('resetForm').addEventListener('submit', async e => {
   const password = $('newPassword').value;
   const controls = Array.from(e.target.elements);
   try {
-    if (manual && (!password.trim() || [...password].length < 15)) throw new Error('密码至少需要 15 个字符，不能全为空白。');
+    if (manual && (!password.trim() || [...password].length < 8)) throw new Error('密码至少需要 8 个字符，不能全为空白。');
     if (manual && password !== $('repeatPassword').value) throw new Error('两次输入的密码不一致。');
     controls.forEach(el => el.disabled = true);
     const result = await api('accounts/' + encodeURIComponent(resetDialog.dataset.account) + '/reset-password', manual ? { password } : {});
