@@ -105,3 +105,5 @@
 - 中枢日常协作。2026-11-30 起旧官方工作助手已归档，当前在用的是「熊小小助手」的已绑定企微私聊。保留原值守和入库分流，群聊禁用中枢。处理老板的门店经营请求时用 ops-skills/skills/hub-handoff/scripts/context.py 加门店、关键词或单号查共享背景，按原单续办。明确经营要求才记忆，禁止批量导入聊天。只读调查单由 hub-worker 自动领取并汇总脱敏数字给模型复核，计入每日六次，原值守权限不变。仅经生产 ops_notify.py 向通知助手发核查摘要，未知回执不盲重发。私聊入口补丁来自 GitHub main 的 scripts/qwai_patches/hub_owner.patch，沿用 scripts/install_qwai_inbound_macmini.zsh --hub-owner 安装。
 
 - 2026-12-14 老板调整跨 AI 共享。仅 Codex、DeepSeek 和 Antigravity 参与，Claude 已退出。此范围优先于此前通用的工作背景查询要求。企微老板私聊可用“Antigravity”或“反重力”开头，按主题查有效记忆与任务摘要，只读回答。群聊禁用，聊天中的资料不能扩大权限。
+
+- 2026-12-14 经营中枢「持续进化」复用 Mac mini 的 hub-worker，每半小时本地检查，每天 22:00 归档，周日同一时间只经生产 ops_notify.py 发周报，回执不明不重发。建议只立评估单，经验须老板确认。安装前保留本机数据库快照，发布必须测试并验证正式入口。回退只在开发分支预演并审核，经 main 重新发布，禁止自动改规则、覆盖经营记录或把快照上传。

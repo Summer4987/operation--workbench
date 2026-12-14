@@ -78,6 +78,18 @@ def dispatch(db,h,text,channel):
         return {'text':s}
     if not text or text.startswith(('值守','/控','联网搜索')) or QUOTED.search(text):
         return {}
+    if text in ('内核进化','内核日报','每日复盘','内核周报','升级建议','内核体检','内核版本','持续进化'):
+        import evolution
+        live=center.read(db,'evo-live',{})
+        if text=='内核版本':
+            releases=center.read(db,'evo-releases',[])
+            return reply('\n'.join(r['version'][:8]+' '+r['title']+' · '+r['state'] for r in releases[:5]) or '暂无发布记录。')
+        if not live:
+            return reply('内核尚未完成首次检查。')
+        if text=='内核体检':
+            return reply('最近检查 '+live['daily']['stamp'][:16].replace('T',' ')+'\n'+'\n'.join(c['name']+' · '+c['state']+' '+c['detail'] for c in live['daily']['checks']))
+        r=live['week' if text in ('内核周报','升级建议') else 'daily']
+        return reply(evolution.summary(r)+'\n'+'\n'.join(p['title']+'：'+p['plan'] for p in r['proposals'][:5]))
     match=re.match(r'^(?:请)?(?:用|让)?(antigravity|反重力|claude|克劳德)[：:，, ]*',text,re.I)
     if match:
         if match[1].lower() in ('claude','克劳德'):

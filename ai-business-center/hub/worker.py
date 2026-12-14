@@ -8,6 +8,7 @@ from datetime import datetime,timedelta
 import hub
 import investigate
 import center
+import evolution
 
 PRODUCTION=hub.ROOT.parent/'production'
 
@@ -57,4 +58,12 @@ if __name__=='__main__':
     os.umask(0o077)
     with (hub.ROOT/'worker.lock').open('a') as lock, closing(hub.connect(hub.ROOT)) as db:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        work(db,'--refresh' in sys.argv)
+        try:
+            work(db,'--refresh' in sys.argv)
+        finally:
+            try:
+                evolution.scan(db,hub,PRODUCTION,hub.now(),lambda t: investigate.send_live(PRODUCTION,t),'--refresh' in sys.argv)
+            except Exception:
+                with db:
+                    center.write(db,'evo-error','复盘检查未完成，保留上次结果。')
+                raise

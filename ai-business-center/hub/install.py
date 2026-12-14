@@ -70,6 +70,16 @@ def install():
     python=ROOT.parent/'production/business-report-dashboard/.venv/bin/python'
     if not python.exists() or not (HERE.parents[1]/'scripts/longxia_advisor.py').exists():
         sys.exit('Check production interpreter and scripts checkout')
+    import release
+    release.record('部署中')
+    try:
+        start_services(python,key,release)
+    except (Exception,SystemExit):
+        release.record('部署或验证未通过')
+        raise
+
+
+def start_services(python,key,release):
     agent('worker',[str(python),str(HERE/'worker.py')],60)
     agent('api',['/usr/bin/python3',str(HERE/'hub.py'),'serve'])
     agent('link',SSH+['-N','-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=30',
@@ -86,6 +96,7 @@ def install():
         sys.exit('Check hub API')
     subprocess.run(SSH+[HOST,'sudo python3 -c '+shlex.quote((HERE/'gateway.py').read_text())],
                    input=key.read_bytes(),check=True)
+    release.verify()
 
 
 if __name__=='__main__':

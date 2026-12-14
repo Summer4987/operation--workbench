@@ -40,3 +40,8 @@ board=json.loads(call(route,{'action':'驾驶舱'}))
 assert len(board['profiles'])==16 and not board['health']
 assert len(board['trend'])==14 and board['trend'][-1]['expected']==32
 print('Verified store coverage, dashboard, decisions, diagnosis and model panel')
+
+assert '持续进化' in panel
+evo=json.loads(call(route,{'action':'内核进化'}))
+assert 'drafts' in evo and evo['releases']
+print('Evolution and release register available')

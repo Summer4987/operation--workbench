@@ -1,5 +1,6 @@
 """熊小小一期。每次修改新增完整版本，SQLite 事务内检查领取人和版本。"""
 import center
+import evolution
 import hashlib
 import json
 import os
@@ -149,12 +150,18 @@ def run(body, root=ROOT, owner=False):
             rows = history(db, field(body,'id',24))
             return dict(history=rows, packet=packet(rows))
         h=sys.modules[__name__]
+        if action=='内核进化':
+            db.execute('BEGIN')
+            return evolution.view(db,h)
         if action=='驾驶舱':
             db.execute('BEGIN')
             return center.action(db,body,h,owner,root.parent/'production')
         with db:
             db.execute('BEGIN IMMEDIATE')
-            if action in ('记录决策','复盘','沉淀经验','追踪异常','设置费率','模型分析','评价分析'):
+            if action=='改进立项':
+                require(owner,'仅限老板操作')
+                result=evolution.plan(db,h,body)
+            elif action in ('记录决策','复盘','沉淀经验','追踪异常','设置费率','模型分析','评价分析'):
                 result=center.action(db,body,h,owner,root.parent/'production')
             else:
                 result=change(db,body,owner)
@@ -225,7 +232,16 @@ if __name__=='__main__':
     else:
         try:
             payload=json.load(sys.stdin)
-            if sys.argv[1:]==['private-chat']:
+            if sys.argv[1:]==['model-receipt']:
+                provider=payload['provider']
+                require(provider in evolution.PROVIDERS and type(payload['ok']) is bool,'模型回执无效')
+                with closing(connect(ROOT)) as db,db:
+                    db.execute('BEGIN IMMEDIATE')
+                    receipts=center.read(db,'evo-models',{})
+                    receipts[provider]=[now(),payload['ok']]
+                    center.write(db,'evo-models',receipts)
+                result={}
+            elif sys.argv[1:]==['private-chat']:
                 import dialogue
                 result=dialogue.conversation(sys.modules[__name__],ROOT,payload)
             else:

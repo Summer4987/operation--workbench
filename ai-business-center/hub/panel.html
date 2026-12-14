@@ -22,7 +22,7 @@ dialog input[type=date]{appearance:none;min-height:40px}
 <dialog id="flow"><form id="fedit"><h2 id="ftitle"></h2><p class="sub" id="fhint"></p><div id="fbody"></div><p id="ferror" role="alert"></p><div class="row"><button type="button" id="back">取消</button><button id="confirm" class="primary">确认</button></div></form></dialog>
 <script>
 const labelsMetric={income:'收入',orders:'订单',profit:'订单毛利',spend:'推广花费'}
-const sections=['经营驾驶舱','门店档案','决策追踪','主动诊断','协作','模型与费用']
+const sections=['经营驾驶舱','门店档案','决策追踪','主动诊断','协作','模型与费用','持续进化']
 let store='',period=30,channelFilter='全部',costProvider='全部'
 const fmt=(x,n=0)=>x==null?'—':Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n})
 const percent=x=>x==null?'—':(x>0?'+':'')+fmt(x,1)+'%'
@@ -57,6 +57,7 @@ function draw(){
  for(const label of sections)button($('sections'),label==='协作'?'任务与记忆':label,()=>go(label),tab===label?'active':'')
  const b=$('business');b.replaceChildren();b.hidden=tab==='协作';$('original').hidden=!b.hidden
  if(b.hidden)return
+ if(tab==="持续进化"){evolutionPanel(b);return}
  if(board.health)node(b,'p',board.health,'neg')
  if(!board.profiles){sub(b,'正在准备经营日报，请稍后刷新。任务与记忆可照常使用。');return}
  if(!store)store=board.profiles[0].store
@@ -106,6 +107,7 @@ function home(b){
  for(const a of board.alerts.slice(0,2))button(node(box,'div','','entry'),a.store+' · '+a.platform+' · '+a.title,()=>go('主动诊断'),'link')
  if(!pending.length&&!board.alerts.length&&!due.length)sub(box,'暂无待验收、待复盘或异常事项。')
  const taskBoard=panel(b,'日常接入与验收')
+ button(taskBoard,'查看内核复盘与升级建议',()=>go('持续进化'))
  sub(taskBoard,'跨 AI 共享 · Codex、DeepSeek、Antigravity。私聊示例「Antigravity，滨江的调查任务到哪一步了？」')
  sub(taskBoard,'在企微「熊小小助手」私聊发“昨天生意怎么样”，再发“查一下第一项”。调查完成后在通知助手看摘要。')
  for(const t of all.filter(t=>t.scope==='熊小小 AI 经营中枢'&&t.kind==='task'&&!/^第.期/.test(t.title))){
@@ -257,5 +259,73 @@ function models(b){
  }
  grid(panel(b,'任务明细'),['日期','来源','任务','执行端','结果','输入','缓存','输出','估算元'],list.map(x=>[x.day,x.ref,x.task,x.provider,x.status,fmt(x.input),fmt(x.cached_input),fmt(x.output),fmt(x.cost,5)]))
 }
+let evoPeriod='daily'
+function evolutionPanel(b){
+ const host=node(b,'section','')
+ sub(host,'读取复盘记录…')
+ api({action:'内核进化'}).then(e=>{
+  host.replaceChildren()
+  const head=panel(host,'内核持续进化')
+  sub(head,'北京时间每天 22:00 保存复盘，周日 22:00 汇总七天建议并发到通知助手。改进建议只建待办，经验由你确认后保存。')
+  if(e.error)node(head,'p',e.error,'neg')
+  if(e.notice.day)sub(head,'最近周报　'+e.notice.day+'　'+e.notice.status)
+  if(e.daily){
+   const tabs=line(head)
+   for(const [k,title] of [['daily','本日复盘'],['week','近七天建议']])
+    button(tabs,title,()=>{evoPeriod=k;draw()},evoPeriod===k?'active':'')
+   const r=e[evoPeriod]
+   sub(head,r.start+' 至 '+r.end+'　·　当前预览，账本有记录 '+r.covered+'/'+r.days+' 天')
+   if(r.first)sub(head,'本期最早一条可用运行记录为 '+r.first+'。重试可能产生多条失败记录，缺失时段无法判断。')
+   const cells=node(head,'div','','money')
+   for(const [label,n] of [['失败事件',r.covered?r.failed:'—'],['提交次数',r.delivered],['通过验收',r.accepted],['退回次数',r.returned]]){
+    const cell=panel(cells);node(cell,'small',label);node(cell,'b',n)
+   }
+   sub(head,'多次退回 '+r.repeated+' 张　·　中枢模型失败或中断 '+r.modelFailures+' 次')
+   if(r.failures.length)grid(head,['任务','失败事件','最近记录','后续情况'],r.failures.map(x=>[x.name,x.count,x.last,x.state]))
+   const recommendations=panel(host,'建议与依据')
+   for(const p of r.proposals){
+    const item=node(recommendations,'div','','entry'),bar=line(item,true)
+    node(bar,'strong',p.title)
+    if(e.links[p.key])button(bar,'查看改进单',()=>tasks('',e.links[p.key]))
+    else button(bar,'列为待办',()=>flow('建立改进待办','仅建立方案评估任务，不会自动改代码或上线。',{action:'改进立项',key:p.key},[],x=>tasks('',x.id)))
+    node(item,'p',p.evidence);sub(item,p.plan)
+    for(const id of p.ids.slice(0,6))button(item,'查看 '+id,()=>tasks('',id,id.startsWith('M')?'memory':'task'),'link')
+   }
+   const health=panel(host,'健康检查')
+   sub(health,'最近检查 '+e.daily.stamp.slice(0,16).replace('T',' ')+'。模型按近期真实回执判断，技能核对结构和安装入口。')
+   if(Date.now()-Date.parse(e.daily.stamp)>75*60000)node(health,'p','检查结果已超过 75 分钟，请核实后台任务。','neg')
+   for(const check of e.daily.checks){
+    const item=node(health,'div','','entry'),bar=line(item,true)
+    node(bar,'strong',check.name);node(bar,'span',check.state,check.state==='正常'?'tag':'tag gold');sub(item,check.detail)
+   }
+  }else sub(head,'尚未完成首次检查。')
+  const drafts=panel(host,'经验草稿')
+  sub(drafts,'从已验收任务提取。请编辑为可复用的方法，核对来源和适用范围，确认后写入长期记忆。')
+  if(!e.drafts.length)sub(drafts,'暂无待确认经验。待验收的交付不会自动变成经营规则。')
+  for(const d of e.drafts){
+   const item=node(drafts,'div','','entry')
+   node(item,'strong',d.title);node(item,'pre',d.text)
+   button(item,'查看原单',()=>tasks('',d.id))
+   button(item,'编辑并存入经验',()=>experience({id:d.id,delivery:d.text}),'primary')
+  }
+  const archives=panel(host,'历史复盘')
+  if(!e.history.length)sub(archives,'首次晚间复盘后显示。')
+  for(const r of e.history){
+   const entry=node(archives,'details','')
+   node(entry,'summary',r.end+'　'+(r.days===1?'每日复盘':'每周建议'))
+   sub(entry,'有记录 '+r.covered+'/'+r.days+' 天，失败事件 '+(r.covered?r.failed:'未知')+'，验收 '+r.accepted+' 张，退回 '+r.returned+' 次。')
+   for(const f of r.failures)node(entry,'p',f.name+'　'+f.count+' 条　'+f.state)
+   for(const p of r.proposals)node(entry,'p',p.title+'。'+p.evidence+' '+p.plan)
+  }
+  const versions=panel(host,'版本与回退')
+  sub(versions,'保留升级原因、验证结果和前一版本。回退须在开发分支预演、审核后通过主分支发布，不会覆盖经营数据。')
+  for(const v of e.releases){
+   const item=node(versions,'div','','entry')
+   node(item,'strong',v.title);sub(item,v.reason)
+   sub(item,v.installed.slice(0,16).replace('T',' ')+'　'+v.version.slice(0,8)+'　前版 '+v.previous.slice(0,8)+'　'+v.state)
+  }
+ }).catch(()=>{host.textContent='暂时无法读取复盘，请刷新后重试。'})
+}
+
 draw();refresh()
 </script>

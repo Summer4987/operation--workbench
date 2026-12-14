@@ -16,6 +16,8 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     srv=hub.ThreadingHTTPServer(('127.0.0.1',0),Local)
     srv.root=Path(folder)/"private"
     board=fixture(srv.root)
+    with hub.connect(srv.root) as db:
+        hub.evolution.scan(db,hub,srv.root.parent/'production',hub.now(),lambda _:False,inventory=dict(total=79,bad=[]))
     srv.key=b'test'
     hub.ORIGIN='http://127.0.0.1:'+str(srv.server_port)
     Thread(target=srv.serve_forever,daemon=True).start()
@@ -90,6 +92,18 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         page.locator('#fbody [name='+k+']').fill('1')
     confirm()
     page.wait_for_selector('text=1 / 1 / 1 元每百万')
+    click('持续进化')
+    click('近七天建议')
+    page.wait_for_selector('text=经验草稿')
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    click('列为待办')
+    confirm()
+    page.wait_for_selector('#detail:has-text("仅交付改进方案")')
+    click('持续进化')
+    click('编辑并存入经验')
+    page.locator('#fbody [name=content]').fill('核对午间时段')
+    confirm()
+    page.wait_for_selector('#detail:has-text("核对午间时段")')
     assert not errors,errors
     browser.close()
     srv.shutdown()
