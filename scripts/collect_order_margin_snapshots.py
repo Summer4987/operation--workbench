@@ -90,7 +90,7 @@ def wait_order_total(page, view, platform, date):
         elif verified and not ids and count in (None, 0):
             empty = {'暂无订单', '暂无数据', '没有符合条件的订单'}
             if platform == 'mt':
-                empty.add('无相关订单')
+                empty.update({'无相关订单', '暂无相关订单'})
             if any(line.strip() in empty for line in text.splitlines()):
                 sample = (0, ())
         if sample is not None and sample == previous:

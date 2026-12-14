@@ -19,6 +19,8 @@ class ReconciliationTests(unittest.TestCase):
         body.side_effect = ["加载中", "无相关订单", "无相关订单"]
         self.assertEqual(read()[1], 0)
         self.assertEqual(body.call_count, 3)
+        body.side_effect = ["共 0 单\n暂无相关订单"] * 2
+        self.assertEqual(read()[1], 0)
         body.side_effect = None
         for text in ["加载中", "共1单\n无相关订单", "订单编号：123\n无相关订单"]:
             body.return_value = text
