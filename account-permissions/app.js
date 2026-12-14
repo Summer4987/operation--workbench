@@ -6,7 +6,7 @@ const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<
 let accounts = [];
 let canEdit = false;
 let editing = emptyAccount();
-let pendingDelete = '';
+const resetDialog = $('confirmDialog');
 let toastTimer;
 const storageBlocked = false;
 const roleCopy = { admin: '全局管理员，覆盖全部门店并管理账号。', regional: '查看负责门店的经营与推广，处理评价和订货。', manager: '关注本店经营、评价、订货和库存。', finance: '查看经营、订货和库存，支持报表导出。', franchisee: '查看加盟门店经营，处理评价和订货。' };
@@ -172,18 +172,50 @@ $('accountRows').addEventListener('click', async e => {
     catch (error) { message(error.message); button.disabled = false; }
   }
   if (button.dataset.reset) {
-    pendingDelete = button.dataset.reset;
-    const account = accounts.find(a => a.id === pendingDelete);
-    $('confirmText').textContent = `为“${account.name}”生成新密码，并立即撤销该账号的全部登录会话？`;
-    $('confirmDialog').returnValue = ''; $('confirmDialog').showModal();
+    const account = accounts.find(a => a.id === button.dataset.reset);
+    resetDialog.dataset.account = account.id;
+    $('confirmText').textContent = account.name + '（' + account.username + '）';
+    $('resetForm').reset();
+    updateResetMode();
+    resetDialog.showModal();
+    $('newPassword').focus();
   }
 });
-$('confirmDialog').addEventListener('close', async () => {
-  if ($('confirmDialog').returnValue === 'delete') {
-    try { const result = await api('accounts/' + encodeURIComponent(pendingDelete) + '/reset-password', {}); credentials(result.initial_password); await load(); }
-    catch (error) { message(error.message); }
+function updateResetMode() {
+  const random = $('resetMode').value === 'random';
+  $('manualFields').hidden = random;
+  for (const field of [$('newPassword'), $('repeatPassword')]) {
+    field.value = '';
+    field.disabled = random;
   }
-  pendingDelete = '';
+  $('resetError').hidden = true;
+}
+$('resetMode').addEventListener('change', updateResetMode);
+$('cancelReset').addEventListener('click', () => resetDialog.close());
+resetDialog.addEventListener('cancel', e => { if ($('saveReset').disabled) e.preventDefault(); });
+resetDialog.addEventListener('close', () => $('resetForm').reset());
+$('resetForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if ($('saveReset').disabled) return;
+  const manual = $('resetMode').value === 'manual';
+  const password = $('newPassword').value;
+  const controls = Array.from(e.target.elements);
+  try {
+    if (manual && (!password.trim() || [...password].length < 15)) throw new Error('密码至少需要 15 个字符，不能全为空白。');
+    if (manual && password !== $('repeatPassword').value) throw new Error('两次输入的密码不一致。');
+    controls.forEach(el => el.disabled = true);
+    const result = await api('accounts/' + encodeURIComponent(resetDialog.dataset.account) + '/reset-password', manual ? { password } : {});
+    resetDialog.close();
+    if (result.initial_password) credentials(result.initial_password);
+    else message('密码已修改，请使用新密码重新登录。');
+    load().catch(() => message('密码已重置，请刷新查看最新记录。'));
+  } catch (error) {
+    $('resetError').textContent = error.message;
+    $('resetError').hidden = false;
+  } finally {
+    controls.forEach(el => el.disabled = false);
+    $('newPassword').disabled = $('repeatPassword').disabled = !manual;
+  }
 });
 $('closeCredentials').addEventListener('click', () => { $('credentialDialog').close(); $('credentialValue').textContent = ''; });
 $('credentialDialog').addEventListener('close', () => { $('credentialValue').textContent = ''; });

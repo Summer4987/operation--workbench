@@ -172,3 +172,18 @@ def test_messages_are_scoped_including_history_and_attachments(env):
  assert other.get('/api/access/messages/page').status_code==403
  assert other.get('/api/access/messages/media?file=attachments/a.png').status_code==403
  assert u.get('/api/access/data/direct-messages?export=true').status_code==403
+
+def test_manual_password_reset(env):
+ client,_=env;a=create(client);u=member(client,a)
+ path='/api/access/accounts/'+a['account']['id']+'/reset-password'
+ password='test-only long phrase 1214'
+ assert u.post(path,json={'password':password}).status_code==403
+ for invalid in (None,False,123,[],{},'',' '*16,'a'*14,'b'*257,password+'\n'):
+  assert client.post(path,json={'password':invalid}).status_code==400
+ assert u.get('/api/access/me').status_code==200
+ r=client.post(path,json={'password':password})
+ assert r.status_code==200 and r.json()=={'initial_password':None}
+ assert password not in client.get('/api/access/audit').text+client.get('/api/access/accounts').text
+ assert u.get('/api/access/me').status_code==401
+ for value,status in [(a['initial_password'],401),(password,200)]:
+  assert u.post('/api/auth/login',json={'username':a['account']['username'],'password':value}).status_code==status

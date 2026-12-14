@@ -280,11 +280,18 @@ def save_account(request:Request,payload:dict):
 
 @app.post('/api/access/accounts/{account_id}/reset-password')
 def reset_password(account_id:str,request:Request,payload:dict):
- actor=identity(request);manage(actor,'edit'); password=secrets.token_urlsafe(16)
+ actor=identity(request);manage(actor,'edit')
+ manual='password' in payload
+ if manual:
+  password=payload['password']
+  if not isinstance(password,str) or not 15<=len(password)<=256 or not password.strip() or any(c in password for c in '\r\n'):
+   raise HTTPException(400,'请输入 15–256 个字符的密码，不能全为空白或包含换行')
+ else:
+  password=secrets.token_urlsafe(16)
  with db() as con:
   if not con.execute('UPDATE accounts SET password_hash=?,revision=revision+1,updated_at=? WHERE id=?',(password_hash(password),int(time.time()),account_id)).rowcount: raise HTTPException(404,'账号不存在')
   con.execute('DELETE FROM sessions WHERE account_id=?',(account_id,)); audit(con,actor['username'],'reset_password',account_id)
- return {'initial_password':password}
+ return {'initial_password':None if manual else password}
 
 
 @app.get('/api/access/audit')

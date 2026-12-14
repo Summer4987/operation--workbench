@@ -6,7 +6,7 @@
   <title>账号与权限 · 熊小小AI管理系统</title>
   <link rel="stylesheet" href="./styles.css?v=20261212-stripe-v4">
   <script>if(window.self!==window.top||location.search.includes('embed=1'))document.documentElement.classList.add('is-embedded');</script>
-  <script type="module" src="./app.js?v=20261120-messages"></script>
+  <script type="module" src="./app.js?v=20261214-password"></script>
 </head>
 <body>
   <aside class="sidebar">
@@ -45,7 +45,25 @@
       <footer class="dialog-footer"><span class="muted">保存到后台，立即生效</span><div class="buttons"><button type="button" id="cancelEditor">取消</button><button class="primary" type="submit">保存账号与权限</button></div></footer>
     </form>
   </dialog>
-  <dialog id="confirmDialog" aria-labelledby="confirmTitle"><form method="dialog"><h2 id="confirmTitle">重置账号密码？</h2><p id="confirmText"></p><div class="buttons"><button value="cancel">取消</button><button value="delete" class="danger">重置密码</button></div></form></dialog>
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle">
+    <form id="resetForm" method="dialog">
+      <h2 id="confirmTitle">重置密码</h2>
+      <p id="confirmText"></p>
+      <label class="note-label">设置方式
+        <select id="resetMode" style="display:block;margin-top:5px;width:100%">
+          <option value="manual">手动设置密码</option>
+          <option value="random">随机生成密码</option>
+        </select>
+      </label>
+      <div id="manualFields">
+        <label class="note-label">新密码<input id="newPassword" type="password" autocomplete="new-password" placeholder="15–256 个字符" maxlength="256" required></label>
+        <label class="note-label">确认新密码<input id="repeatPassword" type="password" autocomplete="new-password" maxlength="256" required></label>
+      </div>
+      <p>保存后旧密码立即失效，该账号在所有设备上都需重新登录。</p>
+      <div id="resetError" class="error" role="alert" hidden></div>
+      <div class="buttons"><button type="button" id="cancelReset">取消</button><button type="submit" id="saveReset" class="primary">确认重置</button></div>
+    </form>
+  </dialog>
   <dialog id="credentialDialog" aria-labelledby="credentialTitle" style="max-width:520px;padding:28px"><h2 id="credentialTitle">账号密码已生成</h2><p>密码仅在此显示一次，请通过安全方式交给账号本人。关闭后可重置密码，后台不会保存明文。</p><pre id="credentialValue" style="white-space:pre-wrap;user-select:all;padding:16px;background:#f1f5f9;font-size:20px"></pre><button type="button" id="closeCredentials">已记录，关闭</button></dialog>
   <div id="toast" class="toast" role="status" hidden></div>
 <script src="../account-session.js?v=20261120"></script>
