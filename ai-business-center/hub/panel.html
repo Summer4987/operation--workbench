@@ -18,10 +18,23 @@ td button,.link{border:0;background:transparent;padding:0;color:#116455}.neg{col
 .bar:nth-child(n+8) i{background:#15816a}.bar small{font-size:11px}
 dialog input[type=date]{appearance:none;min-height:40px}
 @media(max-width:880px){.cols{grid-template-columns:1fr;gap:0}.money{grid-template-columns:1fr 1fr;gap:8px}#business article{padding:12px}.sections{gap:12px}.bar small{font-size:10px}.bars{gap:2px}.sections button{font-size:14px}}
+body.in-workbench{background:#f5f7fb;--green:#2463d5;--line:#dce4ef}
+.in-workbench main{padding:0;max-width:none}
+.in-workbench header>div:first-child{display:none}
+.in-workbench header{justify-content:flex-end;margin:0 0 8px}
+.in-workbench .sections .active{color:var(--green);border-color:var(--green)}
+.in-workbench #business .accent{background:#eaf2ff;color:#142e56;border-color:#ccddf9}
+.in-workbench #business .accent small{color:#516681}
+.in-workbench .all-stores{margin:12px 0}
+.in-workbench #business .link{color:#245aba}
+.in-workbench #business .accent h2{margin:0}
+@media(min-width:1120px){.in-workbench header{float:right}.in-workbench .sections{margin-right:300px}.in-workbench #business,.in-workbench #original{clear:both}}
 </style>
 <dialog id="flow"><form id="fedit"><h2 id="ftitle"></h2><p class="sub" id="fhint"></p><div id="fbody"></div><p id="ferror" role="alert"></p><div class="row"><button type="button" id="back">取消</button><button id="confirm" class="primary">确认</button></div></form></dialog>
 <script>
 const labelsMetric={income:'收入',orders:'订单',profit:'订单毛利',spend:'推广花费'}
+const embedded=window.self!==window.top
+if(embedded)document.body.classList.add('in-workbench')
 const sections=['老板工作台','经营驾驶舱','门店档案','决策追踪','主动诊断','协作','模型与费用','持续进化']
 let store='',period=30,channelFilter='全部',costProvider='全部'
 const fmt=(x,n=0)=>x==null?'—':Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n})
@@ -54,14 +67,14 @@ function tasks(filter='',id='',kind='task'){switchTo(kind,filter,id);go('协作'
 function profile(name){store=name;go('门店档案')}
 function draw(){
  $('sections').replaceChildren()
- for(const label of sections)button($('sections'),label==='协作'?'任务与记忆':label,()=>go(label),tab===label?'active':'')
+ for(const label of sections.filter(x=>!embedded||x!=='经营驾驶舱'))button($('sections'),label==='协作'?'任务与记忆':embedded&&label==='老板工作台'?'今日待办':label,()=>go(label),tab===label?'active':'')
  const b=$('business');b.replaceChildren();b.hidden=tab==='协作';$('original').hidden=!b.hidden
  if(b.hidden)return
  if(tab==="持续进化"){evolutionPanel(b);return}
  if(board.health)node(b,'p',board.health,'neg')
  if(!board.profiles){sub(b,'正在准备经营日报，请稍后刷新。任务与记忆可照常使用。');return}
  if(!store)store=board.profiles[0].store
- sub(b,'经营日 '+board.day+'　·　北京时间 '+board.updated.slice(0,16).replace('T',' ')+' 更新　·　每 30 分钟巡检')
+ if(!embedded||tab!=='老板工作台')sub(b,'经营日 '+board.day+'　·　北京时间 '+board.updated.slice(0,16).replace('T',' ')+' 更新　·　每 30 分钟巡检')
  if(board.day!==new Date(Date.parse(board.today+'T00:00:00Z')-86400000).toISOString().slice(0,10))node(b,'p','数据跨日，等待重算。','neg')
  for(const msg of board.issues)node(b,'p',msg,'neg')
  ;[boss,home,stores,decisions,signals,null,models][sections.indexOf(tab)](b)
@@ -113,6 +126,9 @@ function home(b){
  for(const t of all.filter(t=>t.scope==='熊小小 AI 经营中枢'&&t.kind==='task'&&!/^第.期/.test(t.title))){
   const bar=line(taskBoard,true);button(bar,t.title,()=>tasks('',t.id),'link');node(bar,'span',t.status,'tag')
  }
+ allStores(b)
+}
+function allStores(b){
  const table=panel(b,'门店经营概览')
  sub(table,'按收入较上周同日的变化金额排序。金额单位为元，缺失项显示为 —，点击店名查看档案。')
  const diff=x=>x.current.income!=null&&x.before.income!=null?x.current.income-x.before.income:Infinity
@@ -120,6 +136,11 @@ function home(b){
   td=>button(td,x.store+' ↗',()=>profile(x.store)),fmt(x.current.orders),percent(delta(x.current.orders,x.before.orders)),fmt(x.current.income,2),Number.isFinite(diff(x))?fmt(diff(x),2):'—',fmt(x.current.profit,2),fmt(x.current.spend,2),board.alerts.filter(a=>a.store===x.store).length]))
 }
 function stores(b){
+ if(embedded){
+  const extra=node(b,'details','','all-stores')
+  node(extra,'summary','全店双平台对比与近 14 天趋势')
+  graph(panel(extra),board.trend);allStores(extra)
+ }
  const x=board.profiles.find(x=>x.store===store),row=line(b,true)
  choose(row,'门店',board.profiles.map(x=>x.store),store,profile)
  button(row,'＋ 记录决策',()=>newDecision(store),'primary')
@@ -289,15 +310,15 @@ function boss(b){
   host.replaceChildren()
   const hero=panel(host);hero.className='accent'
   const row=line(hero,true)
-  node(row,'h2','老板工作台 · '+board.today)
+  node(row,'h2',embedded?'今日工作 · '+board.today:'老板工作台 · '+board.today)
   button(row,'＋ 交代联合调查',()=>flow('联合调查','读取昨日与上周同期数据，按原单分配五岗。仅分析，不改平台。',{action:'联合调查'},[
    ['scope','门店',board.profiles.map(x=>x.store),store],['platform','平台',['美团','淘宝闪购']],['focus','重点',data.plans]
   ],x=>tasks('',x.id)))
-  node(hero,'p',data.brief.split('\n')[1])
-  node(hero,'small','团队巡检 '+(data.stamp.slice(0,16).replace('T',' ')||'尚未启动')+'　·　下方四项为 '+board.day+' 日报')
+  if(!embedded)node(hero,'p',data.brief.split('\n')[1])
+  node(hero,'small','团队巡检 '+(data.stamp.slice(0,16).replace('T',' ')||'尚未启动')+(embedded?'':'　·　下方四项为 '+board.day+' 日报'))
   if(data.error)node(host,'p',data.error,'neg')
   if(data.stamp&&Date.now()-Date.parse(data.stamp)>30*60000)node(host,'p','团队巡检超过半小时未更新，请检查后台。','neg')
-  metrics(host,board.trend)
+  if(!embedded)metrics(host,board.trend)
   const tickets=all.filter(t=>t.kind==='task')
   const waits=tickets.filter(t=>t.status==='待验收')
   const followups=data.cases.flatMap(c=>c.checks.filter(x=>['待复盘','缺数据'].includes(x.status)).map(x=>[c,x]))
@@ -307,6 +328,14 @@ function boss(b){
     ['待领取',tickets.filter(t=>t.status==='待领取').length,()=>tasks('待领取')],['待复查',followups.length,()=>document.getElementById('watch').scrollIntoView()],
     ['推广学习','',()=>document.getElementById('learning').scrollIntoView()],['待关注门店',new Set(board.alerts.map(a=>a.store)).size,()=>go('主动诊断')]]){
    button(bar,label+' '+n,fn)
+  }
+  if(embedded){
+   const due=board.decisions.filter(d=>!d.closed&&d.result.end<board.today)
+   if(due.length)button(bar,'决策待复盘 '+due.length,()=>go('决策追踪'))
+   if(waits.length){
+    const pending=panel(host,'等你验收')
+    for(const t of waits.slice(0,3))button(line(pending),t.scope+' · '+t.title+' ↗',()=>tasks('',t.id),'link')
+   }
   }
   const cols=node(host,'div','','cols')
   const main=node(cols,'div',''),side=node(cols,'div','')
@@ -382,7 +411,7 @@ function boss(b){
    node(roster,'strong',role+' · '+(work.length?'最近'+work[0].status:'待分派'))
    sub(roster,desc+' · '+skill)
   }
-  node(roster,'a','查看运营技能库').href='/operation-workbench/ops-skills/'
+  if(!embedded)node(roster,'a','查看运营技能库').href='/operation-workbench/ops-skills/'
  }).catch(e=>{host.textContent='工作台读取失败，请刷新。'+e.message})
 }
 

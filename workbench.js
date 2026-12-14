@@ -2446,14 +2446,27 @@ function activatePage() {
   const showHome = !requestedHash || requestedHash === "home" || (!activeSection && requestedHash !== "overview");
   const showOverview = requestedHash === "overview";
   const activeHash = showHome ? "home" : showOverview ? "overview" : requestedHash;
-  const activeLink = anchorLinks.find((link) => link.getAttribute("href") === `#${activeHash}`);
+  const parentHash = activeHash === "business-recap" ? "home" : activeHash === "skills" ? "hub" : activeHash;
+  const activeLink = anchorLinks.find((link) => link.getAttribute("href") === `#${parentHash}`);
+  let childLabel = "";
+  document.querySelectorAll(".workspace-switch").forEach((nav) => {
+    nav.hidden = nav.dataset.workspace !== parentHash;
+    nav.querySelectorAll("a").forEach((link) => {
+      if (link.hash === "#" + activeHash) {
+        link.setAttribute("aria-current","page");
+        childLabel = link.textContent.trim();
+      } else link.removeAttribute("aria-current");
+    });
+  });
+  mainView?.classList.toggle("is-ai-workspace",parentHash === "hub");
+  mainView?.classList.toggle("is-recap",activeHash === "business-recap");
   const activeLabel = navLinkLabel(activeLink) || "品牌经营总览";
   const groupName = activeLink?.closest(".nav-section")?.querySelector(".nav-group-toggle > span:first-child")?.textContent?.trim();
 
-  document.title = `${activeLabel} · 熊小小AI管理系统`;
+  document.title = `${activeHash !== parentHash ? childLabel : activeLabel} · 熊小小AI管理系统`;
   if (topbarTitle) topbarTitle.textContent = activeLabel;
   if (topbarBreadcrumb) topbarBreadcrumb.textContent = groupName ? `熊小小 AI 管理 / ${groupName}` : "熊小小 AI 管理系统";
-  if (backToHomeBtn) backToHomeBtn.hidden = showHome;
+  if (backToHomeBtn) backToHomeBtn.hidden = parentHash === "home";
 
   if (homeDashboard) homeDashboard.hidden = !showHome;
   if (commandBoard) commandBoard.hidden = !showOverview;
@@ -2483,7 +2496,9 @@ function activatePage() {
   }
 
   anchorLinks.forEach((link) => {
-    link.classList.toggle("active", link.getAttribute("href") === `#${activeHash}`);
+    link.classList.toggle("active", link === activeLink);
+    if (link === activeLink) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
   });
 
   closeMobileSidebar();
