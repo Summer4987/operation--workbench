@@ -419,68 +419,92 @@ function trackResult(track,c){
     for(const x of c.natural)sub(before,x.end+' · '+x.status+' '+(x.note||x.detail))
    }
 }
+const jobLabels={
+ 'store-diagnosis':'订单和收入','store-compare':'顾客在哪一步流失','promo-roi':'推广花费和进店人数',
+ 'bad-reviews':'顾客对什么不满意','chat-quality':'顾客咨询了什么','order-lines':'有效订单和预计收入',
+ 'refund-audit':'取消和退款','dish-sales':'这个平台的主餐销量','ticket-change':'实际成交价有没有变',
+ 'menu-audit':'菜单是否完整，有没有缺货','basket-price':'起送价和配送费有没有变','promo-stack':'优惠条件有没有变','fleet-audit':'日报和订单明细能不能对上'
+}
+function checkRow(parent,x,p){
+ const row=node(parent,'div','','entry')
+ node(row,'strong',jobLabels[x.skill]||plain(x.title))
+ const kind={'menu-audit':'菜单','basket-price':'起送配送','promo-stack':'活动'}[x.skill]
+ const missing=x.detail==='缺少可核实的材料'
+ const tips={'bad-reviews':'没收到足够的评价，暂时无法判断有没有差评。','menu-audit':'需要这一天的完整菜单，包括停售的商品。','basket-price':'请对比同一地址、同一餐段的起送价和配送费。','promo-stack':'请核对两天的优惠门槛、优惠金额和商家承担的金额。'}
+ const detail=plain(x.detail).replace(/日报减有效明细 ([+-][\d.]+) 单、([+-][\d.]+) 元。核对截止时间和预订单，不推断漏单/,(_,orders,money)=>{
+  const compare=(v,unit)=>Number(v)===0?'一样':(Number(v)>0?'多':'少')+Math.abs(Number(v))+unit
+  return '和订单明细相比，日报的单量'+compare(orders,' 单')+'，收入'+compare(money,' 元')+'。先检查统计时间和预订单，暂时不能判定漏单。'
+ })
+ node(row,'p',missing?tips[x.skill]||'资料还没收齐，系统会再查。':detail)
+ if(x.status!=='通过'&&kind&&director.templates?.[kind]){
+  const dates=[p.day]
+  if(kind!=='菜单')dates.push(new Date(Date.parse(p.day)-7*86400000).toISOString().slice(0,10))
+  const buttons=line(row)
+  for(const day of dates)button(buttons,'填 '+day.slice(5)+' 的'+kind,()=>materialForm(kind,director.templates[kind],day,director.version,p))
+ }else sub(row,plain(x.source)+' · '+x.at.slice(5,16).replace('T',' ')+' 检查')
+}
 function investigationDetails(card,r){
  const c=teamData.cases?.find(x=>x.id===r.id)
  const p=director.plans?.[r.id]
  const w=teamData.assignments?.find(x=>x.id===r.id)
- if(w){
-  const box=fold(card,'上次查到了什么，哪天再查？')
-  node(box,'p',plain(w.result||w.reason))
-  sub(box,w.checked+' 对比上周同一天 · '+w.due+' 再查一次')
-  for(const j of w.jobs){
-   node(box,'b',j.role+' · '+plain(j.action))
-   node(box,'p',plain(j.evidence))
+ if(w)sub(card,plain(w.result||w.reason||'')+' · 原定 '+w.due+' 复查')
+ if(p){
+  const pending=p.jobs.filter(x=>x.status!=='通过')
+  const passed=p.jobs.filter(x=>x.status==='通过')
+  const report=fold(card,pending.length?'还有 '+pending.length+' 项没查清':'查看检查结果')
+  sub(report,p.day+' · '+p.store+' '+p.platform+'。箭头左边是上周同一天，右边是当天。')
+  for(const x of pending)checkRow(report,x,p)
+  if(passed.length){
+   const checked=pending.length?fold(report,'已查清的 '+passed.length+' 项'):report
+   for(const x of passed)checkRow(checked,x,p)
+  }
+ }else if(c||w){
+  const report=fold(card,'看具体分析')
+  for(const x of c?.steps||w.jobs){
+   node(report,'strong',x.role)
+   node(report,'p',plain(x.detail||x.evidence))
+   sub(report,plain(x.plan||x.action))
   }
  }
- const report=c||p?fold(card,'看各项分析和缺少的资料'):null
  if(c){
   const buttons=line(card)
-   if(c.decision)button(buttons,'查看已做的调整',()=>effect(c.decision))
-   else if(['已验收','待验收'].includes(c.status))button(buttons,'记录已做的调整',()=>flow('记录已做的调整','填实际做过的事。系统会在第 3、7、14 天对比效果，不会修改门店设置。',{action:'关联实施',id:c.id,rev:c.version},[
+  if(c.decision)button(buttons,'查看已做的调整',()=>effect(c.decision))
+  else if(['已验收','待验收'].includes(c.status))button(buttons,'记录已做的调整',()=>flow('记录已做的调整','填实际做过的事。系统会在第 3、7、14 天对比效果，不会修改门店设置。',{action:'关联实施',id:c.id,rev:c.version},[
     ['start','哪天开始的','date',board.today],['reason','做了什么，为什么','area'],['goal','怎样算有效','area']
    ],()=>tasks('',c.id)))
-   const det=report
-   for(const x of c.steps){
-    const a=node(det,'div','','entry')
-    node(a,'strong',x.role+' · '+x.status,x.status==='待核实'?'neg':'pos')
-    if(x.role==='总经理'){sub(a,plain(c.model));node(a,'p',plain(c.plan))}
-    else{node(a,'p',plain(x.detail));sub(a,plain(x.plan))}
-    if(x.task)button(a,'查看跟进任务 · '+say(x.progress),()=>tasks('',x.task))
-    else if(['已验收','待验收'].includes(c.status))button(a,'请'+x.role+'跟进',()=>flow('添加跟进任务','任务将放入待安排列表，不会改动店铺。',{action:'岗位跟进',id:c.id,rev:c.version,step:x.id},[],r=>tasks('',r.id)))
-   }
-   for(const mid of c.memory){
-    const mem=all.find(x=>x.id===mid&&x.status==='有效')
-    if(mem)button(det,'相关记录 · '+mem.title.slice(0,22),()=>tasks('',mid,'memory'),'link')
-   }
+  for(const mid of c.memory){
+   const mem=all.find(x=>x.id===mid&&x.status==='有效')
+   if(mem)button(card,'相关要求 · '+mem.title.slice(0,22),()=>tasks('',mid,'memory'),'link')
+  }
  }
- if(p){
-  sub(report,p.day+' 的资料已查完 '+p.passed+' 项，共 '+p.jobs.length+' 项。'+(!director.current?'当前显示上次的检查结果。':''))
-   const f=report
-   for(const x of p.jobs){
-    const part=node(f,'div','','entry')
-    node(part,'b',x.role+' · '+plain(x.title)+'　'+plain(x.status),x.status==='通过'?'pos':'neg')
-    node(part,'p',plain(x.detail))
-    sub(part,x.source+' · '+x.at.slice(5,16).replace('T',' ')+' · '+plain(x.next)+(x.depends.length?' · 需要先完成 '+x.depends.map(k=>p.jobs.find(j=>j.skill===k)?.title).join('、'):''))
-   }
-   const choices=fold(card,'下一步可以查什么？')
-   sub(choices,'选一个方向继续查。只添加任务，不会改商品、活动或预算。')
-   for(const opt of p.options){
-    const a=node(choices,'div','','entry')
-    node(a,'b',opt.title+' · '+(opt.ready?'可以继续查':'还要补资料'))
-    node(a,'p',plain(opt.benefit+'。'+opt.cost+'，检查风险'+opt.risk+'。'))
-    if(!p.selection&&!p.decision&&['待验收','已验收'].includes(p.state))button(a,'继续查这项',()=>flow(opt.title,'不会改动商品、活动或预算。',{action:'选择核查方案',id:p.id,rev:p.rev,version:p.version,option:opt.title},[['goal','要查清什么','area',opt.benefit+'，用相同的统计方式对比，写清哪天再查']]))
-   }
-   if(p.selection){
-    sub(card,p.selection.title+' · '+p.selection.goal+(p.selection.version!==p.version?' · 证据更新，请复核':''))
-    button(card,'跟进单 · '+say(p.selection.status),()=>tasks('',p.selection.task))
-   }
+ if(!p&&!c){if(r.parent)button(card,'补充这家店的资料',()=>ledger(r.scope));return}
+ if(!p?.selection&&!['待验收','已验收'].includes(r.status)&&!c?.steps.some(x=>x.task))return
+ const choices=fold(card,'下一步可以查什么？')
+ sub(choices,'这里只安排检查，不会改商品、活动或预算。')
+ if(p?.selection){
+  sub(choices,p.selection.title+' · '+p.selection.goal+(p.selection.version!==p.version?' · 资料已更新，请再看一次':''))
+  button(choices,'跟进单 · '+say(p.selection.status),()=>tasks('',p.selection.task))
+ }else if(p&&!p.decision&&['待验收','已验收'].includes(p.state)){
+  const explain={'menu-audit':'查顾客有没有因为缺货或起送价变化而没下单。','dish-sales':'查销量下降的主餐，看看实际成交价和优惠有没有变。','promo-roi':'比较同一餐段的推广费和进店人数，找出变化最大的时段。'}
+  for(const opt of p.options){
+   const a=node(choices,'div','','entry')
+   node(a,'p',explain[opt.skill]||plain(opt.title))
+   if(!opt.ready)sub(a,'这项还缺资料，可以先安排检查。')
+   button(a,'继续查这项',()=>flow('安排跟进','会在原任务下新增一条跟进记录。',{action:'选择核查方案',id:p.id,rev:p.rev,version:p.version,option:opt.title},[['goal','要查清什么','area',explain[opt.skill]||opt.benefit]]))
+  }
  }
- if(p||c||r.parent)button(card,'补充这家店的资料',()=>ledger(r.scope))
+ if(c){
+  const available=c.steps.filter(x=>!x.task)
+  for(const x of c.steps.filter(x=>x.task))button(choices,x.role+' · '+say(x.progress),()=>tasks('',x.task))
+  if(available.length&&['已验收','待验收'].includes(c.status)){
+   button(choices,'指定谁来跟进',()=>flow('安排跟进','选一个岗位继续查，任务会出现在列表中。',{action:'岗位跟进',id:c.id,rev:c.version},[['step','交给谁',available.map(x=>[x.id,x.role])]],r=>tasks('',r.id)))
+  }
+ }
 }
-function materialForm(kind,example,day,version){
- const fields=[['scope','门店',board.profiles.map(x=>x.store),store]]
+function materialForm(kind,example,day,version,context={}){
+ const fields=[['scope','门店',board.profiles.map(x=>x.store),context.store||store]]
  const expenses=kind==='门店日摊费用'
- if(!expenses)fields.push(['platform','平台',['美团','淘宝闪购']])
+ if(!expenses)fields.push(['platform','平台',['美团','淘宝闪购'],context.platform])
  fields.push(['day','哪一天的资料','date',day],['replace','如果当天已经填过',[['仅新增','只添加新资料'],['更正并留存旧版','更正原记录，保留旧版']]])
  const names={complete:'我已填完全部菜单',required:'应该上架的商品',name:'商品名称',price:'售价',picture:'有没有商品图',available:'顾客能否下单',category:'商品分类',variants:'规格',cost:'单份成本',scene:'比较条件（例如同一地址、同一餐段）',minimum:'起送价',delivery:'配送费',threshold:'满多少元可用',discount:'总优惠',merchant:'其中商家承担',batch:'结算批次简称',gross:'货款',subsidy:'补贴',commission:'佣金',refund:'退款',adjustment:'其他调整（扣款填负数）',received:'实际收到',已排除重复扣款:'我已去掉订单成本、平台扣款、推广和已算过的损耗'}
  const form=$('fbody'),readers=[]
