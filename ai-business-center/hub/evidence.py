@@ -73,7 +73,7 @@ def chats(root,s,p,d):
     count=waiting=skip=0
     mentions=Counter()
     for session in row['sessions']:
-        if not session.get('history_complete') or '群聊' in str(session.get('label','')):
+        if not session.get('history_complete') or '群聊' in str(session.get('label','')) or session.get('is_group'):
             skip+=1
             continue
         pending=False
@@ -87,6 +87,8 @@ def chats(root,s,p,d):
             elif m.get('role')=='merchant':
                 pending=False
         waiting+=pending
+    if skip and skip==len(row['sessions']):
+        return
     return f'顾客消息 {count} 条，日末最后一条为顾客发言的会话 {waiting} 个，排除 {skip} 个。'+labels(mentions)+'。不据此认定漏回'
 
 def num(x):
@@ -102,7 +104,7 @@ def compare(a,b):
     if price:
         k=price[0]
         changed+=f"，{k} {b['prices'][k]:.2f} → {a['prices'][k]:.2f} 元"
-    return (f"同平台可比 {len(items)} 款，销量变化最小值对应「{dish}」{b['dishes'][dish]} → {a['dishes'][dish]} 份。未出现的商品不计零",
+    return (f"同平台可比 {len(items)} 款，{'减少最多' if a['dishes'][dish]<b['dishes'][dish] else '均未下降，变化最小'}「{dish}」{b['dishes'][dish]} → {a['dishes'][dish]} 份。未出现的商品不计零",
             changed+'。规格和优惠可能不同，不等于改价')
 
 def menu(doc):
@@ -140,7 +142,7 @@ def investigate(root,s,p,d,rows,inputs):
     funnel=all(r.get(k)!=None for r in (a,b) for k in ('impressions','visit_conversion','order_conversion'))
     if funnel:
         drops=[(a[k]/b[k]-1,label) for k,label in [('impressions','曝光'),('visit_conversion','进店率'),('order_conversion','下单率')] if b[k]>0 and a[k]<b[k]]
-        clue='相对降幅最大的是'+min(drops)[1] if drops else '没有可比环节下降'
+        clue='相对减少最多的是'+min(drops)[1] if drops else '没有可比环节下降'
         text=f"曝光 {pair('impressions')}，进店率 {b['visit_conversion']:.1%} → {a['visit_conversion']:.1%}，下单率 {b['order_conversion']:.1%} → {a['order_conversion']:.1%}。{clue}"
     else:
         text=None
@@ -168,5 +170,5 @@ def investigate(root,s,p,d,rows,inputs):
         names=dict(minimum='起送',delivery='配送费',threshold='活动门槛',discount='优惠',merchant='商家承担')
         add(skill,'运营经理',title,'同场景核验记录','，'.join(names[f]+' '+num(old.get(f))+' → '+num(current.get(f))+' 元' for f in fields) if current and old and current['scene']==old['scene'] else None)
     cross=ok and complete and n['n']==a['orders'] and n['income']==a['income']
-    add('fleet-audit','技术值守','日报与订单口径','日报、订单快照',n and complete and f"日报比有效明细多 {a['orders']-n['n']:+g} 单、{a['income']-n['income']:+.2f} 元。核对截止时间和预订单，不推断漏单",cross,['order-lines','store-diagnosis'])
+    add('fleet-audit','技术值守','日报与订单口径','日报、订单快照',n and complete and f"日报减有效明细 {a['orders']-n['n']:+g} 单、{a['income']-n['income']:+.2f} 元。核对截止时间和预订单，不推断漏单",cross,['order-lines','store-diagnosis'])
     return out

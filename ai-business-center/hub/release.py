@@ -82,13 +82,16 @@ def rollback(version,stage=False):
         raise ValueError('涉及中枢范围外文件，请单独审查')
     with tempfile.TemporaryDirectory() as tmp:
         # Export only tracked Python and HTML files. No runtime data or credentials.
-        for name in git('ls-tree','-r','--name-only',base,MODULE).splitlines():
-            if name.endswith(('.py','.html')):
-                (Path(tmp)/Path(name).name).write_bytes(subprocess.check_output(['git','show',base+':'+name],cwd=PROJECT))
-        tests=[f.stem for f in Path(tmp).glob('test_*.py') if f.stem!='test_panel']
+        work=Path(tmp)/MODULE
+        for name in git('ls-tree','-r','--name-only',base,MODULE,'ops-skills/skills','scripts/analyze_order_margin_snapshots.py','scripts/order_margin_dishes.py').splitlines():
+            if name.endswith(('.py','.html','SKILL.md')):
+                target=Path(tmp)/name
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_bytes(subprocess.check_output(['git','show',base+':'+name],cwd=PROJECT))
+        tests=[f.stem for f in work.glob('test_*.py') if f.stem!='test_panel']
         if not tests:
             raise ValueError('缺少回归测试')
-        subprocess.run([sys.executable,'-m','unittest',*tests],cwd=tmp,check=True)
+        subprocess.run([sys.executable,'-m','unittest',*tests],cwd=work,check=True)
     print('回退预演通过',version[:10],'→',base[:10],len(files),'个文件')
     if stage:
         if PROJECT==hub.ROOT.parent/'hub-release' or not git('branch','--show-current').startswith('codex/') or git('status','--porcelain'):

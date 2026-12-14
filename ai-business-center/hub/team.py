@@ -205,6 +205,10 @@ def chat(db,h,text,stores):
         if not cases:
             return '尚无该店团队报告。'
         c=cases[0]
+        plan=center.read(db,'director',{}).get('plans',{}).get(c['id'])
+        if plan and c['day']==plan['day']:
+            from director import brief
+            return brief(plan)+'\n'+'\n'.join(j['role']+' · '+j['detail'] for j in plan['jobs'] if j['detail']!='缺少可核实的材料')+'\n'+c['plan']
         return c['scope']+' '+c['day']+' '+c['platform']+' '+h.tv.label(c)+'\n'+'\n'.join(x['role']+' · '+x['detail'] for x in c['steps'])+'\n'+c['plan']
     if not re.search('联合调查|团队调查|总经理.*(?:查|分析)|改善方案|菜品优化|推广复盘|毛利排查',text):
         return

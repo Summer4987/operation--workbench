@@ -47,6 +47,8 @@ def process_followups(db,h,plans,records):
         if task.get('status') not in ('待领取','待接手') or not task.get('role') or not task.get('parent'):
             continue
         plan=plans.get(task['parent'])
+        if task['status']=='待接手' and not task.get('autoReview'):
+            continue
         if not plan or task['scope']!=plan['store']:
             continue
         jobs=[j for j in plan['jobs'] if task['role'] in (j['role'],'总经理') and (not task.get('requested') or j['skill'] in task['requested'])]
@@ -59,7 +61,7 @@ def process_followups(db,h,plans,records):
         t=h.change(db,dict(action='领取',actor=actor,id=task['id'],rev=task['rev']))
         ready=all(j['status']=='通过' for j in jobs)
         h.change(db,dict(action='提交' if ready else '交接',actor=actor,id=t['id'],rev=t['rev'],
-                         delivery=brief(plan)+'\n'+summary,progress=summary,next='补齐材料后系统自动重查，不重复建单'))
+                         delivery=brief(plan)+'\n'+summary,progress=summary,next='补齐材料后系统自动重查，不重复建单'),extra=dict(autoReview=True))
 
 def refresh(db,h,root,stamp):
     records={t['id']:t for t in h.latest(db) if t['kind']=='task'}
@@ -184,6 +186,15 @@ def view(db,h):
                    priority=1 if v['id'] in overdue else 2 if v.get('signal') else 3,
                    dependency=v.get('parent') or ('本人核验' if v['status']=='待验收' else '补齐数据' if v['status']=='待接手' else '岗位核查')))
     data['queue'].sort(key=lambda x:(x['priority'],x['due']))
+    data['outcomes']=[]
+    for k,c in cases.items():
+        if k not in data.get('plans',{}):
+            continue
+        for node in c.get('checks',[]):
+            if node['status']=='观察中':
+                continue
+            data['outcomes'].append(dict(scope=c['scope'],platform=c['platform'],id=k,
+                mode='实施观察' if c.get('decision') else '自然观察',**node))
     data.update(score=score(db,h),error=center.read(db,'director-error',''),skills=catalog(),templates=materials.TEMPLATES,
                 version=center.read(db,'materials-version',0),review=center.read(db,'fault-review',{}))
     return data

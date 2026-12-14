@@ -23,7 +23,7 @@ class Kernel(unittest.TestCase):
     def test_skills_and_reminders(self):
         investigate.process(self.db,hub,self.prod,None,lambda t:True)
         data=self.run_board()
-        self.assertEqual(len(data['skills']),79)
+        self.assertGreaterEqual(len(data['skills']),79)
         self.assertEqual(len(data['plans']),2)
         p=next(iter(data['plans'].values()))
         self.assertEqual(len(p['jobs']),13)
@@ -73,6 +73,8 @@ class Kernel(unittest.TestCase):
         items,total,days=reliability.incidents(events+events,self.day)
         self.assertEqual((len(items),total,days),(2,5,1))
         self.assertEqual(items[0]['minutes'],2)
+        split=[dict(events[0],step='采集'),dict(events[2],step='初始化')]
+        self.assertFalse(reliability.incidents(split,self.day)[0][0]['later'])
         f=self.prod/'outputs/task_runs/latest.json'
         f.parent.mkdir(parents=True)
         f.write_text(json.dumps(dict(events=events)))

@@ -36,10 +36,10 @@ def incidents(events,day):
         valid[ts,e['task_id'],e['status'],str(e.get('step',''))]=e
     groups=[]
     pending={}
-    for (ts,k,status,_),e in sorted(valid.items()):
+    for (ts,k,status,step),e in sorted(valid.items()):
         name=NAMES[k]
         slot='晚' if k=='growth.promo_budget' and ts[11:16]>='15:00' else '日'
-        key=name,ts[:10],slot
+        key=name,ts[:10],slot,step
         old=pending.get(key)
         if status=='success':
             if old:
@@ -48,7 +48,8 @@ def incidents(events,day):
                 pending.pop(key)
             continue
         if not old or (datetime.fromisoformat(ts)-datetime.fromisoformat(old['last'])).total_seconds()>1800:
-            old=dict(first=ts,name=name,count=0,types=[],later='',minutes=None)
+            safe=step if 0<len(step)<32 and all(c.isalpha() or c in '/ ' for c in step) else '阶段未标明'
+            old=dict(first=ts,name=name,step=safe,count=0,types=[],later='',minutes=None)
             groups.append(old)
             pending[key]=old
         reason=classify(e)
@@ -74,10 +75,12 @@ def scan(db,h,root,stamp):
     groups,total,coverage=incidents(events,today)
     recent=[x for x in groups if x['first'][:10]>=ix.shift(today,-6)]
     patterns=Counter((x['name'],category) for x in recent for category in x['types'])
+    repeats=Counter((x['name'],x['step']) for x in recent)
+    same=sum(1 for x in recent if x['count']>1 or repeats[x['name'],x['step']]>1)
     tasks=h.latest(db)
     links=[]
     for (name,category),n in patterns.most_common():
-        if n<2 or category=='验证':
+        if n<2 or category=='验证' or not any(x['name']==name and category in x['types'] and (x['count']>1 or repeats[name,x['step']]>1) for x in recent):
             continue
         tag='故障-'+name+category
         t=next((t for t in tasks if t.get('fault')==tag),None)
@@ -113,7 +116,7 @@ def scan(db,h,root,stamp):
     for item in groups:
         item['plan']='。'.join(GUIDE[c] for c in item['types'])
     closed=[x['minutes'] for x in groups if x['minutes'] is not None]
-    return dict(events=total,days=coverage,groups=len(groups),closed=len(closed),failed=sum(x['count'] for x in groups),
+    return dict(repeated=same,weekGroups=len(recent),events=total,days=coverage,groups=len(groups),closed=len(closed),failed=sum(x['count'] for x in groups),
                 minutes=round(sum(closed)/len(closed),1) if closed else None,history=groups[::-1][:35],links=links,
                 comparison=comparison,locks=locks,running=running,repairs=state.get('recovery_stats',{}))
 
