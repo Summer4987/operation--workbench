@@ -4,6 +4,7 @@ from threading import Thread
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 import hub
+from test_center import fixture
 
 class Local(hub.Handler):
     def do_GET(self):
@@ -13,14 +14,16 @@ class Local(hub.Handler):
 
 with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     srv=hub.ThreadingHTTPServer(('127.0.0.1',0),Local)
-    srv.root=Path(folder)
+    srv.root=Path(folder)/"private"
+    board=fixture(srv.root)
     srv.key=b'test'
     hub.ORIGIN='http://127.0.0.1:'+str(srv.server_port)
     Thread(target=srv.serve_forever,daemon=True).start()
     browser=pw.chromium.launch()
     page=browser.new_page()
     page.set_default_timeout(4000)
-    page.on('pageerror',lambda e: print(e))
+    errors=[]
+    page.on('pageerror',lambda e: errors.append(str(e)))
     page.goto(hub.ORIGIN+hub.BASE)
     def click(text):
         page.get_by_role('button',name=text,exact=True).click()
@@ -28,7 +31,8 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         for k,v in fields.items():
             page.locator('[name='+k+']').fill(v)
         page.locator('#save').click()
-        page.locator('dialog').wait_for(state='hidden')
+        page.locator('#modal').wait_for(state='hidden')
+    click('任务与记忆')
     click('＋ 新建任务')
     fill(scope='模拟门店',title='午餐活动',goal='提交一份草案')
     click('领取')
@@ -37,6 +41,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     fill(progress='整理完成',next='确认活动时间')
     page.wait_for_selector('#detail:has-text("确认活动时间")')
     page.reload()
+    click('任务与记忆')
     click('领取')
     fill()
     click('提交')
@@ -60,6 +65,32 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     click('失效')
     fill(note='到期')
     page.wait_for_selector('#detail:has-text("已失效")')
+    for label in ['经营驾驶舱','门店档案','主动诊断','模型与费用','决策追踪']:
+        click(label)
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),label
+    click('＋ 记录决策')
+    def confirm():
+        page.locator('#confirm').click()
+        page.locator('#flow').wait_for(state='hidden')
+    for k,v in dict(title='午餐试点',start=board['day'],reason='样例',goal='对比').items():
+        page.locator('#fbody [name='+k+']').fill(v)
+    page.locator('select[name=days]').select_option('1')
+    page.locator('select[name=control]').select_option('清河')
+    confirm()
+    click('确认复盘并存入经验')
+    page.locator('#fbody [name=content]').fill('仅供参考')
+    confirm()
+    page.wait_for_selector('text=复盘结论 · 已沉淀到长期记忆')
+    click('主动诊断')
+    page.locator('button:text-is("模型诊断")').first.click()
+    confirm()
+    page.wait_for_selector('text=排队中')
+    click('设置 Codex 单价')
+    for k in ['input','cache','output']:
+        page.locator('#fbody [name='+k+']').fill('1')
+    confirm()
+    page.wait_for_selector('text=1 / 1 / 1 元每百万')
+    assert not errors,errors
     browser.close()
     srv.shutdown()
     print('浏览器建单、交接、重载、退回、验收、记忆及手机宽度测试通过')

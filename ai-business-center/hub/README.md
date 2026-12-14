@@ -15,3 +15,12 @@
 - 仅 Mac mini 在 ~/Library/Application Support/xiong-operation/hub-release 干净 main 检出运行 python3 ai-business-center/hub/install.py。安装独立的 com.summer.operation.hub-api 和 hub-link，回环服务通过独立 SSH 反向隧道连接 HTTPS 网关。网关复用现有账号鉴权，代理凭据只保留在主机私有目录和网关受限配置。只读线上检查用网关上的 sudo python3 运行 smoke.py。
 - 私有目录为同级 hub-private。hub.sqlite 保存所有版本，backups 保存最近 30 个写入日首次写入后的副本。同盘副本不防主机损坏。恢复前停止写入、保留当前库、对副本运行 SQLite integrity_check，核对最新时间和单号，经老板确认再恢复。不要同步到 GitHub。
 - 本地测试 python3 test_hub.py。安装 Playwright 和 Chromium 后可用 python3 test_panel.py 跑临时数据库的页面测试。测试不写正式数据。
+
+## 二至四期
+
+- 驾驶舱和门店档案读取生产目录的直营及其他门店日报、评价样本、推广回报和订单毛利，按北京时间昨日和上周同日比较。名录在 insights.py 的 STORES，日常核对 16 店、32 个门店平台组合。覆盖不全时只展示有值部分的小计。金额均为元，毛利不含推广费，收入和订单毛利来自不同报表，不能视为财务结算。
+- 决策记录由老板登记，回看至多 90 天、前瞻至多 90 天。观察期 1、3、5 或 7 天，逐日向前配对 7 天，选择对照店时四个数字须齐全。仅比较变化率，不做因果推断。观察结束后由老板复盘，结论与当时数据保留，经验写入长期记忆。已验收的普通任务也可以提炼经验。
+- hub-worker 每分钟查看分析队列，间隔至少 30 分钟读取一次日报。昨日订单收入齐全且无来源异常时，10:55 后按优先级为负毛利、多差评、连续三天下滑生成最多三张排查单。阈值和范围在主动诊断页，原单未结不重建。单均收入下降只提示。无外部通知，无平台操作。
+- 老板可从门店档案或异常安排模型分析。经现有 longxia_advisor 只读适配器把去标识的两日数值和规则编号按任务分给 Codex 或 Antigravity。每个范围、主题、模式每天限一次，全日最多六次，失败和中断不自动重试。模型结果只供参考，采用与否仅作评价。
+- 用量包括本模块分析和近 30 天已有的推广开场、异常、复盘与顾问结果文件。只按原始 usage 统计，缓存是输入的子集，缺数据不估零。按提供方当前录入的每百万 Token 人民币单价估算，无法反映订阅优惠、其他工具或未记录调用。价格不会改变实际账单。
+- hub-release 需要包含 scripts、ops-skills 和 ai-business-center/hub。升级先核对工作树和队列，在干净 main 拉取后运行 python3 ai-business-center/hub/install.py。首次刷新后用只读命令 echo '{"action":"驾驶舱"}' | ~/bin/xiong-hub 核实时间和覆盖范围。离线测试在模块目录运行 python3 -m unittest test_hub test_center 和 python3 test_panel.py，模型调用采用模拟返回。

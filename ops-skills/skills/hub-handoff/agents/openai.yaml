@@ -1,4 +1,4 @@
 interface:
   display_name: "熊小小 · 经营中枢任务交接"
-  short_description: "按原单核对进度、查有效记忆、跨窗口交接和提交成果"
+  short_description: "按原单交接，查门店档案、决策效果、经营诊断与用量"
   default_prompt: "使用 $hub-handoff，接着上次的午餐活动方案做，先说做到哪一步了。"

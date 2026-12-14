@@ -33,3 +33,10 @@ print('HTTPS owner, anonymous exclusion, cross-origin rejection, storage OK')
 assert 'id="hub"' in call('/operation-workbench/')
 assert 'hub-handoff' in call('/operation-workbench/ops-skills/index.html')
 print('Navigation and skill verified')
+
+panel=call(route)
+assert all(label in panel for label in ['经营驾驶舱','门店档案','决策追踪','主动诊断','模型与费用'])
+board=json.loads(call(route,{'action':'驾驶舱'}))
+assert len(board['profiles'])==16 and not board['health']
+assert len(board['trend'])==14 and board['trend'][-1]['expected']==32
+print('Verified store coverage, dashboard, decisions, diagnosis and model panel')

@@ -18,11 +18,14 @@ SSH=['/usr/bin/ssh','-o','BatchMode=yes','-i',str(HOME/'.ssh/xiong_operation_clo
 HOST='ubuntu@139.155.148.169'
 
 
-def agent(name,args):
+def agent(name,args,interval=None):
     label='com.summer.operation.hub-'+name
     plist=HOME/'Library/LaunchAgents'/(label+'.plist')
     config=dict(Label=label,ProgramArguments=args,RunAtLoad=True,KeepAlive=True,
                 ThrottleInterval=15,StandardErrorPath=str(ROOT/(name+'.log')))
+    if interval:
+        config.pop('KeepAlive')
+        config.update(StartInterval=interval,EnvironmentVariables={'TZ':'Asia/Shanghai','PYTHONNOUSERSITE':'1','OPERATION_ROOT':str(ROOT.parent/'production')})
     plist.write_bytes(plistlib.dumps(config))
     subprocess.run(['launchctl','bootout',DOMAIN+'/'+label],capture_output=True)
     subprocess.run(['launchctl','bootstrap',DOMAIN,str(plist)],check=True)
@@ -45,6 +48,10 @@ def install():
         sys.exit('Existing launcher differs')
     launcher.write_text(content)
     launcher.chmod(0o700)
+    python=ROOT.parent/'production/business-report-dashboard/.venv/bin/python'
+    if not python.exists() or not (HERE.parents[1]/'scripts/longxia_advisor.py').exists():
+        sys.exit('Check production interpreter and scripts checkout')
+    agent('worker',[str(python),str(HERE/'worker.py')],60)
     agent('api',['/usr/bin/python3',str(HERE/'hub.py'),'serve'])
     agent('link',SSH+['-N','-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=30',
                       '-o','ServerAliveCountMax=3','-R','127.0.0.1:28963:127.0.0.1:18963',HOST])

@@ -1,0 +1,178 @@
+"""Local dashboard, owner decisions, diagnostic tasks and model accounting."""
+import json
+import secrets
+from datetime import date
+from pathlib import Path
+import insights as ix
+
+
+def schema(db):
+    db.execute('CREATE TABLE IF NOT EXISTS center(k TEXT PRIMARY KEY, body TEXT NOT NULL)')
+
+
+def read(db,key,default=None):
+    row=db.execute('SELECT body FROM center WHERE k=?',(key,)).fetchone()
+    return json.loads(row[0]) if row else default
+
+
+def write(db,key,value):
+    db.execute('INSERT OR REPLACE INTO center VALUES(?,?)',(key,json.dumps(value,ensure_ascii=False)))
+
+
+def assess(decisions,rows,day):
+    for d in decisions:
+        if not d.get('closed'):
+            d['result']=ix.evaluate(d,rows,day)
+
+
+def create_alert(db,item,h,auto):
+    title=item['platform']+' · '+item['title']
+    records=[r for r in h.latest(db) if r['kind']=='task' and r['title']==title and r['scope']==item['store']]
+    for r in records:
+        if r['status']!='已验收' or r.get('observed')==item['day']:
+            return r
+    data=dict(action='建单',scope=item['store'],title=title,actor='经营巡检' if auto else '老板',
+              goal=f"{item['day']} {item['evidence']} {item['check']}。请记录证据、反例、处理建议和复查日期。只读排查，不执行平台变更。")
+    return h.change(db,data,owner=not auto,extra={'observed':item['day'],'signal':item['code'],'automatic':auto})
+
+
+def refresh(db,root,h,stamp,stores=ix.STORES):
+    day=ix.shift(stamp[:10],-1)
+    board,rows=ix.build(root,day,stores)
+    board['updated']=stamp
+    board['calls']=ix.imports(root,stamp[:10])
+    db.execute('BEGIN IMMEDIATE')
+    decisions=read(db,'decisions',[])
+    assess(decisions,rows,day)
+    write(db,'decisions',decisions)
+    write(db,'board',board)
+    # Prevent repeat generation on every scan. Only once all daily reports are present.
+    count=sum(r.get('automatic',False) and r.get('observed')==day for r in h.latest(db))
+    if not board['issues'] and stamp[11:16]>='10:55':
+        for a in board['alerts']:
+            if count>=3:
+                break
+            if a['priority']<2:
+                continue
+            item=create_alert(db,a,h,True)
+            count=sum(r.get('automatic',False) and r.get('observed')==day for r in h.latest(db))
+    return board
+
+
+def budget(calls,rates):
+    for r in calls:
+        rate=rates.get(r['provider'])
+        if rate and 'input' in r and 0<=r['cached_input']<=r['input']:
+            r['cost']=round(((r['input']-r['cached_input'])*rate[0]+r['cached_input']*rate[1]+r['output']*rate[2])/1e6,6)
+
+
+def action(db,b,h,owner,root):
+    field,require=h.field,h.require
+    op=b['action']
+    board=read(db,'board',{})
+    decisions=read(db,'decisions',[])
+    jobs=read(db,'jobs',[])
+    rates=read(db,'rates',{})
+    today=h.now()[:10]
+    if op=='驾驶舱':
+        calls=[j for j in jobs if j['day']>=ix.shift(today,-29)]+board.get('calls',[])
+        budget(calls,rates)
+        return dict(**{k:v for k,v in board.items() if k!='calls'},calls=calls,rates=rates,
+                    decisions=decisions,today=today,health=read(db,'health',''))
+    require(owner,'仅限老板操作')
+    if op=='记录决策':
+        scope=field(b,'scope',80)
+        control=b.get('control','')
+        start=field(b,'start',10)
+        platform=field(b,'platform')
+        metric=field(b,'metric')
+        days=int(field(b,'days',1))
+        title=field(b,'title',100)
+        require(scope in ix.STORES and control in ['',*ix.STORES] and scope!=control,'请选择不同的门店')
+        require(platform in (*ix.PLATFORMS,'双平台') and days in (1,3,5,7) and metric in ix.METRICS,'观察条件不正确')
+        require(date.fromisoformat(start).isoformat()==start and ix.shift(today,-90)<=start<=ix.shift(today,90),'开始日须在今天前后 90 天内')
+        require(not any((d['scope'],d['title'],d['start'])==(scope,title,start) for d in decisions),'已记录同名决策')
+        d=dict(id='D'+secrets.token_hex(5).upper(),scope=scope,title=title,control=control,start=start,
+               platform=platform,metric=metric,days=days,reason=field(b,'reason'),goal=field(b,'goal'),created=h.now())
+        day=ix.shift(today,-1)
+        d['result']=ix.evaluate(d,ix.read(root,day)[0],day)
+        decisions.insert(0,d)
+        write(db,'decisions',decisions)
+        return d
+    if op in ('复盘','沉淀经验'):
+        if op=='复盘':
+            d=next((d for d in decisions if d['id']==b.get('id')),None)
+            require(d and not d.get('closed'),'决策已复盘或不存在')
+            require(d['result']==b.get('result'),'效果数据已变化，请刷新')
+            require(d['result']['end']<today,'观察期尚未结束')
+            d.update(closed=h.now(),conclusion=field(b,'content'))
+            write(db,'decisions',decisions)
+            origin=d
+        else:
+            history=h.history(db,field(b,'id'))
+            require(history and history[0]['status']=='已验收','仅可从已验收任务沉淀')
+            origin=history[0]
+        return h.change(db,dict(action='记忆',scope=origin['scope'],title='复盘 · '+origin['title'][:75]+' '+origin['id'],
+                         category='经验',source=origin['id']+' · 老板确认',content=field(b,'content')),True)
+    if op=='追踪异常':
+        a=alert(board,b,h)
+        return create_alert(db,a,h,False)
+    if op=='设置费率':
+        provider=field(b,'provider',80)
+        require(provider in ('Codex','Antigravity'),'暂不支持该提供方')
+        price=[ix.number(b.get(k)) for k in ('input','cache','output')]
+        require(all(n is not None and 0<=n<=1000000 for n in price),'请输入有效人民币单价')
+        rates[provider]=price
+        write(db,'rates',rates)
+        return rates
+    if op=='模型分析':
+        if 'profile' in b:
+            s,p=field(b,'profile',80),field(b,'platform',30)
+            require(s in ix.STORES and p in ix.PLATFORMS and board.get('day')==ix.shift(today,-1),'没有最新门店数据')
+            a=dict(store=s,platform=p,title='门店快照',code='snapshot')
+        else:
+            a=alert(board,b,h)
+        mode=field(b,'mode')
+        require(mode in ('诊断','复核'),'请选择分析类型')
+        require(sum(j['day']==today for j in jobs)<6,'今天已安排六次分析')
+        ref=a['store']+' · '+a['platform']+' · '+a['title']
+        require(not any(j['ref']==ref and j['day']==today and j['task']==mode for j in jobs),'本日该项已安排')
+        channel=next(c for p in board['profiles'] if p['store']==a['store'] for c in p['channels'] if c['name']==a['platform'])
+        # No text from user, platform or other model enters prompts.
+        data={k:{m:v for m,v in channel[k].items() if type(v) in (float,int)} for k in ['day','week']}
+        require(all(data[t].get('orders') is not None for t in ('day','week')),'同期订单不完整，暂不调用模型')
+        data['code']=a['code']
+        provider='Codex' if mode=='诊断' else 'Antigravity'
+        job=dict(id=secrets.token_hex(6),ref=ref,day=today,task=mode,provider=provider,status='排队中',data=data,created=h.now())
+        write(db,'jobs',[job]+jobs)
+        return job
+    if op=='评价分析':
+        job=next((j for j in jobs if j['id']==b.get('id')),None)
+        require(job and job['status']=='已返回' and b.get('rating') in ('采用','未采用'),'没有对应结果')
+        job['rating']=b['rating']
+        write(db,'jobs',jobs)
+        return job
+    raise ValueError('未知操作')
+
+
+def alert(board,b,h):
+    for a in board.get('alerts',[]):
+        if a==b.get('alert') and a['day']==ix.shift(h.now()[:10],-1):
+            return a
+    raise ValueError('诊断已变化，请刷新')
+
+
+def execute(job,ai):
+    ai.usage_sink=[]
+    prompt=('只读分析脱敏门店聚合数字。禁止工具、文件、命令和外部操作。day为昨日，week为上周同日。'
+            'code为snapshot时做常规经营对比，否则指触发的规则，orders为三天订单下滑，review为多条差评，profit为毛利为负，ticket为单均收入下滑。'
+            '只有两日快照，不推断三天数值或因果。'+('提供两条证据和核查方向。' if job['task']=='诊断' else '独立复核，找反例和数据缺口。')+
+            '仅输出180字以内中文，不建议直接操作。'+json.dumps(job['data'],allow_nan=False))
+    try:
+        reply=ai.invoke(job['provider'],prompt,timeout=75).strip()
+        if not reply:
+            raise ValueError('empty')
+        job.update(status='已返回',reply=reply[:1000])
+    except Exception:
+        job.update(status='未成功',reply='登录、额度或模型服务不可用，请参考原诊断。未自动重试。')
+    job.update(ix.metering(ai.usage_sink))

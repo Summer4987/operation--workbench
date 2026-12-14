@@ -1,4 +1,5 @@
 """熊小小一期。每次修改新增完整版本，SQLite 事务内检查领取人和版本。"""
+import center
 import hashlib
 import json
 import os
@@ -42,6 +43,7 @@ def connect(root):
     db = sqlite3.connect(root / 'hub.sqlite', timeout=8)
     db.execute('''CREATE TABLE IF NOT EXISTS versions(
         id TEXT, rev INTEGER, body TEXT NOT NULL, PRIMARY KEY(id,rev))''')
+    center.schema(db)
     return db
 
 
@@ -71,7 +73,7 @@ def packet(rows):
     return '\n'.join(lines)
 
 
-def change(db, b, owner=False):
+def change(db, b, owner=False, extra=None):
     action = field(b, 'action', 16)
     actor = '老板' if owner else field(b, 'actor', 60)
     require(owner or actor != '老板', '请使用窗口独立代号')
@@ -127,6 +129,8 @@ def change(db, b, owner=False):
                 r.update(status='待修改', next=note, feedback=note)
         else:
             raise ValueError('不支持的操作')
+    if extra:
+        r.update(extra)
     r.update(rev=r['rev']+1, actor=actor, time=now(), action=action, note=note)
     db.execute('INSERT INTO versions VALUES(?,?,?)', (r['id'], r['rev'], json.dumps(r,ensure_ascii=False)))
     return r
@@ -141,21 +145,33 @@ def run(body, root=ROOT, owner=False):
         if action=='查看':
             rows = history(db, field(body,'id',24))
             return dict(history=rows, packet=packet(rows))
+        h=sys.modules[__name__]
+        if action=='驾驶舱':
+            db.execute('BEGIN')
+            return center.action(db,body,h,owner,root.parent/'production')
         with db:
             db.execute('BEGIN IMMEDIATE')
-            result = change(db,body,owner)
-        # 首次写入后每日留一份独立副本，保留最近 30 个写入日。
-        folder = root/'backups'
-        folder.mkdir(exist_ok=True,mode=0o700)
-        target = folder/(now()[:10]+'.sqlite')
-        if not target.exists():
-            temp = folder/(secrets.token_hex(8)+'.tmp')
-            with closing(sqlite3.connect(temp)) as backup:
-                db.backup(backup)
-            temp.replace(target)
-            for old in sorted(folder.glob('????-??-??.sqlite'))[:-30]:
-                old.unlink(missing_ok=True)
+            if action in ('记录决策','复盘','沉淀经验','追踪异常','设置费率','模型分析','评价分析'):
+                result=center.action(db,body,h,owner,root.parent/'production')
+            else:
+                result=change(db,body,owner)
+        backup_daily(db,root)
         return result
+
+
+def backup_daily(db,root):
+    # 首次写入后每日留一份独立副本，保留最近 30 个写入日。
+    folder = root/'backups'
+    folder.mkdir(exist_ok=True,mode=0o700)
+    target = folder/(now()[:10]+'.sqlite')
+    if not target.exists():
+        temp = folder/(secrets.token_hex(8)+'.tmp')
+        with closing(sqlite3.connect(temp)) as backup:
+            db.backup(backup)
+        temp.replace(target)
+        for old in sorted(folder.glob('????-??-??.sqlite'))[:-30]:
+            old.unlink(missing_ok=True)
+
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -179,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split('?')[0] != BASE:
             return self.send(404,{})
         if self.command=='GET':
-            return self.send(200,PAGE.read_bytes())
+            return self.send(200,PAGE.read_bytes().replace(b'<!--CENTER-->',PAGE.with_name('panel.html').read_bytes()))
         if self.headers.get('Origin')!=ORIGIN or self.headers.get('Content-Type')!='application/json' or self.headers.get('X-Hub')!='1':
             return self.send(403,{'error':'请从正式工作台操作'})
         try:

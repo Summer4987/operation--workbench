@@ -1,0 +1,252 @@
+<style>
+[hidden]{display:none!important}.sections{border-bottom:1px solid var(--line);gap:18px;overflow:auto;flex-wrap:nowrap}
+.sections button{font-size:15px;white-space:nowrap;background:none;border:none;border-radius:0;padding:9px 1px;border-bottom:3px solid transparent;color:#576571}
+.sections .active{color:#116455;border-color:#116455;font-weight:700}
+#business article{padding:18px;margin-bottom:14px}#business h2{font-size:18px}#business h3{margin:6px 0}
+#business .sub{margin:4px 0 10px}.money{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0}
+#business .money article{margin:0;min-width:0}.money b{font-size:clamp(18px,2.1vw,28px);display:block;line-height:1.5;font-variant-numeric:tabular-nums}
+#business .accent{background:#104f46;color:white;border-color:#104f46}.accent small{color:#c2e7dd}
+.cols{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{padding:9px 11px;border-bottom:1px solid #edf0f1}th{font-weight:500;background:#f6f8fa;color:#586677}td:first-child,th:first-child{text-align:left}
+td button,.link{border:0;background:transparent;padding:0;color:#116455}.neg{color:#aa4218}.pos{color:#106754}
+#business .entry{padding:12px 0;border-top:1px solid var(--line)}.entry p{margin-top:6px}
+#business .row{margin:6px 0}#business button{font-size:14px}.spread{justify-content:space-between}
+.bars{display:flex;gap:5px;height:166px;align-items:end;margin:16px 0 0}
+.bar{flex:1;display:flex;flex-direction:column;justify-content:end;align-items:center;height:100%;min-width:0}
+.bar i{display:block;width:80%;background:#badbd1;border-radius:5px 5px 1px 1px}
+.bar:nth-child(n+8) i{background:#15816a}.bar small{font-size:11px}
+dialog input[type=date]{appearance:none;min-height:40px}
+@media(max-width:880px){.cols{grid-template-columns:1fr;gap:0}.money{grid-template-columns:1fr 1fr;gap:8px}#business article{padding:12px}.sections{gap:12px}.bar small{font-size:10px}.bars{gap:2px}.sections button{font-size:14px}}
+</style>
+<dialog id="flow"><form id="fedit"><h2 id="ftitle"></h2><p class="sub" id="fhint"></p><div id="fbody"></div><p id="ferror" role="alert"></p><div class="row"><button type="button" id="back">取消</button><button id="confirm" class="primary">确认</button></div></form></dialog>
+<script>
+const labelsMetric={income:'收入',orders:'订单',profit:'订单毛利',spend:'推广花费'}
+const sections=['经营驾驶舱','门店档案','决策追踪','主动诊断','协作','模型与费用']
+let store='',period=30,channelFilter='全部',costProvider='全部'
+const fmt=(x,n=0)=>x==null?'—':Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n})
+const percent=x=>x==null?'—':(x>0?'+':'')+fmt(x,1)+'%'
+const delta=(a,b)=>a!=null&&b>0?(a/b-1)*100:null
+const panel=(p,title)=>{const x=node(p,'article','');if(title)node(x,'h2',title);return x}
+const sub=(p,text)=>node(p,'div',text,'sub')
+const line=(p,spread=false)=>node(p,'div','',spread?'row spread':'row')
+function choose(p,name,items,value,fn){
+ const s=node(p,'select','');s.setAttribute('aria-label',name)
+ for(const k of items)node(s,'option',k)
+ s.value=value;s.onchange=()=>fn(s.value);return s
+}
+function grid(p,head,rows){
+ const table=node(node(p,'div','','scroll'),'table','')
+ const hdr=node(table,'tr','')
+ for(const h of head)node(hdr,'th',h)
+ for(const vals of rows){
+  const tr=node(table,'tr','')
+  for(const value of vals){
+   const td=node(tr,'td','')
+   if(typeof value==='function')value(td)
+   else{td.textContent=value??'—';if(typeof value==='string'&&value.endsWith('%'))td.className=value.startsWith('-')?'neg':value.startsWith('+')?'pos':''}
+  }
+ }
+ if(!rows.length)sub(p,'暂无记录')
+}
+function go(name){tab=name;draw();window.scrollTo(0,0)}
+function tasks(filter='',id='',kind='task'){switchTo(kind,filter,id);go('协作')}
+function profile(name){store=name;go('门店档案')}
+function draw(){
+ $('sections').replaceChildren()
+ for(const label of sections)button($('sections'),label==='协作'?'任务与记忆':label,()=>go(label),tab===label?'active':'')
+ const b=$('business');b.replaceChildren();b.hidden=tab==='协作';$('original').hidden=!b.hidden
+ if(b.hidden)return
+ if(board.health)node(b,'p',board.health,'neg')
+ if(!board.profiles){sub(b,'正在准备经营日报，请稍后刷新。任务与记忆可照常使用。');return}
+ if(!store)store=board.profiles[0].store
+ sub(b,'经营日 '+board.day+'　·　北京时间 '+board.updated.slice(0,16).replace('T',' ')+' 更新　·　每 30 分钟巡检')
+ if(board.day!==new Date(Date.parse(board.today+'T00:00:00Z')-86400000).toISOString().slice(0,10))node(b,'p','数据跨日，等待重算。','neg')
+ for(const msg of board.issues)node(b,'p',msg,'neg')
+ ;[home,stores,decisions,signals,null,models][sections.indexOf(tab)](b)
+}
+function metrics(b,t){
+ const boxes=node(b,'div','','money'),last=t.at(-1),prev=t.at(-8)
+ for(const [m,label] of Object.entries(labelsMetric)){
+  const x=panel(boxes)
+  if(m==='income')x.className='accent'
+  node(x,'small',label+(m==='orders'?' / 单':' / 元'))
+  node(x,'b',fmt(last[m],m==='orders'?0:2))
+  node(x,'small','较上周同日 '+percent(delta(last[m],prev[m])))
+  if(last.coverage[m]!==last.expected)node(x,'div','覆盖 '+last.coverage[m]+'/'+last.expected+' 份，小计 '+fmt(last.partial[m],m==='orders'?0:2),'sub')
+ }
+}
+function graph(p,t){
+ node(p,'h2','近 14 天订单')
+ const values=t.map(x=>x.orders),max=Math.max(1,...values.filter(n=>n!=null))
+ const bars=node(p,'div','','bars')
+ for(const v of t){
+  const col=node(bars,'div','','bar')
+  col.title=v.day+' · '+fmt(v.orders)+' 单'
+  if(v.orders==null)node(col,'small','缺')
+  const h=node(col,'i','');h.style.height=(v.orders||0)/max*80+'%'
+  node(col,'small',v.day.slice(-2))
+ }
+ sub(p,'浅色为前七天，深色为最近七天。悬停显示日单量。')
+ const details=node(p,'details','');node(details,'summary','逐日明细')
+ grid(details,['日期','订单','收入','订单毛利','推广花费'],[...t].reverse().map(r=>[r.day,fmt(r.orders),fmt(r.income,2),fmt(r.profit,2),fmt(r.spend,2)]))
+}
+function home(b){
+ metrics(b,board.trend)
+ const pair=node(b,'div','','cols')
+ graph(panel(pair),board.trend)
+ const box=panel(pair,'今天需要关注')
+ const pending=all.filter(x=>x.status==='待验收')
+ const due=board.decisions.filter(d=>!d.closed&&d.result.end<board.today)
+ const r=line(box)
+ button(r,'待验收 '+pending.length,()=>tasks('待验收'),'primary')
+ button(r,'待复盘 '+due.length,()=>go('决策追踪'))
+ button(r,'诊断 '+board.alerts.length,()=>go('主动诊断'))
+ for(const x of pending.slice(0,3))button(node(box,'div','','entry'),x.title+' ↗',()=>tasks('',x.id),'link')
+ for(const a of board.alerts.slice(0,2))button(node(box,'div','','entry'),a.store+' · '+a.platform+' · '+a.title,()=>go('主动诊断'),'link')
+ if(!pending.length&&!board.alerts.length&&!due.length)sub(box,'暂无待验收、待复盘或异常事项。')
+ const table=panel(b,'门店经营概览')
+ sub(table,'按收入较上周同日的变化金额排序。金额单位为元，缺失项显示为 —，点击店名查看档案。')
+ const diff=x=>x.current.income!=null&&x.before.income!=null?x.current.income-x.before.income:Infinity
+ grid(table,['门店','订单','订单变化','收入','收入变化额','订单毛利','推广花费','诊断'],[...board.profiles].sort((a,b)=>diff(a)-diff(b)).map(x=>[
+  td=>button(td,x.store+' ↗',()=>profile(x.store)),fmt(x.current.orders),percent(delta(x.current.orders,x.before.orders)),fmt(x.current.income,2),Number.isFinite(diff(x))?fmt(diff(x),2):'—',fmt(x.current.profit,2),fmt(x.current.spend,2),board.alerts.filter(a=>a.store===x.store).length]))
+}
+function stores(b){
+ const x=board.profiles.find(x=>x.store===store),row=line(b,true)
+ choose(row,'门店',board.profiles.map(x=>x.store),store,profile)
+ button(row,'＋ 记录决策',()=>newDecision(store),'primary')
+ metrics(b,x.trend)
+ const table=panel(b,store+' · 平台拆分')
+ sub(table,'对比上周同日。差评来自有评分的评价样本，估算推广回报沿用原平台报表口径。')
+ const fields={orders:'订单',income:'收入',profit:'订单毛利',spend:'推广花费',roi:'估算推广回报',impressions:'曝光',visit_conversion:'进店率',order_conversion:'下单率',new_customer_orders:'新客单',old_customer_orders:'老客单',rating:'评价均分',samples:'评价样本',negative:'差评数'}
+ const show=(k,v)=>k.endsWith('conversion')&&v!=null?fmt(v*100,2)+'%':fmt(v,['income','profit','spend','roi','rating'].includes(k)?2:0)
+ grid(table,['指标',...x.channels.flatMap(c=>[c.name,'上周同日'])],Object.entries(fields).map(([k,t])=>[t,...x.channels.flatMap(c=>[show(k,c.day[k]),show(k,c.week[k])])]))
+ const pair=node(b,'div','','cols');graph(panel(pair),x.trend)
+ const links=panel(pair,'门店记录')
+ const matches=all.filter(r=>r.scope.replace(/店$/,'')===store&&r.status!=='已失效')
+ for(const r of matches)button(node(links,'div','','entry'),r.status+' · '+r.title,()=>tasks('',r.id,r.kind),'link')
+ for(const d of board.decisions.filter(x=>x.scope===store||x.control===store))button(node(links,'div','','entry'),'决策 · '+d.title,()=>go('决策追踪'),'link')
+ if(links.children.length===1)sub(links,'暂无关联记录，任务或记忆的范围填写店名即可关联。')
+ const ai=panel(b,'单店分析与复核')
+ sub(ai,'选择平台后可对比昨日与上周同日。有异常时也可从主动诊断页发起专项核查。')
+ for(const ch of x.channels){
+  const bar=line(ai);node(bar,'strong',ch.name)
+  modelButtons(bar,{profile:store,platform:ch.name})
+ }
+ for(const a of board.alerts.filter(x=>x.store===store))signal(b,a)
+}
+function flow(title,hint,body,fields,after){
+ $('ftitle').textContent=title;$('fhint').textContent=hint;$('fbody').replaceChildren();$('ferror').textContent=''
+ for(const [key,name,type,init] of fields){
+  const label=node($('fbody'),'label',name)
+  const el=node(label,Array.isArray(type)?'select':type==='area'?'textarea':'input','')
+  el.name=key;el.required=key!=='control'
+  if(Array.isArray(type))for(const opt of type){const [v,t]=Array.isArray(opt)?opt:[opt,opt];node(el,'option',t).value=v}
+  else if(type==='area')el.rows=4
+  else {el.type=type||'text';if(type==='number'){el.min=0;el.step='any'}}
+  if(init!=null)el.value=init
+ }
+ $('back').onclick=()=>$('flow').close()
+ $('fedit').onsubmit=async e=>{
+  e.preventDefault();$('confirm').disabled=true
+  try{
+   const r=await api({...body,...Object.fromEntries(new FormData(e.target))})
+   $('flow').close();await refresh();if(after)after(r)
+  }catch(err){$('ferror').textContent=err.message}finally{$('confirm').disabled=false}
+ }
+ $('flow').showModal()
+}
+function newDecision(s){
+ const names=board.profiles.map(x=>x.store)
+ flow('记录经营决策','仅登记观察计划，不会执行平台操作。观察期与前一周相同日期配对。',{action:'记录决策'},[
+ ['title','事项'],['scope','观察门店',names,s],['control','对照门店（可选）',[['','不设对照'],...names]],['platform','平台',['双平台','美团','淘宝闪购']],['metric','观察指标',Object.entries(labelsMetric)],['start','开始日期','date',board.today],['days','观察天数',['1','3','5','7'],'7'],['reason','背景、调整内容与依据','area'],['goal','预期结果与判断标准','area']],()=>go('决策追踪'))
+}
+function decisions(b){
+ const top=line(b,true);node(top,'h2','经营决策');button(top,'＋ 记录决策',()=>newDecision(store),'primary')
+ sub(b,'仅汇总观察店和对照店均有完整数据的配对日。差值为两店变化率之差，不能单独证明因果。')
+ if(!board.decisions.length)sub(panel(b),'还没有决策记录。选择门店、观察指标和日期，系统将持续更新对比。')
+ for(const d of board.decisions){
+  const r=d.result,x=panel(b),head=line(x,true)
+  node(head,'h2',d.scope+' · '+d.title);node(head,'span',d.closed?'已复盘':r.status,'tag')
+  sub(x,d.id+'　'+d.platform+'　'+d.start+' 至 '+r.end+'　有效 '+r.n+'/'+d.days+' 天　截至 '+r.asof)
+  node(x,'pre',d.reason);node(x,'h3','判断标准');node(x,'pre',d.goal)
+  const rows=[[d.scope,fmt(r.before,2),fmt(r.after,2),percent(r.delta)]]
+  if(d.control)rows.push([d.control+'（对照）',fmt(r.controlBefore,2),fmt(r.controlAfter,2),percent(r.controlDelta)])
+  grid(x,[labelsMetric[d.metric],'上周同期','观察期','变化'],rows)
+  if(r.diff!=null)sub(x,'相对对照店变化 '+r.diff+' 个百分点')
+  if(d.closed){node(x,'h3','复盘结论 · 已沉淀到长期记忆');node(x,'pre',d.conclusion)}
+  else if(r.end<board.today)button(x,'确认复盘并存入经验',()=>flow('复盘 · '+d.title,'请写明观察结果、证据局限和下一步。缺数据时请明确说明。',{action:'复盘',id:d.id,result:r},[['content','复盘结论','area']]))
+ }
+}
+function experience(r){
+ flow('沉淀经验','确认后写入长期记忆，保留来源单号。',{action:'沉淀经验',id:r.id},[['content','可复用做法、适用条件与例外','area',r.delivery?.slice(0,1800)]],x=>tasks('',x.id,'memory'))
+}
+function signal(b,a){
+ const x=panel(b),head=line(x,true)
+ node(head,'h2',a.store+' · '+a.platform+' · '+a.title)
+ const task=all.find(t=>t.scope===a.store&&t.title===a.platform+' · '+a.title&&t.kind==='task'&&(t.status!=='已验收'||t.observed===a.day))
+ node(head,'span',task?task.status:'待核对',task?'tag':'tag gold')
+ node(x,'p',a.evidence);sub(x,a.check)
+ const r=line(x)
+ if(task)button(r,'查看原单',()=>tasks('',task.id),'primary')
+ else button(r,'建立待办',()=>flow('建立排查任务',a.evidence,{action:'追踪异常',alert:a},[],t=>tasks('',t.id)),'primary')
+ modelButtons(r,{alert:a})
+}
+function modelButtons(r,request){
+ for(const mode of ['诊断','复核']){
+  const provider=mode==='诊断'?'Codex':'Antigravity'
+  button(r,'模型'+mode,()=>flow('安排'+mode+' · '+provider,'仅发送去店名的两日汇总数字和规则类别。可能消耗模型额度，每天合计最多六次。结果在模型与费用页查看。',{action:'模型分析',...request,mode},[],()=>go('模型与费用')))
+ }
+}
+function signals(b){
+ const p=panel(b,'经营异常与跟进')
+ sub(p,'每天 10:55 后日报齐全才自动建单，最多 3 张。优先核对负毛利、至少 2 条差评、连续三天下滑且累计少至少 20%（基期至少 30 单）。单均收入下降至少 15% 且两日各至少 20 单仅提示。')
+ sub(p,'同一门店、平台和问题有未结单时沿用原单。仅检查已覆盖的数据，不自动修改平台。')
+ sub(p,'有评分样本的门店平台组合 '+board.reviewStores+'/'+board.trend.at(-1).expected+'，无样本不能判定零差评。')
+ const q=line(p)
+ choose(q,'平台筛选',['全部','美团','淘宝闪购'],channelFilter,v=>{channelFilter=v;draw()})
+ const items=board.alerts.filter(x=>channelFilter==='全部'||x.platform===channelFilter)
+ if(!items.length)sub(p,'所选范围内暂无触发项。')
+ for(const a of items)signal(b,a)
+ const open=all.filter(t=>t.signal&&t.status!=='已验收'&&t.observed!==board.day)
+ if(open.length){
+  const follow=panel(b,'往期未结事项')
+  for(const t of open)button(node(follow,'div','','entry'),t.observed+' · '+t.scope+' · '+t.title+' · '+t.status,()=>tasks('',t.id),'link')
+ }
+ const closed=all.filter(t=>t.status==='已验收'&&!all.some(x=>x.source?.startsWith(t.id+' · ')))
+ const x=panel(b,'待沉淀经验')
+ if(!closed.length)sub(x,'任务验收后可从交付正文提炼经验，确认后写入长期记忆。')
+ for(const r of closed){const row=line(x,true);node(row,'span',r.title);button(row,'提炼经验',()=>experience(r))}
+}
+function models(b){
+ const head=panel(b,'模型分工与用量')
+ sub(head,'本地算法负责定时筛查。主动诊断页可发起 Codex 诊断或 Antigravity 独立复核。任务约一分钟内开始，请刷新查看。')
+ sub(head,'包含中枢分析、推广开场、异常、复盘及店长顾问的可用记录。历史任务按结果文件计数，不等同于调用次数。缓存输入已包含在输入中。')
+ const r=line(head)
+ const from=new Date(Date.parse(board.today+'T00:00:00Z')-(period-1)*86400000).toISOString().slice(0,10)
+ choose(r,'日期范围',['今天','近7天','近30天'],({1:'今天',7:'近7天',30:'近30天'})[period],v=>{period=({'今天':1,'近7天':7,'近30天':30})[v];draw()})
+ choose(r,'模型筛选',['全部',...new Set(board.calls.map(j=>j.provider))],costProvider,v=>{costProvider=v;draw()})
+ const list=board.calls.filter(j=>j.day>=from&&(costProvider==='全部'||costProvider===j.provider))
+ const metered=list.filter(j=>j.input!=null),priced=list.filter(j=>j.cost!=null)
+ const sum=(items,k)=>items.reduce((a,x)=>a+x[k],0)
+ const boxes=node(head,'div','','money')
+ for(const [name,value] of [['任务记录',list.length],['已计量 Token',metered.length?fmt(sum(metered,'input')+sum(metered,'output')):'—'],['未计量',list.length-metered.length],['已估算费用 / 元',priced.length?fmt(sum(priced,'cost'),4):'—']]){
+  const x=panel(boxes);node(x,'small',name);node(x,'b',value)
+ }
+ sub(head,'有费用估算 '+priced.length+'/'+list.length+' 条。按当前自填单价折算，未配置或缺少用量显示 —，与订阅实际账单可能不同。')
+ for(const provider of ['Codex','Antigravity']){
+  const rate=board.rates[provider]||[],row=line(head,true)
+  node(row,'small',provider+' · '+(rate.length?rate.join(' / ')+' 元每百万 Token（非缓存输入、缓存输入、输出）':'未设置单价'))
+  button(row,'设置 '+provider+' 单价',()=>flow('设置估算单价','人民币元 / 百万 Token。保存后按当前单价重算展示期，不触发购买或充值。',{action:'设置费率',provider},[['input','非缓存输入','number',rate[0]],['cache','缓存输入','number',rate[1]],['output','输出','number',rate[2]]]))
+ }
+ const jobs=list.filter(j=>j.id)
+ for(const j of jobs){
+  const p=panel(b,j.ref+' · '+j.task)
+  sub(p,j.day+' · '+j.provider+' · '+j.status+' · '+(j.rating||'未评价'))
+  if(j.reply)node(p,'pre',j.reply)
+  if(j.status==='已返回')for(const rating of ['采用','未采用'])button(p,rating,()=>flow('记录'+rating,'仅记录评价，不执行模型建议。',{action:'评价分析',id:j.id,rating},[]))
+ }
+ grid(panel(b,'任务明细'),['日期','来源','任务','执行端','结果','输入','缓存','输出','估算元'],list.map(x=>[x.day,x.ref,x.task,x.provider,x.status,fmt(x.input),fmt(x.cached_input),fmt(x.output),fmt(x.cost,5)]))
+}
+draw();refresh()
+</script>
