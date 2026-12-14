@@ -80,12 +80,110 @@ $('logout').addEventListener('click',async()=>{try{await api('logout',{});locati
 $('requestForm').addEventListener('submit',async e=>{e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;try{await api('requests',{module,store_id:$('requestStore').value,body:$('requestBody').value});$('requestBody').value='';await requests()}catch(e){fail(e)}finally{button.disabled=false}});
 $('requests').addEventListener('click',async e=>{const b=e.target.closest('[data-review]');if(!b)return;b.disabled=true;try{await api('requests/'+b.dataset.review+'/review',{decision:b.dataset.decision});await requests()}catch(e){fail(e);b.disabled=false}});
 $('ask').addEventListener('click',async()=>{try{const id=loadId;const result=await api('ask',{module,date:$('reportDate').value,question:$('question').value});if(id===loadId)$('answer').textContent=result.answer}catch(e){fail(e)}});
+const sharedPages=['direct-daily','direct-reviews','direct-messages','daily','reviews'];
+async function openWorkbench(allowed,active){
+ const {html}=await api('views/shell');
+ const shell=document.createElement('template');
+ shell.innerHTML=html;
+ const root=shell.content;
+ const all=selector=>[...root.querySelectorAll(selector)];
+ const admin=!$('adminLink').hidden;
+ for(const link of all('a[href^="#"]')){
+  const key=link.hash.slice(1);
+  if(key==='account-permissions'&&admin)link.href='./';
+  else if(!allowed.includes(key))link.remove();
+ }
+ const tools=root.querySelector('[data-nav-group="tools"] .nav-subgroup');
+ if(allowed.includes('franchise-contract'))tools.insertAdjacentHTML('beforeend','<a href="#franchise-contract">加盟合同生成器</a>');
+ for(const group of all('.nav-section'))if(!group.querySelector('a'))group.remove();
+ for(const section of all('.center-section'))if(!allowed.includes(section.id))section.remove();
+ const css=document.createElement('link');
+ css.rel='stylesheet';css.href='/api/access/views/css';
+ const ready=new Promise((resolve,reject)=>{css.onload=resolve;css.onerror=()=>reject(new Error('看板样式加载失败'));});
+ document.head.append(css);
+ await ready;
+ const error=$('error');
+ const requestPanel=$('requestForm').closest('section');
+ root.querySelector('.main').append(error,requestPanel);
+ requestPanel.hidden=true;
+ document.head.querySelectorAll('style,link[href="./styles.css"]').forEach(el=>el.remove());
+ document.body.replaceChildren(root);
+ const ui=await import('/api/access/views/script');
+ $('accountLogout').onclick=async()=>{try{await api('logout',{});location.assign('/login')}catch(e){fail(e)}};
+ const main=document.querySelector('.main');
+ main.classList.add('is-detail');
+ async function route(){
+  const key=active();
+  if(!sharedPages.includes(key)){location.reload();return}
+  module=key;
+  const id=++loadId;
+  const section=$(key);
+  const link=document.querySelector('.nav a[href="#'+key+'"]');
+  const group=link.closest('.nav-section');
+  group.classList.remove('is-collapsed');
+  group.querySelector('button').setAttribute('aria-expanded','true');
+  document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('active',a===link));
+  document.querySelectorAll('.center-section').forEach(s=>s.hidden=s!==section);
+  $('topbarTitle').textContent=link.textContent;
+  document.title=link.textContent+' · 熊小小AI管理系统';
+  $('topbarBreadcrumb').textContent='熊小小 AI 管理 / '+group.querySelector('button span').textContent;
+  $('generatedAt').textContent=actor.name;
+  $('error').hidden=true;
+  ui.renderSubNavForLink(link,key);
+  ui.closeMobileSidebar();
+  window.scrollTo(0,0);
+  const frame=section.querySelector('iframe');
+  const actions=actor.permissions[key];
+  requestPanel.hidden=!actions.some(a=>['edit','approve'].includes(a));
+  if(!requestPanel.hidden){
+   $('requestForm').hidden=!actions.includes('edit');
+   $('requestStore').innerHTML=actor.stores.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+   requests().catch(fail);
+  }
+  if(actions.includes('export')&&!section.querySelector('[download]')){
+   const download=document.createElement('a');
+   download.className='chip-link';download.download='';download.textContent='导出本范围 CSV';
+   download.href='/api/access/data/'+key+'?export=true';
+   section.querySelector('.section-head').append(download);
+  }
+  if(frame){
+   if(!frame.hasAttribute('src')){
+    frame.onload=()=>{
+     const doc=frame.contentDocument;
+     if(!doc)return;
+     const stamp=doc.querySelector('header .muted,.subtitle')?.textContent.match(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d/);
+     if(stamp)frame.dataset.updated=stamp[0].slice(5).replace('T',' ');
+     if(key===module&&frame.dataset.updated)$('generatedAt').textContent='更新于 '+frame.dataset.updated;
+     const picker=doc.getElementById('dateSelect'),download=section.querySelector('[download]');
+     if(picker&&download){
+      const sync=()=>download.href='/api/access/data/'+key+'?export=true&date='+encodeURIComponent(picker.value);
+      picker.addEventListener('change',sync);sync();
+     }
+    };
+    frame.src=key==='direct-messages'?'/api/access/messages/page':'/api/access/views/'+key;
+   }
+   if(frame.dataset.updated)$('generatedAt').textContent='更新于 '+frame.dataset.updated;
+  }else{
+   const review=await api('views/'+key);
+   if(id!==loadId)return;
+   const prefix=key==='direct-reviews'?'directReview':'review';
+   if(review.generated_at)$('generatedAt').textContent='更新于 '+review.generated_at.slice(5,16);
+   ui.renderPageReviews({review,sectionId:key,statusId:prefix+'Status',countId:prefix+'Count',summaryId:prefix+'Summary',commandRowsId:prefix+'CommandRows',weeklyRowsId:'',rowsId:prefix+'Rows'});
+  }
+ }
+ window.addEventListener('hashchange',()=>route().catch(fail));
+ await route();
+}
 try{
  actor=await api('me');$('me').textContent=actor.name+' · '+actor.username;
  $('scope').textContent='可见门店：'+actor.stores.map(s=>s.name).join('、');
  const allowed=Object.keys(titles).filter(m=>m!=='accounts'&&actor.permissions[m]?.includes('view'));
  $('moduleNav').innerHTML=allowed.map(m=>`<a class="module-link" href="#${m}" data-module="${m}">${titles[m]}</a>`).join('');
  $('adminLink').hidden=!(actor.owner||(actor.role==='admin'&&actor.permissions.accounts?.includes('view')));
- function route(){module=allowed.includes(location.hash.slice(1))?location.hash.slice(1):allowed[0];document.querySelectorAll('[data-module]').forEach(a=>a.classList.toggle('active',a.dataset.module===module));if(module)load();else{$('moduleTitle').textContent='暂无已授权业务功能';$('empty').hidden=false}}
+ const active=()=>allowed.includes(location.hash.slice(1))?location.hash.slice(1):allowed.includes('direct-daily')?'direct-daily':allowed[0];
+ if(sharedPages.includes(active()))await openWorkbench(allowed,active);
+ else{
+ function route(){module=active();if(sharedPages.includes(module)){location.reload();return;}document.querySelectorAll('[data-module]').forEach(a=>a.classList.toggle('active',a.dataset.module===module));if(module)load();else{$('moduleTitle').textContent='暂无已授权业务功能';$('empty').hidden=false}}
  window.addEventListener('hashchange',route);route();
+ }
 }catch(e){fail(e)}

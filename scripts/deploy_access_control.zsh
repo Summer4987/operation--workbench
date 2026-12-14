@@ -14,10 +14,13 @@ SERVER="${OPERATION_CLOUD_SERVER:-ubuntu@139.155.148.169}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15)
 KEY="${OPERATION_CLOUD_IDENTITY_FILE:-$HOME/.ssh/xiong_operation_cloud_ed25519}"
 [[ ! -f "$KEY" ]] || SSH_OPTS+=(-i "$KEY")
+BUNDLE_DIR="$(mktemp -d)"
+trap 'rm -f "$BUNDLE_DIR/views.json"; rmdir "$BUNDLE_DIR"' EXIT
+python3 access-control/build_views.py "$BUNDLE_DIR/views.json"
 SHA="$(git rev-parse HEAD)"
 RELEASE="/opt/xiong-access/releases/$SHA"
 ssh "${SSH_OPTS[@]}" "$SERVER" "sudo mkdir -p '$RELEASE/access-control' '$RELEASE/account-permissions' && sudo chown -R ubuntu:ubuntu /opt/xiong-access"
-rsync -az --exclude=__pycache__ --exclude='*.sqlite3*' -e "ssh ${SSH_OPTS[*]}" access-control/ "$SERVER:$RELEASE/access-control/"
+rsync -az --exclude=__pycache__ --exclude='*.sqlite3*' -e "ssh ${SSH_OPTS[*]}" access-control/ "$BUNDLE_DIR/views.json" "$SERVER:$RELEASE/access-control/"
 rsync -az --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r -e "ssh ${SSH_OPTS[*]}" account-permissions/ "$SERVER:$RELEASE/account-permissions/"
 for tool in floor-plan-designer sales-receipt-generator franchise-contract-generator; do
  ssh "${SSH_OPTS[@]}" "$SERVER" "mkdir -p '/var/www/html/operation-workbench/$tool'"

@@ -17,3 +17,5 @@
 验证：`python -m pytest -q tests/test_access_control.py`，`node --test tests/test_account_permissions.mjs`。生产验收需验证旧管理员会话、新账号单门店数据/汇总/导出、无权限路径 403、修改或停用后旧会话 401，并用 Mac mini 浏览器检查正式管理页。
 
 总看板和账号管理页提供退出账号入口，退出同时清除旧管理 Cookie 与个人会话。消息复盘使用独立 `direct-messages` 查看权限，已有账号默认不授予，需管理员显式勾选；历史正文和附件由后台按授权门店过滤，原始全量归档仍不对普通账号开放。
+
+分账号的直营 / 加盟日报、评价及直营消息使用主管理看板的导航、样式和渲染模板。部署时由 `access-control/build_views.py` 从当前检出的模板提取静态内容，不打包任何业务数据。模板字段变化时同步检查构建映射，重新部署账号服务。日报按授权门店下发历史指标，评价单独校验查看权限，消息与附件按授权范围重新组装。不得直接开放全量看板文件。可用 `python3 access-control/build_views.py /tmp/member-views.json` 离线验证模板构建。

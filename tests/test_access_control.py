@@ -209,3 +209,32 @@ def test_member_daily_dates_and_reviews(env):
  assert u.post('/api/access/ask',json={'module':'direct-daily','date':'2026-12-12'}).json()['summary']['orders']==10
  reviews=u.get('/api/access/data/direct-reviews').json()
  assert reviews['rows'][0]['rating']==4.9 and 'secret' not in str(reviews)
+
+def test_shared_views_filter_before_rendering(env):
+ client,tmp=env
+ u=member(client,create(client,stores=['direct-2'],permissions={'direct-daily':['view'],'direct-reviews':['view'],'direct-messages':['view']}))
+ root=tmp/'data/business-report-dashboard'
+ (root/'data').mkdir(parents=True)
+ names=['朝阳门店','银泰城店']
+ source={'target_stores':names,'records':[{'store':n,'date':'2026-12-13','platform':'美团','orders':2,'source_note':'private-note'} for n in names],
+  'review_summary':{'stores':{n:{'platforms':{'美团':{'current_rating':4.9}},'bad_reviews':[{'platform':'美团','store':n,'content':n,'source_account':'private-note'}]} for n in names}}}
+ (root/'data/direct-latest.json').write_text(json.dumps(source))
+ page=u.get('/api/access/views/direct-daily')
+ assert page.status_code==200 and 'AI 日报概况' in page.text and 'dateSelect' in page.text
+ assert '银泰城店' in page.text and '朝阳门店' not in page.text and 'private-note' not in page.text and 'bad_reviews' not in page.text
+ assert 'nonce-' in page.headers['content-security-policy']
+ reviews=u.get('/api/access/views/direct-reviews')
+ assert list(reviews.json()['stores'])==['银泰城店'] and 'private-note' not in reviews.text
+ assert u.get('/api/access/views/daily').status_code==403
+ other=member(client,create(client,username='only.daily',stores=['direct-2'],permissions={'direct-daily':['view']}))
+ assert other.get('/api/access/views/direct-reviews').status_code==403
+ assert other.get('/api/access/messages/page').status_code==403
+ archive=root/'direct-dashboard/customer-messages'
+ archive.mkdir(parents=True)
+ (archive/'index.html').write_text(''.join(
+  f'<div class="complaint-row"><b>{name}</b><div>{name}</div></div>'
+  f'<button type="button" class="coverage ready plat-mt" data-jump-store="{name}">{name}</button>'
+  f'<section class="scope plat-mt" data-store="{name}" data-platform="美团"><span class="badge ready">{name}</span><article data-status="followup"></article></section>' for name in names))
+ page=u.get('/api/access/messages/page').text
+ assert '朝阳门店' not in page and '银泰城店' in page and '1/2' in page and '仅看需跟进 (1)' in page
+ assert 'data-jump-store="银泰城店"' in page and '<b>银泰城店</b>' in page

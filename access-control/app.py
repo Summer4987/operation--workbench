@@ -485,6 +485,71 @@ def tool_asset(module:str,asset:str,request:Request):
  return FileResponse(path)
 
 
+# Private asset bundle generated from the same main revision as the management UI.
+from functools import lru_cache
+
+@lru_cache(maxsize=1)
+def view_bundle():
+ path=Path(__file__).with_name('views.json')
+ if path.exists():return json.loads(path.read_text())
+ # Developer tests run directly from a checkout.
+ import runpy
+ return runpy.run_path(str(path.with_name('build_views.py')))['build']()
+
+
+def report_html(key,values):
+ nonce=secrets.token_urlsafe(18)
+ chunks=view_bundle()[key]
+ # Nonces attach only to scripts from the checked-in templates.
+ content=''.join(str(values[part]) if i%2 else part.replace('<script>',f'<script nonce="{nonce}">').replace('@@coverage@@',str(values.get('expected',0))) for i,part in enumerate(chunks))
+ policy=f"default-src 'none'; script-src 'nonce-{nonce}'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'"
+ return Response(content,media_type='text/html',headers={'Content-Security-Policy':policy})
+
+
+@app.get('/api/access/views/{asset}')
+def member_view(asset:str,request:Request):
+ actor=identity(request)
+ if asset in ('script','css'):
+  return Response(view_bundle()[asset],media_type='text/javascript' if asset=='script' else 'text/css')
+ if asset=='shell':
+  return {'html':view_bundle()['shell']}
+ if asset not in ('direct-daily','daily','direct-reviews','reviews'):raise HTTPException(404,'没有该页面')
+ require(actor,asset)
+ direct=asset.startswith('direct-')
+ source=read_json('business-report-dashboard/data/'+('direct-latest.json' if direct else 'latest.json'))
+ names={s['name'] for s in catalog() if s['id'] in actor['stores'] and s['group']==('直营门店' if direct else '加盟门店')}
+ if asset.endswith('reviews'):
+  review=source.get('review_summary') or {}
+  stores={}
+  for name,item in (review.get('stores') or {}).items():
+   if name not in names:continue
+   platforms={}
+   for platform in ('美团','饿了么'):
+    raw=(item.get('platforms') or {}).get(platform) or {}
+    platforms[platform]={k:raw.get(k) for k in ('current_rating','rating_status','rating_delta','rating_collected_at','status','negative_count')}
+   entry={'platforms':platforms}
+   for field in ('bad_reviews','recent_bad_reviews'):
+    entry[field]=[{'store':name,'platform':r['platform'],'date':str(r.get('date') or ''),'content':r.get('content'),
+                   'replied':bool(r.get('replied')),'appeal_status':r.get('appeal_status'),
+                   'rating':r.get('rating') if isinstance(r.get('rating'),(int,float)) else '—'}
+                  for r in item.get(field) or [] if r.get('store',name)==name and r.get('platform') in platforms]
+   stores[name]=entry
+  ready=stores and all(p['status']=='ready' for s in stores.values() for p in s['platforms'].values())
+  return {'stores':stores,'status':'ready' if ready else 'partial','target_date':review.get('target_date',''),'start_date':review.get('start_date',''),'generated_at':source.get('generated_at','')}
+ metrics={'orders','income','customer_paid','customer_paid_orders','customer_paid_available','impressions','visit_conversion','order_conversion',
+          'old_customer_order_conversion','new_customer_order_conversion','old_customer_orders','new_customer_orders','repurchase_rate_7d','repurchase_rate_30d'}
+ records=[]
+ for row in source.get('records',[]):
+  if row.get('store') not in names or row.get('platform') not in ('美团','饿了么','淘宝闪购') or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',str(row.get('date'))):continue
+  clean={k:v for k,v in row.items() if k in metrics and isinstance(v,(float,int,type(None)))}
+  clean.update(store=row['store'],date=row['date'],platform=row['platform'])
+  if row.get('source')=='business_page_fallback':clean['source']='business_page_fallback'
+  records.append(clean)
+ targets=[s for s in source.get('target_stores',[]) if s in names]
+ payload={'group':{'key':'direct' if direct else 'franchise'},'target_stores':targets or sorted({r['store'] for r in records}),'records':records}
+ return report_html('daily',{'generated':html.escape(source.get('generated_at','')),'empty':'','payload':json.dumps(payload,ensure_ascii=False).replace('<',r'\u003c')})
+
+
 # Read only generated archive sections. Never return the full document, global
 # counts, store selectors or arbitrary files to a scoped account.
 def message_sections(actor, date=''):
@@ -495,9 +560,9 @@ def message_sections(actor, date=''):
  try: text=path.read_text(encoding='utf-8')
  except OSError: raise HTTPException(404,'暂无消息复盘归档')
  sections=[]
- for match in re.finditer(r'<section class="scope" data-store="([^"]*)"[^>]*>.*?</section>',text,re.S):
+ for match in re.finditer(r'<section class="scope(?: [^"]+)?" data-store="([^"]*)"[^>]*>.*?</section>',text,re.S):
   if store_id(html.unescape(match.group(1))) in actor['stores']: sections.append(match.group(0))
- return root, ''.join(sections)
+ return root, ''.join(sections), text
 
 
 def message_files(sections):
@@ -506,19 +571,32 @@ def message_files(sections):
 
 @app.get('/api/access/messages/page')
 def messages_page(request:Request,date:str=''):
- actor=identity(request);root,sections=message_sections(actor,date)
+ actor=identity(request);root,sections,text=message_sections(actor,date)
  for file in message_files(sections):
   url='/api/access/messages/media?file='+quote(file,safe='')+'&date='+quote(date)
   sections=sections.replace('"'+html.escape(file,quote=True)+'"','"'+html.escape(url,quote=True)+'"')
  dates=sorted((p.stem for p in root.glob('????-??-??.html') if re.fullmatch(r'\d{4}-\d{2}-\d{2}',p.stem)),reverse=True)
- links=' '.join('<a href="?date='+d+'">'+d+'</a>' for d in dates)
- content='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:15px/1.7 sans-serif;padding:16px;color:#1e293b}section,article{padding:16px;border:1px solid #ddd;margin:12px 0}img,video{max-width:100%;max-height:360px}small,.basis{color:#64748b}.msg{background:#f1f5f9;margin:8px 0;padding:12px}pre{white-space:pre-wrap}a{margin-right:12px}</style><h1>直营门店消息复盘</h1><p>仅展示已授权门店 · '+html.escape(date or '最新归档')+'</p><nav><a href="?">最新</a>'+links+'</nav>'+(sections or '<p>当前授权范围暂无消息记录；不代表当天没有消息。</p>')+'</html>'
- return Response(content,media_type='text/html',headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'"})
+ names={html.unescape(n) for n in re.findall(r'<section class="scope[^"]*" data-store="([^"]+)"',sections)}
+ coverage=''.join(m[0] for m in re.finditer(r'<button type="button" class="coverage [^"]+" data-jump-store="([^"]+)".*?</button>',text,re.S) if html.unescape(m[1]) in names)
+ complaints=''.join(m[0] for m in re.finditer(r'<div class="complaint-row"><b>([^<]+)</b><div>.*?</div></div>',text,re.S) if html.unescape(m[1]) in names)
+ stamp=re.search(r'消息日期：(\d{4}-\d{2}-\d{2}) · 最近采集：([\d:T+ .-]+)',text)
+ day,generated=stamp.groups() if stamp else (date or '最新归档','—')
+ if complaints:
+  complaints=f'<section class="complaints"><h2>AI 客诉摘要 · {day}</h2>{complaints}<p class="basis">仅分析当日顾客文字，图片、语音和视频不计入。点击问题核对原文。</p></section>'
+ links=''.join(f'<a href="?date={d}" class="{"active" if d==day else ""}">{d}</a>' for d in dates[:14])
+ follow=sections.count('data-status="followup"')
+ noreply=sections.count('data-status="noreply"')
+ return report_html('messages',dict(day=day,generated=generated,good=sections.count('class="badge ready"'),
+  expected=len([s for s in catalog() if s['group']=='直营门店' and s['id'] in actor['stores']])*2,
+  total=sections.count('<article'),messages=sections.count('class="msg '),followup_count=follow,noreply_count=noreply,
+  alert='is-alert' if follow else '',warn='is-warn' if noreply else '',empty='',complaints=complaints,coverage=coverage,
+  options=''.join(f'<option>{html.escape(n)}</option>' for n in dict.fromkeys(html.unescape(x) for x in re.findall(r'<section class="scope[^"]*" data-store="([^"]+)"',sections))),
+  links=links,cards=sections or '<p>当前授权范围暂无消息记录；不代表当天没有消息。</p>'))
 
 
 @app.get('/api/access/messages/media')
 def messages_media(request:Request,file:str,date:str=''):
- root,sections=message_sections(identity(request),date)
+ root,sections,_=message_sections(identity(request),date)
  if file not in message_files(sections): raise HTTPException(403,'附件不在授权范围')
  path=(root/file).resolve()
  if not path.is_relative_to((root/'attachments').resolve()) or not path.is_file() or path.suffix.lower() not in {'.png','.jpg','.jpeg','.webp','.gif','.mp4','.mp3','.m4a','.ogg','.wav'}: raise HTTPException(404,'附件不存在')
