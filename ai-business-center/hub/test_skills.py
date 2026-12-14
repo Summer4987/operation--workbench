@@ -98,6 +98,27 @@ class Skills(unittest.TestCase):
     def review(self,r):
         return dict(action='技能复核',id=r['id'],rev=r['rev'],fingerprint=r['fingerprint'],decision='确认交接')
 
+    def test_sources(self):
+        f=self.root/'outputs/review_pages/latest.json'
+        doc=json.loads(f.read_text())
+        doc['target_date']='2026-12-13'
+        f.write_text(json.dumps(doc))
+        b=dict(self.body('store-score'),day='2026-12-13')
+        self.assertIn('次日采集',self.api(b)['text'])
+        self.assertFalse(self.api(dict(self.body('store-score'),day='2026-12-12'))['ready'])
+        b=dict(self.body('login-health'),platform='淘宝闪购')
+        f=self.root/'outputs/eleme_context/latest.json'
+        f.parent.mkdir()
+        f.write_text(json.dumps(dict(checkedAt=hub.now(),ok=True,auth=False,browsers={'http://127.0.0.1:9222':dict(ok=True,scope=['熊小小牛排饭pokebear（全国）'])})))
+        r=self.api(b)
+        self.assertIn('总部范围检查通过',r['text'])
+        self.assertIn('推广范围未核实',r['text'])
+        self.assertIn('到期时间未知',r['text'])
+        f=self.root/'outputs/platform_auth_guard/eleme.json'
+        f.parent.mkdir()
+        f.write_text(json.dumps(dict(status='blocked')))
+        self.assertFalse(self.api(dict(self.body('login-health'),platform='淘宝闪购'))['ready'])
+
     def test_combinations(self):
         b=self.body('store-launch')
         b['params']['decor-check'].update(目标门店=self.store,当前版本='样张B')

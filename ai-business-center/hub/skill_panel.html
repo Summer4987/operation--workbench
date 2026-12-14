@@ -107,7 +107,7 @@ async function skillsPanel(host){
   }
   function receipt(parent,r){
    const x=find(r.skill)
-   node(parent,'strong',[r.store,r.platform,r.day,x.name,r.state].join(' · '))
+   node(parent,'strong',[r.store,r.platform,r.day+(r.meal||""),x.name,r.state].join(' · '))
    sub(parent,r.at.slice(0,16).replace('T',' ')+'　'+r.sources.join('、')+'　'+(r.next||r.decision||''))
    node(parent,'pre',r.text)
    if(r.task)button(parent,'查看交接单',()=>tasks('',r.task))
@@ -127,7 +127,7 @@ async function skillsPanel(host){
   function list(p,rows){
    for(const r of rows){
     const det=node(p,'details','')
-    node(det,'summary',[r.day,r.store,r.platform,find(r.skill).name,r.decision||r.next||r.state].join(' · '))
+    node(det,'summary',[r.day+(r.meal||""),r.store,r.platform,find(r.skill).name,r.decision||r.next||r.state].join(' · '))
     det.ontoggle=()=>{if(det.open&&det.children.length===1)receipt(node(det,'div',''),r)}
    }
   }

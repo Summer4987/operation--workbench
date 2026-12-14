@@ -152,7 +152,7 @@ def action(db,h,root,b):
                 need(r['input']==digest(b),'请勿跨范围复用请求')
                 return r
         result=compute(db,h,root,key,s,p,d,v)
-        r=dict(skill=key,store=s,platform=p,day=d,at=now,params=v,request=req,input=digest(b),rev=1,
+        r=dict(skill=key,meal=v.get('餐段',''),store=s,platform=p,day=d,at=now,params=v,request=req,input=digest(b),rev=1,
                id=secrets.token_hex(12),version=b['version'],**result)
         log.insert(0,r)
     else:
@@ -187,18 +187,20 @@ def sweep(db,h,root,plans,rows,stamp):
         if rows.get((s,p,d),{}).get('negative'):
             jobs.update({'review-pending':{'天数':1},'bad-reviews':{'天数':1}})
         if rows.get((s,p,d),{}).get('spend'):
-            jobs['promo-review']={'餐段':'午餐'}
+            jobs['午餐']={'餐段':'午餐'}
+            jobs['晚餐']={'餐段':'晚餐'}
         if center.read(db,'materials',{}).get('|'.join([s,p,d]),{}).get('launch'):
             jobs['menu-verify']={}
-        for key,v in jobs.items():
+        for label,v in jobs.items():
+            key='promo-review' if '餐段' in v else label
             meta=registry()[key]
             need(meta['mode'] in ('分析','只读'),'禁止自动运行受限技能')
-            uid='|'.join([s,p,d,key])
+            uid='|'.join([s,p,d,label])
             if uid in out:continue
             prev=old.get(uid,{})
             result=compute(db,h,root,key,s,p,d,v,rows)
             same=prev.get('fingerprint')==result['fingerprint']
             retries=(prev.get('attempts',0)+1 if same else 1) if not result['ready'] else 0
-            out[uid]=dict(skill=key,store=s,platform=p,day=d,at=stamp,attempts=retries,
+            out[uid]=dict(skill=key,meal=v.get('餐段',''),store=s,platform=p,day=d,at=stamp,attempts=retries,
                           next='已核查' if result['ready'] else ('交'+meta['role']+'补证' if retries>=3 else '下轮重查'),**result)
     center.write(db,'skill-auto',out)

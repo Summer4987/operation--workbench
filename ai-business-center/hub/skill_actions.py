@@ -136,7 +136,8 @@ class Context:
         fn='review_pages/latest.json'
         doc=self.load(fn)
         values=[v for a in doc.get('scopes',{}).values() if ix.key(a)[1]==self.p and a.get('ratings_status')=='ready'
-                for s,v in a.get('ratings',{}).items() if s.rstrip('店')==self.s and v.get('collected_at','')[:10]==self.d]
+                for s,v in a.get('ratings',{}).items() if s.rstrip('店')==self.s and (v.get('collected_at','')[:10]==self.d or
+                doc.get('target_date')==self.d and v.get('collected_at','')[:10]==ix.shift(self.d,1))]
         need(len(values)==1,'未匹配指定日的唯一平台评分')
         return values[0]
     def reviews(self):
@@ -447,7 +448,7 @@ def roi(c):
 @register('promo-review',PROMO,'回放餐段读数、调整方向与反向次数，金额由分转元',MEAL)
 def review_promo(c):
     r=c.review()[2]
-    return pace(c)+f"，共 {len(r['points'])} 次读数，反向 {r['reversals']} 次。"+('、'.join(f'{m//60:02d}:{m%60:02d} {v/100:+.2f}' for m,v in r['edits']) or '无调价记录')
+    return c.v['餐段']+' '+pace(c)+f"，共 {len(r['points'])} 次读数，反向 {r['reversals']} 次。"+('、'.join(f'{m//60:02d}:{m%60:02d} {v/100:+.2f}' for m,v in r['edits']) or '无调价记录')
 
 @register('promo-trouble',PROMO,'先检查验证、余额和消耗，再查复盘标记，禁止推断充值或改价',MEAL)
 def trouble(c):
@@ -538,7 +539,8 @@ def settlement(c):
 @register('store-score',OPS,'平台店铺分与评价样本均分分开，核采集时间')
 def score(c):
     r=c.ratings()
-    return r['collected_at'][:16]+f" 店铺评分 {r['value']}，较上次变化 "+evidence.num(r.get('delta'))
+    need(type(r.get('value')) in (int,float) and 0<=r['value']<=5,'店铺评分缺失或越界')
+    return ('次日采集，非当日时点分数 · ' if r['collected_at'][:10]!=c.d else '采集于 ')+r['collected_at'][:16]+f" 店铺评分 {r['value']}，较上次变化 "+evidence.num(r.get('delta'))
 
 def negative(c):
     return [r for r in c.reviews() if r.get('negative','').lower() in ('true','1') or (ix.number(r.get('rating')) or 99)<=3]
@@ -639,13 +641,34 @@ def copy(c):
 
 @register('login-health',TECH,'只报当日有效期和范围，不接触登录凭证')
 def login(c):
+    guard=c.load('platform_auth_guard/'+('meituan' if c.p=='美团' else 'eleme')+'.json')
+    need(guard.get('status')!='blocked','当前有验证暂停，须本人在官方入口处理')
     if c.p=='美团':
         d=c.load('meituan_login_expiry/latest.json')
         need(d.get('generated_at','')[:10]==c.d,'缺指定日登录检查')
-        return table([r['name']+' '+('待核实' if r['days_left'] is None else f"剩余 {r['days_left']} 天") for r in d['sessions'] if c.s in r['name'] or '总部' in r['name']])
+        def remaining(r):
+            n=r['days_left']
+            if n is None:return '有效期未知'
+            if n<=0:return '已到期或即将到期，需本人核实'
+            return f'剩余 {n} 天'+('，请本人安排重新登录' if n<=10 else '')
+        matches=[r for r in d['sessions'] if c.s in r['name']]
+        if not matches:
+            matches=[r for r in d['sessions'] if '总部' in r['name'] or '直营' in r['name']]
+            note='仅有共用账号记录，门店独立状态未知。'
+        else:note=''
+        return d['generated_at'][:16]+' 历史检查。'+note+table([r['name']+' '+remaining(r) for r in matches])
     d=c.load('platform_login_preflight/latest.json')
-    need(d.get('generated_at','')[:10]==c.d,'缺指定日登录预检')
-    return table(['平台预检 '+r['status'] for r in d['checks'] if ix.key(r)[1]==c.p])
+    checks=[r['status'] for r in d.get('checks',[]) if ix.key(r)[1]==c.p]
+    if checks and d.get('generated_at','')[:10]==c.d:
+        return d['generated_at'][:16]+' 平台预检 '+'、'.join(checks)+'，登录到期时间未知'
+    doc=c.load('eleme_context/latest.json')
+    need(doc.get('checkedAt','')[:10]==c.d and doc.get('browsers'),'缺指定日淘宝闪购范围检查')
+    need(doc.get('ok') is True and doc.get('auth') is False,'淘宝闪购范围未核实，请核查官方登录状态')
+    result=[]
+    for port,name in [('9222','总部'),('9223','推广')]:
+        r=doc['browsers'].get('http://127.0.0.1:'+port,{})
+        result.append(name+('范围检查通过' if r.get('ok') is True and r.get('scope') in ('熊小小牛排饭pokebear（全国）',['熊小小牛排饭pokebear（全国）']) else '范围未核实'))
+    return doc['checkedAt'][:16]+' '+'，'.join(result)+'。仅为当时范围记录，当前登录状态及到期时间未知'
 
 @register('platform-access',TECH,'只查验证暂停、锁和范围证据；切换必须走原入口')
 def access(c):
