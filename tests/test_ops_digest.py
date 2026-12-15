@@ -105,3 +105,11 @@ class Digest(unittest.TestCase):
         self.assertFalse(self.route(issue))
         self.assertFalse(self.route(issue.replace("未恢复","已恢复")))
         self.assertTrue(self.route(issue))
+
+    def test_failed_recovery_is_not_a_reset(self):
+        issue = "结论：熊小小助手的手机端卡住了，自动重启后仍没恢复。"
+        self.assertTrue(self.route(issue))
+        self.assertFalse(self.route("结论：熊小小助手的手机端一小时内自动恢复了 3 次仍不正常，需要人看一下。"))
+        self.assertFalse(self.route(issue))
+        self.assertFalse(self.route("结论：熊小小助手的手机端已恢复收消息。"))
+        self.assertTrue(self.route(issue))

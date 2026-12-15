@@ -36,9 +36,9 @@ def classify(text):
             return "恢复", "", "值守" + task
         return "值守", text, "值守" + task
     if "手机端" in head and "熊小小助手" in head:
-        if re.search("仍没恢复|未恢复|仍未|无法|没有(?:正常)?恢复", text):
+        if re.search("仍没恢复|未恢复|仍未|仍不正常|无法|没有(?:正常)?恢复", text):
             return "手机", text, "手机离线"
-        if re.search("已恢复|自动恢复了|已自动唤醒", text):
+        if re.search("已恢复|已正常收消息", head):
             return "恢复", "", "手机离线"
     if head.startswith("【Mac mini 内存守护】"):
         return "系统", text, "内存红灯" if "红灯" in text else "内存黄灯"
@@ -99,7 +99,7 @@ def enqueue(folder, text, now):
     path = folder / f"{now:%F}.jsonl"
     with locked(folder):
         prior = list(records(path))
-        if key == "内存黄灯" and not any(r["key"] == key for r in prior):
+        if key == "内存黄灯" and not any(r.get("key") == key for r in prior):
             immediate = ""
         if immediate:
             for row in reversed(prior):
