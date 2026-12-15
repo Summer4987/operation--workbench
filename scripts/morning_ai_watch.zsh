@@ -99,6 +99,13 @@ wait "$pid" 2>/dev/null
 rc=$?
 "$QUOTA_PY" "$ROOT/scripts/codex_quota.py" check --log "$RUN_LOG" >/dev/null 2>&1 || true
 if [[ -s "$OUT" ]]; then
+  # The hub only sees an explicit unresolved classification, never private messages.
+  case "$(head -1 "$OUT")" in
+    技术未恢复：错列|技术未恢复：范围|技术未恢复：结构|技术未恢复：网络|技术未恢复：超时|技术未恢复：程序|技术未恢复：数据|技术未恢复：执行)
+      mkdir -p "$ROOT/outputs/ai_watch/repairs"
+      head -1 "$OUT" > "$ROOT/outputs/ai_watch/repairs/$TS-morning.txt"
+      ;;
+  esac
   { echo "[$(date '+%F %T')] AI值守结果（退出码 $rc）："; sed 's/^/  /' "$OUT"; } | tee -a "$LOG_DIR/watch.log" >> "$SCHED_LOG"
 else
   note "Codex 未产出结论（退出码 $rc），日志：$RUN_LOG"

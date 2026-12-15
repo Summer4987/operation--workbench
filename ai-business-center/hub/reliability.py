@@ -2,6 +2,7 @@
 from collections import Counter
 from datetime import datetime
 import hashlib
+import subprocess
 import json
 import center
 import insights as ix
@@ -92,6 +93,10 @@ def scan(db,h,root,stamp):
                         goal=f'近七天 {n} 组，最近 {last}。'+GUIDE[category]+'。核查同类事件是否同因，先复现并加回归，再走主分支上线与正式验证，比较前后各七日。'),
                         extra=dict(improvement=tag+today,fault=tag,role='技术值守'))
         links.append(dict(id=t['id'],title=t['title'],count=n,status=t['status']))
+    linked={x['id'] for x in links}
+    for t in tasks:
+        if t.get('repair') and t['status']!='系统已完成' and t['id'] not in linked:
+            links.append(dict(id=t['id'],title=t['title'],count=1,status=t['status']))
     state=ix.load(root/'outputs/ai_watch/auto_state.json')
     if state.get('day')!=today:
         state={}
@@ -126,29 +131,135 @@ def finish_review(db,h,job):
     if job['status']!='已返回':
         job['reply']='备用复核未取得结论，请核对现场与最后成功记录。'
     center.write(db,'fault-review',dict(day=job['day'],reply=job['reply'],status=job['status']))
-    if job['ref'].startswith('值守复核 '):
-        center.write(db,'fault-notice',dict(id=job['id'],status='待发送',day=job['day'],family=job['data'].get('任务','定时任务')))
+
+
+# Only local, fixed wording can enter a group message. Model output stays private.
+IMPACT={
+    '上午运营':'上午运营部分步骤未确认完成，请以上次核实结果为准',
+    '私聊值守':'本次报修尚未解决，具体业务范围请看私聊回复',
+    '实时采集':'本轮单量和收入未核实，请先看上次成功时间',
+    '推广预算':'晚餐预算是否生效待核实，暂勿重复提交',
+    '库存预警':'本轮缺货提醒可能不完整，请先核对库存',
+    '美团推广 ROI 采集':'美团推广回报数据可能滞后',
+    '淘宝闪购推广回报采集':'淘宝闪购推广回报数据可能滞后',
+    '订单毛利统计':'当天毛利尚未核实，暂勿据此判断盈亏',
+    '推广时段汇总':'本餐推广消耗汇总可能不完整',
+    '美团登录到期检查':'账号到期提醒可能遗漏，请留意登录状态',
+}
+ALIASES={'实时单量和营业额采集':'实时采集','晚间推广预算':'推广预算','每日库存预警':'库存预警'}
+CAUSE={
+    '错列':('页面字段疑似跨行或错列，数据校验未通过','核对原始行和字段对应关系，修复读取逻辑并复测'),
+    '范围':('门店范围未通过核对','核对门店选择和完整名单'),
+    '结构':('页面结构可能已变化','核实页面变化并修复采集规则'),
+    '程序':('值守发现程序异常','复现异常，修复程序并回归测试'),
+    '数据':('结果未通过完整性校验','核实缺失数据和校验规则'),
+    '网络':('服务连接异常','核查连接和上次操作回执'),
+    '超时':('任务未在规定时间内返回','核查排队情况及前次执行结果'),
+    '执行':('值守未能确认执行结果，具体原因待查','核对最后成功记录，复现故障并修复'),
+}
+STAGES={'主模型不可用':'值守模型不可用','次数已用完':'今日自动值守次数已用完','超时':'值守超时'}
+
+
+def repair(db,h,f,stamp):
+    name=ALIASES.get(f['name'],f['name'])
+    if name not in IMPACT:
+        name='定时任务'
+    clue=f.get('clue') if f.get('clue') in CAUSE else f['category']
+    reason,action=CAUSE.get(clue,CAUSE['执行'])
+    stage=STAGES.get(f.get('stage'))
+    if stage:
+        reason=stage+'，'+reason
+    impact=IMPACT.get(name,'本轮结果待核实')
+    platform=f.get('platform') if f.get('platform') in ('美团','淘宝闪购') and name in ('实时采集','推广预算','上午运营') else ''
+    category=clue if clue in GUIDE else '执行'
+    tag='故障-'+name+category
+    key=tag+'-'+platform+clue
+    task=next((t for t in h.latest(db) if t.get('fault')==tag and t.get('repair')==key
+               and t['status'] not in ('系统已完成','已验收')),None)
+    label='美团推广回报采集' if name=='美团推广 ROI 采集' else platform+name
+    title=label+' · '+clue+'故障技术修复'
+    goal=f'{reason}。影响：{impact}。请{action}。核实业务结果与正式入口后归档。禁止重复提交或变更经营设置。'
+    if not task:
+        task=h.change(db,dict(action='建单',scope='内核改进',actor='技术值守',title=title,goal=goal),
+                      extra=dict(improvement=key+stamp[:10],fault=tag,repair=key,role='技术值守',systemWork=True))
+    text=(f'【技术值守】{label}未确认恢复，已登记技术修复单。\n'
+          f'原因：{reason}。\n影响：{impact}。\n'
+          f'下一步：待技术人员{action}，核验后结单。可在系统记录查看，无需重复操作。\n'
+          f'时间：{stamp[:16].replace("T"," ")}')
+    return task,text
+
 
 def notify(db,h,send):
-    with db:
-        db.execute('BEGIN IMMEDIATE')
-        n=center.read(db,'fault-notice',{})
-        if n.get('status')!='待发送' or n['day']!=h.now()[:10]:
-            return
-        n.update(status='发送待核实')
-        center.write(db,'fault-notice',n)
-    if send('【技术值守】'+n['family']+'尚未确认恢复。请在总经理页核对独立复核结果，未重复提交。\n'+h.now()[:16].replace('T',' ')):
+    # Reserve each attempt before I/O. A crash or an unknown receipt never causes a resend.
+    for item in center.read(db,'repair-notices',[]):
+        if item['status']!='待发送':
+            continue
         with db:
-            center.write(db,'fault-notice',dict(n,status='已送达接口'))
+            db.execute('BEGIN IMMEDIATE')
+            notices=center.read(db,'repair-notices',[])
+            entry=next((n for n in notices if n['ref']==item['ref'] and n['status']=='待发送'),None)
+            if not entry:
+                continue
+            entry['status']='发送待核实'
+            center.write(db,'repair-notices',notices)
+        try:
+            accepted=send(entry['text'])
+        except (OSError,TimeoutError,subprocess.TimeoutExpired):
+            continue
+        if accepted:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                notices=center.read(db,'repair-notices',[])
+                for n in notices:
+                    if n['ref']==item['ref']:
+                        n['status']='已送达接口'
+                center.write(db,'repair-notices',notices)
+
+
+def reports(root,stamp):
+    state=ix.load(root/'outputs/ai_watch/auto_state.json')
+    days=(stamp[:10],ix.shift(stamp[:10],-1))
+    for f in state.get('fallback',[]):
+        if f.get('day') in days and f.get('category') in GUIDE and f['category']!='验证':
+            yield f
+    directory=root/'outputs/ai_watch/repairs'
+    for day in days:
+        for path in directory.glob(day+'-??????-*.txt'):
+            mode=path.stem.split('-')[-1]
+            if mode not in ('morning','chat'):
+                continue
+            try:
+                line=path.read_text().strip()
+            except (OSError,UnicodeError):
+                continue
+            clue=line.removeprefix('技术未恢复：')
+            if clue not in CAUSE or line==clue:
+                continue
+            yield dict(ref=path.stem,day=day,category=clue if clue in GUIDE else '执行',clue=clue,
+                       name='上午运营' if mode=='morning' else '私聊值守',stage='现场未核实恢复',local=True)
+
 
 def fallback(db,h,root,stamp):
-    state=ix.load(root/'outputs/ai_watch/auto_state.json')
     done=center.read(db,'fault-seen',[])
-    for f in state.get('fallback',[]):
-        if f['ref'] in done or f['day']!=stamp[:10] or f['category'] not in GUIDE or f['category']=='验证':
+    notices=center.read(db,'repair-notices',[])
+    for f in reports(root,stamp):
+        if f['ref'] in done:
             continue
-        if not queue(db,h,stamp,{'故障类别':f['category'],'任务':f['name'],'处理阶段':f['stage'],'次数':1},'值守复核 '+f['ref']):
-            center.write(db,'fault-notice',dict(status='待发送',family=f['name'],day=f['day'],id=f['ref']))
+        task,text=repair(db,h,f,stamp)
+        # Same unresolved issue gets one alert per day, even if it is retried.
+        duplicate=any(n['task']==task['id'] and n['day']==f['day'] for n in notices)
+        done.insert(0,f['ref'])
+        if duplicate:
+            continue
+        notices.append(dict(ref=f['ref'],task=task['id'],day=f['day'],text=text,
+                            status='已由值守处理' if f.get('direct') else '待发送'))
+        center.write(db,'director-dirty',True)
+        if f.get('local'):
+            continue
+        name=f['name'] if f['name'] in IMPACT or f['name'] in ALIASES else '定时任务'
+        stage=f.get('stage') if f.get('stage') in STAGES else '现场未核实恢复'
+        if not queue(db,h,stamp,{'故障类别':f['category'],'任务':name,'处理阶段':stage,'次数':1},'值守复核 '+f['ref']):
             center.write(db,'fault-review',dict(day=f['day'],reply='当日分析额度已用完，未重复调用。'+GUIDE[f['category']],status='需人工核查'))
-        center.write(db,'fault-seen',([f['ref']]+done)[:60])
-        break
+    if done!=center.read(db,'fault-seen',[]):
+        center.write(db,'fault-seen',done[:100])
+        center.write(db,'repair-notices',[n for n in notices if n['status']=='待发送' or n['day']>=ix.shift(stamp[:10],-30)])

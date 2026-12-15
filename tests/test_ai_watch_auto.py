@@ -45,7 +45,7 @@ class AutoWatchTest(unittest.TestCase):
         self.m.LOG_DIR = base / "logs"
         self.m.now_local = lambda: NOW
         self.calls = []
-        self.m.run_watch = lambda family, request: self.calls.append((family, request)) or 0
+        self.m.run_watch = lambda family, request: self.calls.append((family, request)) or (0, "")
         self.launchd = {}
         self.m.launchctl_rows = lambda: self.launchd
         self.m.launchd_runs = lambda label: "7"
@@ -130,9 +130,9 @@ class AutoWatchTest(unittest.TestCase):
         self.assertEqual(self.run_once()["action"], "run", "锁释放后下一轮接着处理")
 
     def test_busy_exit_from_runner_retries_next_round(self):
-        self.m.run_watch = lambda family, request: self.calls.append(family) or self.m.BUSY_EXIT
+        self.m.run_watch = lambda family, request: self.calls.append(family) or (self.m.BUSY_EXIT, "")
         self.assertEqual(self.run_once(runs())["action"], "busy")
-        self.m.run_watch = lambda family, request: self.calls.append(family) or 0
+        self.m.run_watch = lambda family, request: self.calls.append(family) or (0, "")
         self.assertEqual(self.run_once()["action"], "run")
         self.assertEqual(len(self.calls), 2)
 
@@ -178,13 +178,39 @@ class AutoWatchTest(unittest.TestCase):
 
 
     def test_escalation_is_sanitized(self):
-        self.m.run_watch=lambda *a:78
+        self.m.run_watch=lambda *a:(78, "")
         self.run_once(runs(message="内部记录不可传递"))
         self.run_once()
         items=json.loads(self.m.STATE_PATH.read_text())["fallback"]
         self.assertEqual(len(items),1)
         self.assertNotIn("内部记录",str(items))
         self.assertEqual(items[0]["category"],"执行")
+
+    def test_watch_accepts_only_fixed_clues(self):
+        with mock.patch.object(self.m.subprocess, "run") as call:
+            call.return_value=SimpleNamespace(returncode=78,stdout="故障线索：客户信息\n故障线索：错列\n")
+            self.assertEqual(load().run_watch("realtime","测试"),(78,"错列"))
+
+    def test_escalation_when_hub_offline(self):
+        self.m.run_watch=lambda *a:(78,"")
+        with mock.patch.dict(self.m.os.environ,WATCH_PRODUCTION="1"),mock.patch.object(self.m,"contact") as contact:
+            self.run_once(runs(message="美团疑似错列 /tmp/private"))
+            self.run_once()
+            contact.assert_called_once()
+        event,=json.loads(self.m.STATE_PATH.read_text())["fallback"]
+        self.assertTrue(event["direct"])
+        self.assertEqual(event["clue"],"错列")
+        self.assertNotIn("private",str(event))
+
+    def test_limit_creates_one_handoff(self):
+        self.launchd["com.summer.operation.hub-worker"]=("-", "0")
+        self.m.write_json(self.m.STATE_PATH,dict(day=NOW.strftime("%F"),runs=8))
+        with mock.patch.dict(self.m.os.environ,WATCH_PRODUCTION="1"):
+            self.run_once(runs())
+            self.run_once(runs(minutes_ago=6))
+        event,=json.loads(self.m.STATE_PATH.read_text())["fallback"]
+        self.assertEqual(event["stage"],"次数已用完")
+        self.assertFalse(self.calls)
 
     def test_active_guard_stops_recovery(self):
         self.m.write_json(self.m.ROOT/"outputs/platform_auth_guard/eleme.json",dict(status="blocked"))

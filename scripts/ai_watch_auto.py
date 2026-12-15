@@ -185,10 +185,36 @@ def build_request(family: str, items: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def run_watch(family: str, request: str) -> int:
+def run_watch(family: str, request: str) -> tuple[int, str]:
     env = dict(os.environ, OPERATION_ROOT=str(ROOT), AI_WATCH_MODE="auto",
                AI_WATCH_REQUEST=request, AI_WATCH_TITLE=FAMILIES[family]["name"])
-    return subprocess.run(["/bin/zsh", str(Path(__file__).with_name("ai_watch_request.zsh"))], env=env).returncode
+    result = subprocess.run(["/bin/zsh", str(Path(__file__).with_name("ai_watch_request.zsh"))],
+                            env=env, stdout=subprocess.PIPE, text=True, errors="replace")
+    clue = re.search(r"^故障线索：(错列|范围|结构|网络|超时|程序|数据)$", result.stdout, re.M)
+    return result.returncode, clue.group(1) if clue else ""
+
+
+def escalate(state, family, items, rows, rc, clue=""):
+    # The ledger and the model can contain private data. Persist only fixed labels.
+    detail = " ".join(i["detail"] for i in items).lower()
+    for label, words in (("错列", ("错列", "跨行误读")), ("范围", ("全国范围", "门店范围")),
+                         ("数据", ("拒绝覆盖", "完整性校验失败")), ("网络", ("连接失败", "网络异常")),
+                         ("超时", ("超时", "timeout"))):
+        if (not clue or label=="错列") and any(w in detail for w in words):
+            clue = label
+    category = clue if clue in ("范围", "网络", "超时") else "执行"
+    stage = {76:"主模型不可用", 77:"超时", "limit":"次数已用完"}.get(rc,"现场未核实恢复")
+    platforms = [name for name in ("美团","淘宝闪购") if name in detail.replace("饿了么","淘宝闪购")]
+    offline = os.environ.get("WATCH_PRODUCTION") == "1" and "com.summer.operation.hub-worker" not in rows
+    event = dict(ref=str(time.time_ns()), category=category, day=state["day"], name=FAMILIES[family]["name"],
+                 stage=stage, clue=clue, direct=offline, platform=platforms[0] if len(platforms)==1 else "")
+    pending = state.setdefault("fallback", [])
+    if offline and any(old.get("direct") and all(old.get(k)==event[k] for k in ("name","day","platform","clue")) for old in pending):
+        return
+    pending.append(event)
+    write_json(STATE_PATH, state)
+    if offline:
+        contact(family, stage=stage)
 
 
 def log(message: str) -> None:
@@ -253,11 +279,14 @@ def auth_notice_exists(current, family):
     return False
 
 
-def contact(family, auth=False):
+def contact(family, auth=False, stage=""):
     import sys
-    action = ("请在平台官方入口完成登录或验证，勿在群里发送验证码。" if auth else
-              "自动处理未取得恢复确认，请核对任务状态并安排人工处理。")
+    action = "请在平台官方入口完成登录或验证，勿在群里发送验证码。"
     text = f"【技术值守】{FAMILIES[family]['name']}需要协助。\n{action}\n{now_local():%F %T}"
+    if not auth:
+        text = (f"【技术值守】{FAMILIES[family]['name']}未确认恢复，已记录待建单。\n"
+                f"原因：{stage}，技术任务服务未运行。\n影响：本轮结果未经确认，请勿据此重复操作。\n"
+                f"下一步：请联系维护人员恢复任务服务，恢复后自动建单。\n时间：{now_local():%F %T}")
     try:
         subprocess.run([sys.executable, str(ROOT / "scripts/ops_notify.py")], input=text,
                        text=True, timeout=35, capture_output=True, env=dict(os.environ, OPS_NOTIFY_CHANNEL="webhook"))
@@ -270,7 +299,8 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
     today = current.strftime("%F")
     state = read_json(STATE_PATH, {})
     if state.get("day") != today:
-        state = {"day": today, "handled": state.get("handled", {}), "family_runs": {}, "runs": 0}
+        state = {"day": today, "handled": state.get("handled", {}), "family_runs": {}, "runs": 0,
+                 "fallback": [f for f in state.get("fallback", []) if f.get("day") == state.get("day")]}
     cutoff = time.time() - 2 * 86400  # 去重记录只保留两天
     handled: dict[str, str] = {k: v for k, v in (state.get("handled") or {}).items()
                                if float(str(v).split("|")[0] or 0) > cutoff}
@@ -366,8 +396,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
                 mark(items, "daily-limit")
                 if not args.dry_run and os.environ.get("WATCH_PRODUCTION")=="1" and family not in state.setdefault("limit_notice",[]):
                     state["limit_notice"].append(family)
-                    write_json(STATE_PATH,state)
-                    contact(family)
+                    escalate(state, family, items, rows, "limit")
                 log(f"{FAMILIES[family]['name']}今天的自动值守次数已用完。")
                 continue
             if history and time.time() - history[-1] < FAMILY_COOLDOWN_SECONDS:
@@ -385,27 +414,20 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             if args.dry_run:
                 break
             log(f"唤醒 Codex 处理：{FAMILIES[family]['name']}")
-            rc = run_watch(family, request)
+            rc, clue = run_watch(family, request)
             if rc == BUSY_EXIT:
                 result["action"] = "busy"
                 break
             if family == "order_margin" and state.get("margin_retry"):
                 state["margin_retry"]["escalated"] = True
             mark(items, f"watched-rc{rc}")
-            category="超时" if rc==77 or any("超时" in x["detail"] for x in items) else "网络" if rc==76 else "执行"
             if rc==79:
                 write_json(STATE_PATH,state)
                 if not auth_notice_exists(current,family):
                     contact(family,auth=True)
             elif rc != 0:
                 stats["fallback"]=stats.get("fallback",0)+1
-                if os.environ.get("WATCH_PRODUCTION")=="1" and "com.summer.operation.hub-worker" not in rows:
-                    write_json(STATE_PATH,state)
-                    contact(family)
-                else:
-                    state.setdefault("fallback",[]).append(dict(ref=str(time.time_ns()),category=category,day=today,
-                    name=FAMILIES[family]["name"],stage="主模型不可用" if rc==76 else "超时" if rc==77 else "现场未核实恢复"))
-                write_json(STATE_PATH,state)
+                escalate(state, family, items, rows, rc, clue)
             else:
                 stats["reported"]=stats.get("reported",0)+1
             history.append(time.time())

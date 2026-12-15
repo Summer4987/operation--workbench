@@ -18,6 +18,11 @@ PRODUCTION=hub.ROOT.parent/'production'
 
 def work(db,force=False):
     stamp=hub.now()
+    # Commit the ticket before contacting WeCom, independently of report/model health.
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        reliability.fallback(db,hub,PRODUCTION,stamp)
+    reliability.notify(db,hub,lambda text:investigate.send_live(PRODUCTION,text))
     board=center.read(db,'board',{})
     if force or not board or board['updated'][:10]!=stamp[:10] or datetime.fromisoformat(stamp)-datetime.fromisoformat(board['updated'])>=timedelta(minutes=30):
         try:
@@ -31,7 +36,6 @@ def work(db,force=False):
             raise
     with db:
         db.execute('BEGIN IMMEDIATE')
-        reliability.fallback(db,hub,PRODUCTION,stamp)
         deferred=center.read(db,'review-deferred')
         if deferred:
             evolution.queue_review(db,hub,deferred[0],stamp,deferred[1])
@@ -76,7 +80,6 @@ if __name__=='__main__':
         finally:
             try:
                 director.tick(db,hub,PRODUCTION,'--refresh' in sys.argv)
-                reliability.notify(db,hub,lambda t:investigate.send_live(PRODUCTION,t))
             except Exception:
                 with db:
                     center.write(db,'director-error','岗位巡检未通过，保留上次结果，下一轮重试。')

@@ -123,6 +123,57 @@ class Kernel(unittest.TestCase):
             reliability.notify(self.db,hub,lambda s:sent.append(s))
         self.assertEqual(len(sent),1)
 
+    def test_technical_escalation_before_review(self):
+        day=hub.now()[:10]
+        file=self.prod/'outputs/ai_watch/auto_state.json'
+        file.parent.mkdir(parents=True)
+        case=dict(day=day,category='执行',clue='错列',name='实时单量和营业额采集',stage='现场未核实恢复')
+        file.write_text(json.dumps(dict(fallback=[
+            dict(case,ref='private1'),dict(case,ref='private2'),
+            dict(case,ref='private3',category='验证'),
+            dict(case,ref='private4',name='订单毛利统计',clue='敏感内容',stage='敏感内容')])))
+        with self.db:
+            center.write(self.db,'jobs',[dict(day=day,ref=str(i)) for i in range(6)])
+            for _ in range(2):
+                reliability.fallback(self.db,hub,self.prod,hub.now())
+        repairs=[t for t in hub.latest(self.db) if t.get('repair')]
+        self.assertEqual(len(repairs),2)
+        self.assertTrue(all(hub.tv.system(t) and t['status']=='待领取' for t in repairs))
+        self.assertEqual(len(center.read(self.db,'jobs')),6)
+        sent=[]
+        def send(text):
+            sent.append(text)
+            if len(sent)==1:
+                raise TimeoutError
+            return True
+        reliability.notify(self.db,hub,send)
+        reliability.notify(self.db,hub,send)
+        self.assertEqual(len(sent),2)
+        self.assertIn('错列',sent[0])
+        for msg in sent:
+            for key in ('技术修复单','原因','影响','下一步','时间'):
+                self.assertIn(key,msg)
+            self.assertNotIn('敏感内容',msg)
+            self.assertNotIn('private',msg)
+        self.assertEqual([x['status'] for x in center.read(self.db,'repair-notices')],['发送待核实','已送达接口'])
+        file.write_text(json.dumps(dict(fallback=[dict(case,ref='private5',direct=True,name='每日库存预警')])))
+        with self.db:
+            reliability.fallback(self.db,hub,self.prod,hub.now())
+        reliability.notify(self.db,hub,send)
+        self.assertEqual(len(sent),2)
+        self.assertEqual(len([t for t in hub.latest(self.db) if t.get('repair')]),3)
+
+    def test_private_watch_and_morning_markers(self):
+        directory=self.prod/'outputs/ai_watch/repairs'
+        directory.mkdir(parents=True)
+        for clock,mode,text in [('080000','morning','技术未恢复：程序'),('090000','chat','技术未恢复：结构'),
+                                ('091000','chat','本人验证'),('092000','chat','技术未恢复：私聊原文')]:
+            (directory/(hub.now()[:10]+'-'+clock+'-'+mode+'.txt')).write_text(text)
+        with self.db:
+            reliability.fallback(self.db,hub,self.prod,hub.now())
+        self.assertEqual(len([t for t in hub.latest(self.db) if t.get('repair')]),2)
+        self.assertFalse(center.read(self.db,'jobs',[]))
+
     def test_daily_net_strict(self):
         store='望京'
         p=self.prod/'outputs/order_margin/days'/(self.day+'.json')

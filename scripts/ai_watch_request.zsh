@@ -198,8 +198,22 @@ if [[ -s "$OUT" ]]; then
     (( rc == 0 )) || exit 78
     if head -1 "$OUT" | grep -Eq '^本人验证'; then exit 79; fi
     if head -1 "$OUT" | grep -Eq '^已核实恢复'; then note "已恢复：$OUT"; exit 0; fi
+    # Only pass a fixed classification to the scheduler, never the model prose.
+    for reason in 错列 范围 结构 网络 超时 程序 数据; do
+      if grep -qx "故障线索：$reason" "$OUT"; then
+        print -r -- "故障线索：$reason"
+        break
+      fi
+    done
     exit 78
   fi
+  # The hub only sees an explicit unresolved classification, never private messages.
+  case "$(head -1 "$OUT")" in
+    技术未恢复：错列|技术未恢复：范围|技术未恢复：结构|技术未恢复：网络|技术未恢复：超时|技术未恢复：程序|技术未恢复：数据|技术未恢复：执行)
+      mkdir -p "$ROOT/outputs/ai_watch/repairs"
+      head -1 "$OUT" > "$ROOT/outputs/ai_watch/repairs/$TS.txt"
+      ;;
+  esac
   reply "处理结果：
 $(cat "$OUT")"
   note "完成（退出码 $rc）：$OUT"
