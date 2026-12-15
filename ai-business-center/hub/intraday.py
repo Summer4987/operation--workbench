@@ -1,0 +1,213 @@
+"""Read-only intraday checks. Keep till totals separate from platform totals."""
+from datetime import datetime, timedelta
+import json
+import math
+from promotion import DIRECT, STORES
+
+PLAT=('美团','淘宝闪购')
+FRANCHISE=set(STORES)-DIRECT
+
+
+def pair(row):
+    n,y=row['orders'],row['income']
+    if type(n)!=int or n<0 or type(y) not in (int,float) or not math.isfinite(y) or y<0:
+        raise ValueError()
+    return n,round(y*100)
+
+
+def frame(doc,direct):
+    when=datetime.fromisoformat(doc['generated_at'][:16])
+    if direct:
+        doc=doc['pospal']
+        stamp=datetime.fromisoformat(doc['generated_at'][:16])
+        if stamp.date()!=when.date() or abs((stamp-when).total_seconds())>300 or doc['today']['date']!=str(stamp.date()):
+            raise ValueError()
+        when=stamp
+    elif (set(doc['target_stores'])!=FRANCHISE or any(doc['summary'][k] for k in
+            ('missing_count','income_missing_count','account_out_count'))):
+        raise ValueError()
+    if doc['status']!='ok':
+        raise ValueError()
+    out={}
+    for row in (doc['today'] if direct else doc)['stores']:
+        name=row['store'].removesuffix('店')
+        if name in out:
+            raise ValueError()
+        total=pair(row)
+        channels={}
+        for key,x in row.get('platforms',{}).items():
+            k='淘宝闪购' if key=='饿了么' else key
+            if k not in PLAT or k in channels or x.get('income_status','trusted')!='trusted':
+                raise ValueError()
+            if direct and (x.get('orders') is None or x.get('income') is None):
+                continue
+            channels[k]=pair(x)
+        if not direct and (len(channels)!=2 or tuple(map(sum,zip(*channels.values())))!=total):
+            raise ValueError()
+        out[name]=dict(total=total,channels=channels)
+    if set(out)!=(DIRECT if direct else FRANCHISE):
+        raise ValueError()
+    if not direct and tuple(map(sum,zip(*(v['total'] for v in out.values()))))!=pair(
+            dict(orders=doc['summary']['total_orders'],income=doc['summary']['total_income'])):
+        raise ValueError()
+    return when,out
+
+
+def snapshots(folder,day,direct):
+    result={}
+    try:
+        lines=(folder/(str(day)+'.jsonl')).read_text().splitlines()
+    except OSError:
+        return result
+    for line in lines:
+        try:
+            at,rows=frame(json.loads(line),direct)
+            if at.date()==day:
+                result[at]=rows
+        except (KeyError,ValueError,TypeError,AttributeError,OverflowError):
+            continue
+    return result
+
+
+def nearest(data,when):
+    return min((k for k in data if abs((when-k).total_seconds())<=300),
+               key=lambda k:abs((when-k).total_seconds()),default=None)
+
+
+def large(change,base,minimum,rate):
+    return abs(change)>=minimum and abs(change)>=base*rate
+
+
+def explain(name,a,b,prior,promo,at,peers=()):
+    n,y=a['total']
+    m,z=b['total']
+    dn,dy=m-n,z-y
+    delta={k:b['channels'][k][0]-a['channels'][k][0] for k in PLAT
+           if k in a['channels'] and k in b['channels']}
+    lost=[k for k,v in delta.items() if v<0 and large(v,a['channels'][k][0],5,.3)]
+    trend=''
+    sudden=False
+    if prior:
+        x,w=prior
+        if w<=m and x<=n:
+            diff=(m-w)-(n-x)
+            sudden=diff<=-5 and -diff>=(n-x)*.35
+            if dn<0:
+                trend='差距扩大' if diff<0 else '正在追回' if diff>0 else '差距持平'
+            elif sudden:
+                trend='本段转弱'
+    volume=large(dn,n,5,.2)
+    revenue=large(dy,y,15000,.2)
+    if not (lost or volume or revenue or sudden):
+        return
+    risk=bool(lost or sudden or volume and dn<0 or revenue and dy<0)
+    key=min(lost,key=delta.get) if lost else None
+    if not key and delta:
+        key=max(delta,key=lambda k:abs(delta[k]))
+    evidence=[]
+    if prior and w<=m and x<=n:
+        evidence.append(f'本段新增 {m-w} 单，对照时段 {n-x} 单')
+    if delta:
+        evidence.append('，'.join(f'{k} {v:+d} 单' for k,v in delta.items()))
+    reason=''
+    if lost and dn>=0:
+        reason='全店单量没有下滑，但'+key+'少了 '+str(-delta[key])+' 单。'
+    elif sudden and dn>=0:
+        reason='累计单量尚未落后，最近一段已比对照时段少 '+str(-diff)+' 单。'
+    elif len(delta)==2 and all(v<0 for v in delta.values()):
+        reason='两个平台都在掉单，先排查门店共同环节。'
+    elif key and delta[key]*dn>0:
+        reason=f'{key}{"少" if dn<0 else "多"}了 {abs(delta[key])} 单。'
+        other=next(k for k in PLAT if k!=key)
+        if delta.get(other,0)*dn<0:
+            reason+=other+'走势相反。'
+    ticket=False
+    if n and m:
+        volume_effect=dn*y/n
+        price_effect=dy-volume_effect
+        ticket=abs(price_effect)>abs(volume_effect) and dy<0
+        evidence.append(f'按原客单折算，单量影响 {volume_effect/100:+.0f} 元，客单影响 {price_effect/100:+.0f} 元')
+        if ticket:
+            reason+='收入下降主要来自客单降低。'
+        elif dy<0 and dn<0:
+            reason+='收入下降主要来自单量减少。'
+        elif dy>0 and dn<0:
+            reason+='客单上升弥补了单量损失。'
+        elif dy>0 and dn>0:
+            reason+='收入增长主要来自'+('单量增加。' if volume_effect>=price_effect else '客单提高。')
+    stopped=next((k for k in lost if not b['channels'][k][0]),None)
+    if stopped:
+        reason=stopped+'截至本轮仍为零单。'+reason
+    if not risk:
+        action='核对主餐备货和出餐时间，防止高峰缺货。'
+    elif stopped:
+        action='先核对'+stopped+'营业状态、配送范围和能否下单。'
+    elif ticket:
+        action='先对比主餐组合、折扣和券后实收。'
+    elif len(delta)==2 and all(v<0 for v in delta.values()):
+        action='核对主餐售罄、接单状态和预计送达时间。'
+    else:
+        action='先查'+(key if key and delta[key]<0 else '门店')+'的主餐可售、到手价和配送时长。'
+    if risk and key and delta[key]<0:
+        comparisons=[(u['channels'][key][0],v['channels'][key][0]) for u,v in peers
+                     if key in u['channels'] and key in v['channels'] and u['channels'][key][0]>=5]
+        if len(comparisons)>=3:
+            falling=sum(y<x for x,y in comparisons)
+            evidence.append(f'{key}另有 {len(comparisons)} 家同类型可比店，其中 {falling} 家掉单')
+            if falling*4>=len(comparisons)*3:
+                reason+=key+'同类门店多数也在掉单。'
+            elif falling*4<=len(comparisons):
+                reason+=key+'同类门店多数没有掉单。'
+        row=next((r for r in promo.get(key,{}).get('rows',[]) if r['name']==name),{})
+        if row.get('at') and abs((datetime.fromisoformat(str(at.date())+' '+row['at'])-at).total_seconds())<=900:
+            if row['label'] in ('已暂停','暂停巡检'):
+                evidence.append(key+'推广'+row['label']+'，不据此判断停业')
+            elif row['label']=='偏慢':
+                reason+=key+'推广消耗也落后于计划。'
+                action+='同步核对推广是否在投。'
+            elif row['label'] in ('正常','偏快'):
+                evidence.append(key+'推广消耗未落后于计划，不能据此判断成交率')
+    return dict(name=name,risk=risk,trend=trend,orders=dn,income=round(dy/100,2),
+                reason=reason or '订单或收入明显偏离对照时段。',action=action,
+                evidence='。'.join(evidence),zero=bool(stopped))
+
+
+def scan(folder,now,promo,direct):
+    now=now.replace(tzinfo=None)
+    result=dict(direct=direct,alerts=[],rows=[])
+    try:
+        at,rows=frame(json.loads((folder/'latest.json').read_text()),direct)
+        if at.date()!=now.date() or at>now+timedelta(minutes=2):
+            return result
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,OverflowError):
+        return result
+    result.update(at=at.strftime('%H:%M'),orders=sum(x['total'][0] for x in rows.values()),
+                  income=sum(x['total'][1] for x in rows.values())/100)
+    result['stale']=(now-at).total_seconds()>(75 if 13<=at.hour<17 else 45)*60
+    for days in ((7,1) if direct else (7,)):
+        shift=timedelta(days=days)
+        history=snapshots(folder,at.date()-shift,direct)
+        old=nearest(history,at-shift)
+        if old:
+            break
+    else:
+        return result
+    result.update(base=old.strftime('%m-%d %H:%M'),days=days)
+    recent=snapshots(folder,at.date(),direct)
+    prior=None
+    for t in sorted(recent,reverse=True):
+        if 1200<=(at-t).total_seconds()<=4500:
+            prev=nearest(history,t-shift)
+            if prev:
+                prior=(history[prev],recent[t])
+                result['since']=t.strftime('%H:%M')
+                break
+    for name,row in rows.items():
+        ref=history[old][name]
+        pair0=tuple(x[name]['total'][0] for x in prior) if prior else None
+        peers=((history[old][k],v) for k,v in rows.items() if k!=name)
+        alert=explain(name,ref,row,pair0,promo,at,peers)
+        if alert and not result['stale']:
+            result['alerts'].append(alert)
+        result['rows'].append([name,row['total'][0],ref['total'][0],row['total'][1]/100,ref['total'][1]/100])
+    return result

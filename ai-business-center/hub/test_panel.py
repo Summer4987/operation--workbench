@@ -40,14 +40,23 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
             page.locator('[name='+k+']').fill(v)
         page.locator('#save').click()
         page.locator('#modal').wait_for(state='hidden')
+    page.wait_for_selector('#business :text("当日异常波动")')
+    assert '昨日中差评' not in page.inner_text('#business')
+    click('昨日复盘')
     page.wait_for_selector('#business :text("昨日中差评")')
+    assert '当日异常波动' not in page.inner_text('#business')
+    click('今日经营')
     page.evaluate('''()=>{
+      briefData.changes=[{at:"11:31",base:"12-08 11:32",days:7,alerts:[{name:"清河",risk:true,trend:"差距扩大",orders:-6,income:-175,reason:"美团少了 6 单",action:"核对主餐",evidence:"本段新增 2 单"}]}]
       briefData.live={at:"2026-12-15 11:31",stores:{安贞:22},franchiseOnly:true,orders:22,income:420}
       briefData.promotion={美团:{at:"11:30",spend:2000,plan:3000,count:1,rows:[
        {name:"银泰城",direct:true,gap:-1000,spend:2000,plan:3000,bid:50,label:"偏慢",at:"11:28"},
        {name:"五一广场",label:"暂停巡检",gap:null}]}}
       draw()
     }''')
+    assert '差距扩大' in page.inner_text('#business')
+    page.get_by_text('查看判断依据',exact=True).click()
+    assert '本段新增 2 单' in page.inner_text('#business')
     assert '加盟店 · 今天订单' in page.inner_text('#business')
     assert '不含 5 家直营店' in page.inner_text('#business')
     page.get_by_text('查看美团逐店花费与出价').click()
@@ -169,7 +178,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     confirm()
     page.wait_for_selector('#detail:has-text("核对午间时段")')
     click('待办和任务')
-    assert page.locator('#sections button').count()==5
+    assert page.locator('#sections button').count()==6
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     click('＋ 查一家店')
     page.locator('select[name=scope]').select_option('清河')

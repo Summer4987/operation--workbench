@@ -1,0 +1,49 @@
+import unittest
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import intraday as it
+
+
+def row(a,b):
+    return dict(total=(a+b,(a+b)*2500),channels={'美团':(a,a*2500),'淘宝闪购':(b,b*2500)})
+
+
+class Watch(unittest.TestCase):
+    def test_offset(self):
+        x=it.explain('甲',row(40,20),row(25,40),None,{},datetime.now())
+        self.assertTrue(x['risk'])
+        self.assertIn('美团少了 15 单',x['reason'])
+        self.assertIsNone(it.explain('乙',row(2,1),row(0,1),None,{},datetime.now()))
+
+    def test_period(self):
+        x=it.explain('甲',row(50,50),row(50,51),(80,96),{},datetime.now())
+        self.assertEqual(x['trend'],'本段转弱')
+        self.assertIsNone(it.explain('甲',row(50,50),row(50,51),(80,105),{},datetime.now()))
+        x=it.explain('甲',row(50,50),row(30,50),(90,60),{},datetime.now())
+        self.assertEqual(x['trend'],'正在追回')
+
+    def test_price(self):
+        x=it.explain('甲',row(10,10),dict(row(10,10),total=(20,30000)),None,{},datetime.now())
+        self.assertIn('客单降低',x['reason'])
+
+    def test_direct(self):
+        def doc(day,time,count):
+            stamp=day+' '+time
+            rows=[dict(store=k+'店',orders=count,income=20*count) for k in it.DIRECT]
+            return json.dumps(dict(generated_at=stamp,pospal=dict(status='ok',generated_at=stamp,
+                today=dict(date=day,stores=rows))))
+        with TemporaryDirectory() as d:
+            folder=Path(d)
+            (folder/'latest.json').write_text(doc('2026-12-15','12:31',30))
+            before=folder/'2026-12-14.jsonl'
+            before.write_text(doc('2026-12-14','12:24',50))
+            now=datetime.fromisoformat('2026-12-15T12:35:00+08:00')
+            self.assertNotIn('days',it.scan(folder,now,{},True))
+            before.write_text(doc('2026-12-14','12:32',50))
+            x=it.scan(folder,now,{},True)
+            self.assertEqual((x['days'],len(x['alerts'])),(1,5))
+            self.assertFalse(it.scan(folder,now.replace(hour=14),{},True)['alerts'])
+            (folder/'2026-12-08.jsonl').write_text(doc('2026-12-08','12:32',30))
+            self.assertEqual(it.scan(folder,now,{},True)['days'],7)

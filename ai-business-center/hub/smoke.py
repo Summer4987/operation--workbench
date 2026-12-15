@@ -71,6 +71,7 @@ assert all(x['standard'] and x['access'] and x['role'] for x in skills['skills']
 assert 'skillsPanel' in panel and 'launchSkill' in call('/operation-workbench/ops-skills/index.html')
 assert '昨日中差评' in panel and '昨日直营客诉线索' in panel
 brief=json.loads(call(route,{'action':'今日经营'}))
+assert '昨日复盘' in panel and '当日异常波动' in panel and len(brief['changes'])==2
 assert '实时推广' in panel and '不含 5 家直营店' in panel
 assert set(brief['promotion'])=={'美团','淘宝闪购'}
 print('Sales scope',brief['live'].get('franchiseOnly'),'promotion',[(k,v.get('at'),v.get('count')) for k,v in brief['promotion'].items()])

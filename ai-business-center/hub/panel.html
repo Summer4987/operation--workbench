@@ -147,26 +147,90 @@ function promotionHome(b,reports={}){
    (x.gap>0?'+':'')+yuan(x.gap),yuan(x.bid),x.label,x.at||'—']))
  }
 }
+function changesHome(b,groups){
+ const box=panel(b,'当日异常波动')
+ const signed=n=>(n>0?'+':'')+fmt(n)
+ const all=[]
+ for(const g of groups){
+  const scope=g.direct?'直营 · 银豹':'加盟 · 双平台'
+  if(!g.at||!g.base||g.stale){
+   node(box,'p',scope+'　'+(!g.at?'等候完整数据':g.stale?g.at+' 后尚未更新，暂停实时判断':'缺同一时刻的对照数据'),'neg')
+   continue
+  }
+  sub(box,scope+'　'+g.at+' 对比 '+(g.days===7?'上周同日 ':'昨天 ')+g.base+(g.since?'　最近一段从 '+g.since+' 起':''))
+  for(const a of g.alerts)all.push({...a,scope:g.direct?'直营':'加盟',base:g.days===7?'上周':'昨天'})
+ }
+ const down=all.filter(a=>a.risk).sort((a,b)=>Number(b.zero)-Number(a.zero)||Number(a.trend==='正在追回')-Number(b.trend==='正在追回')||a.income-b.income)
+ const up=all.filter(a=>!a.risk).sort((a,b)=>b.income-a.income)
+ function card(parent,a){
+  const item=node(parent,'div','','entry')
+  const row=line(item,true)
+  const name=line(row)
+  button(name,a.name,()=>profile(a.name),'link')
+  node(name,'small',a.scope+' · 比'+a.base+'同期')
+  node(name,'span',a.zero?'平台零单':a.trend||(a.risk?'重点核查':'增长'),'tag '+(a.risk?'gold':''))
+  node(row,'strong',signed(a.orders)+' 单　'+(a.income>0?'+':'')+fmt(a.income,2)+' 元',a.income<0?'neg':'pos')
+  node(item,'div',a.reason)
+  node(item,'strong',a.action)
+  if(a.evidence)sub(fold(item,'查看判断依据'),a.evidence)
+ }
+ if(groups.some(g=>g.base&&!g.stale)){
+  node(box,'h3',down.length?'优先处理 · '+down.length+' 店':'可比门店暂未触发下滑提醒')
+  down.slice(0,3).forEach(a=>card(box,a))
+  if(down.length>3){
+   const more=fold(box,'另有 '+(down.length-3)+' 家需关注 · '+down.slice(3).map(a=>a.name).join('、'))
+   down.slice(3).forEach(a=>card(more,a))
+  }
+  if(up.length){
+   const better=fold(box,'明显增长 · '+up.map(a=>a.name+' '+signed(a.orders)+' 单').join('、'))
+   up.forEach(a=>card(better,a))
+  }
+ }
+ const rules=fold(box,'查看判断标准和逐店对比')
+ sub(rules,'累计订单同时变化至少 5 单和 20%，或收入同时变化至少 150 元和 20%。单平台少至少 5 单且降幅达 30%，或最近一段少至少 5 单且降幅达 35%，也会提醒。对照时刻允许相差 5 分钟。')
+ sub(rules,'直营优先对比上周同日，缺少同期记录时对比昨天。银豹总计与渠道分项分别核对，不能直接相加。推广消耗只作排查线索。')
+ for(const g of groups)if(g.rows?.length){
+  sub(rules,(g.direct?'直营':'加盟')+' · '+g.at+' 对比 '+g.base)
+  grid(rules,['门店','今日单量','对照单量','今日收入','对照收入'],g.rows.map(([s,n,k,y,z])=>[s,n,k,fmt(y,2),fmt(z,2)]))
+ }
+}
 function dailyHome(b){
  const {today,day,live:l={},chat:c={},direct={},franchise={}}=briefData
  if(!today){node(b,'p','经营数据暂时无法读取，请刷新。','neg');return}
  const dateTime=s=>s?.slice(5,16).replace('T',' ')||'未更新'
  const top=line(b,true)
- node(top,'h2',today.slice(5)+' · 今日经营')
+ node(top,'h2',tab==='今日'?today.slice(5)+' · 今日经营':day.slice(5)+' · 昨日复盘')
  const salesScope=l.franchiseOnly?'加盟店 · ':''
- sub(top,l.at?'截至 '+l.at.slice(11)+' · '+Object.keys(l.stores).length+(l.franchiseOnly?' 家加盟店，不含 5 家直营店':' 家门店')+' · 美团和淘宝闪购':'今天还没有完整的实时数据')
- const reviews=[...(direct.rows||[]),...(franchise.rows||[])].sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(a.reply)-Number(b.reply)||a.stars-b.stars)
- const chats=c.rows||[],pending=reviews.filter(x=>x.reply===false).length
- const covered=(direct.count||0)+(franchise.count||0)
- const groupCount=[...new Set(chats.map(x=>x.store))].map(name=>[name,chats.filter(x=>x.store===name).length]).filter(x=>x[1]>1)
- const old=l.previous,stats=node(b,'div','','money')
+ if(tab==='复盘')sub(top,'每天 08:00 起采集前一天的评价和客服消息')
+ else sub(top,l.at?'双平台截至 '+l.at.slice(11)+' · '+Object.keys(l.stores).length+(l.franchiseOnly?' 家加盟店，不含 5 家直营店（银豹单列）':' 家门店')+' · 美团和淘宝闪购':'今天还没有完整的实时数据')
+ const stats=node(b,'div','','money')
  function stat(title,value,desc,cls=''){
   const card=panel(stats,'');if(cls)card.classList.add(cls)
   node(card,'small',title);node(card,'b',value);node(card,'small',desc)
  }
+ if(tab==='今日'){
+ const old=l.previous
  const compare=k=>old?'上周 '+old.at.slice(11)+'  '+fmt(old[k],k==='orders'?0:2)+'  ·  '+percent(delta(l[k],old[k])):'暂无上周同店同时段对比'
  stat(salesScope+'今天订单',fmt(l.orders),compare('orders'),'accent')
  stat(salesScope+'今天收入（元）',fmt(l.income,2),compare('income'))
+ const groups=briefData.changes||[],pos=groups.find(g=>g.direct)
+ const stamp=pos?.at?'银豹全店 · 截至 '+pos.at:'等待银豹更新'
+ stat('直营 5 店 · 今天订单',fmt(pos?.orders),stamp)
+ stat('直营 5 店 · 今天收入（元）',fmt(pos?.income,2),stamp)
+ sub(b,'每分钟自动检查更新。10:30 起采集，午晚高峰每半小时一次，下午每小时一次，最后一轮 20:00。')
+ changesHome(b,groups)
+ promotionHome(b,briefData.promotion)
+ return
+ }
+ const y=board.trend?.find(x=>x.day===day)
+ const before=board.trend?.find(x=>Date.parse(day)-Date.parse(x.day)===7*86400000)
+ const weekly=k=>before&&y?'比上周同日 '+percent(delta(y[k],before[k])):'等待可比日报'
+ stat('昨日订单 · 全部门店',fmt(y?.orders),weekly('orders'),'accent')
+ stat('昨日收入（元）· 全部门店',fmt(y?.income,2),weekly('income'))
+ const reviews=[...(direct.rows||[]),...(franchise.rows||[])].sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(a.reply)-Number(b.reply)||a.stars-b.stars)
+ const chats=c.rows||[],pending=reviews.filter(x=>x.reply===false).length
+ const covered=(direct.count||0)+(franchise.count||0)
+ const groupCount=[...new Set(chats.map(x=>x.store))].map(name=>[name,chats.filter(x=>x.store===name).length]).filter(x=>x[1]>1)
  stat('昨日中差评 · 全品牌 1–3 星',covered?reviews.length+' 条':'待更新',covered?pending+' 条未回复 · '+reviews.filter(x=>x.blocked).length+' 条已拦截评分':'等待评价采集')
  stat('昨日直营客诉线索',c.count?chats.length+' 组':'待更新',c.count?chats.filter(x=>x.urgent).length+' 组优先核实 · 按会话统计':'等待客服采集')
  const urgent=[...chats,...reviews].filter(x=>x.urgent)
@@ -175,13 +239,6 @@ function dailyHome(b){
   box.classList.add('risk')
   for(const x of urgent)node(box,'p',x.store+' · '+x.platform+'　'+x.topic+'。'+x.check+'。')
  }
- if(old){
-  const changed=Object.keys(l.stores).map(name=>({name,n:l.stores[name],prev:old.stores[name]})).sort((a,b)=>(a.n-a.prev)-(b.n-b.prev))
-  const loss=changed[0],gain=changed[changed.length-1]
-  const text=[loss.n<loss.prev?'掉单最多的'+loss.name+'从 '+loss.prev+' 单降至 '+loss.n+' 单':'',gain.n>gain.prev?'增长最多的'+gain.name+'从 '+gain.prev+' 单升至 '+gain.n+' 单':''].filter(Boolean).join('，')
-  if(text)node(b,'p','与上周同一时段相比，'+text+'。')
- }
- promotionHome(b,briefData.promotion)
  const patterns=new Map()
  for(const x of reviews){
   if(!x.topic||!x.food)continue
@@ -212,22 +269,8 @@ function dailyHome(b){
  if(!chats.length)sub(left,c.count?'已核对范围内未命中常见客诉词。':'昨日客服记录待更新。')
  for(const x of reviews)entry(right,x,(x.reply===false?'未回复':x.reply?'已回复':'回复未知')+(x.blocked?' · 已拦截评分':''))
  if(!reviews.length)sub(right,covered?'已核对范围内未见中差评。':'昨日评价待更新。')
- const stores=panel(b,salesScope+'今天哪家店变化最大')
- if(l.at){
-  const rows=Object.entries(l.stores).map(([name,n])=>[name,n,old?.stores[name],old?n-old.stores[name]:null]).sort((a,b)=>a[3]-b[3])
-  if(old){
-   const down=rows.filter(x=>x[3]<0),up=rows.filter(x=>x[3]>0).reverse()
-   node(stores,'p',[down.length?'掉单最多　'+down.slice(0,3).map(x=>x[0]+' '+x[3]+' 单').join('，'):'没有门店掉单',up.length?'增长最多　'+up.slice(0,3).map(x=>x[0]+' +'+x[3]+' 单').join('，'):''].filter(Boolean).join('。'))
-  }
-  sub(stores,'只统计下列门店。'+(old?'对比 '+dateTime(old.at)+' 同一批门店。':'上周前后 5 分钟内缺少可比记录。'))
-  grid(stores,['门店','今天','上周','增减'],rows.map(([s,n,o,d])=>[td=>button(td,s,()=>profile(s.replace(/店$/,'')),'link'),n,o,d>0?'+'+d:d]))
- }else sub(stores,'等待今日双平台数据，不沿用昨天的数字。')
- const summary=panel(b,day.slice(5)+' · 全部门店经营复盘')
- const y=board.trend?.find(x=>x.day===day)
+ const summary=panel(b,day.slice(5)+' · 门店重点问题')
  if(y){
-  const before=board.trend.find(x=>Date.parse(day)-Date.parse(x.day)===7*86400000)
-  node(summary,'p',fmt(y.orders)+' 单　收入 '+fmt(y.income,2)+' 元')
-  if(before)sub(summary,'比上周同日　订单 '+percent(delta(y.orders,before.orders))+'　收入 '+percent(delta(y.income,before.income)))
   button(summary,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
   for(const a of board.alerts||[])if(a.day===day){
    const r=node(summary,'div','','entry')
@@ -235,9 +278,8 @@ function dailyHome(b){
    node(r,'div',plain(a.evidence));sub(r,plain(a.check))
   }
  }else sub(summary,'昨日报表还未更新。')
- sub(b,'每天 08:00 起采集昨日评价和客服。今日订单和收入从 10:30 起分时更新，午晚高峰每半小时一次，下午每小时一次，最后一次 20:00。')
 }
-const navItems=[['今日','今日经营'],['协作','待办和任务'],['门店','看门店'],['决策追踪','看效果'],['技能中心','运营工具']]
+const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['协作','待办和任务'],['门店','看门店'],['决策追踪','看效果'],['技能中心','运营工具']]
 function draw(){
  const nav=$('sections')
  nav.replaceChildren()
@@ -247,9 +289,9 @@ function draw(){
  }
  const b=$('business');b.replaceChildren()
  $('original').hidden=tab!=='协作'
- if(tab==='今日'&&briefData.today){dailyHome(b);return}
+ if(['今日','复盘'].includes(tab)&&briefData.today){dailyHome(b);return}
  if(!board.profiles?.length){sub(b,'正在读取门店和任务…');return}
- if(tab==='今日'){dailyHome(b);return}
+ if(['今日','复盘'].includes(tab)){dailyHome(b);return}
  if(!store)store=board.profiles[0].store
  if(tab==='协作'){
   const header=line(b,true)
@@ -848,16 +890,21 @@ async function pollTasks(){
 }
 setInterval(pollTasks,10000)
 document.addEventListener('visibilitychange',pollTasks)
+let checkingHome=false
 async function pollHome(){
- if(tab!=='今日'||document.hidden)return
+ if(checkingHome||!['今日','复盘'].includes(tab)||document.hidden)return
+ checkingHome=true
  try{
   const [next,report]=await Promise.all([api({action:'今日经营'}),api({action:'驾驶舱'})])
-  if(tab!=='今日')return
+  if(!['今日','复盘'].includes(tab))return
   $('alert').textContent=''
   if(JSON.stringify(next)!==JSON.stringify(briefData)||report.updated!==board.updated){
+   const opened=new Set([...document.querySelectorAll('#business details[open]>summary')].map(x=>x.parentNode.parentNode.querySelector('button')?.textContent+'|'+x.textContent))
    briefData=next;board=report;draw()
+   for(const el of document.querySelectorAll('#business details>summary'))if(opened.has(el.parentNode.parentNode.querySelector('button')?.textContent+'|'+el.textContent))el.parentNode.open=true
   }
  }catch(e){$('alert').textContent='自动更新失败，以下为上次读取的数据。'}
+ finally{checkingHome=false}
 }
 setInterval(pollHome,60000)
 document.addEventListener('visibilitychange',pollHome)

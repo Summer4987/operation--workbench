@@ -186,10 +186,12 @@ def run(body, root=ROOT, owner=False):
         action = body.get('action')
         if action=='今日经营':
             require(owner,'仅限老板操作')
-            import daily_brief, promotion
+            import daily_brief, promotion, intraday
             at=datetime.fromisoformat(now())
             brief=daily_brief.read(root.parent/'production',at.date().isoformat())
             brief['promotion']=promotion.read(root.parent.parent,at)
+            folder=root.parent/'production/outputs/realtime_order_income'
+            brief['changes']=[intraday.scan(folder,at,brief['promotion'],direct) for direct in (False,True)]
             return brief
         if action=='工作背景':
             import dialogue
