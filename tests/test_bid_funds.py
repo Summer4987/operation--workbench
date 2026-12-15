@@ -50,3 +50,15 @@ class Funds(unittest.TestCase):
         st=dict(delivery=dict(day=day,hours=[[630,750],[1050,1140]]))
         self.assertEqual(f.hours_check("el",st,{},day,True),"")
         self.assertIn("17:30",f.hours_check("el",st,{},day,False))
+
+    def test_meal_alerts(self):
+        for m in (589,595,599,605,629,970,976,979,982,990,1019):
+            self.assertFalse(f.balance_alert("mt","待核实",3,m,None))
+            for status in ("偏低","已用尽"):
+                self.assertTrue(f.balance_alert("mt",status,1,m,m))
+        for m in (601,985,630,1020):
+            self.assertTrue(f.balance_alert("mt","待核实",3,m,None))
+            self.assertFalse(f.balance_alert("mt","待核实",2,m,None))
+            self.assertFalse(f.balance_alert("mt","待核实",3,m,m-3))
+        self.assertTrue(f.balance_alert("mt","待核实",3,1035,1020))
+        self.assertTrue(f.balance_alert("el","待核实",3,976,None))

@@ -129,6 +129,21 @@ def hours_check(tag, state, snap, day, lunch):
     return "调价窗口内可投 "+(shown or "无重叠时段")
 
 
+def balance_alert(tag, status, stale, minute, last_batch):
+    if status != "待核实":
+        return bool(status)
+    if stale < 3:
+        return False
+    if tag != "mt":
+        return True
+    # Let the serial pre-meal sweep finish. During opening, old readings
+    # naturally age out before the first in-service pass.
+    end, start = (600, 630) if minute < 900 else (985, 1020)
+    if minute < start:
+        return end <= minute < end + 5 and last_batch is None
+    return last_batch is None or minute - last_batch >= 15
+
+
 def main(live=False, probe=False):
     now = datetime.now()
     minute = now.hour*60+now.minute
@@ -175,6 +190,7 @@ def main(live=False, probe=False):
             # Do not hammer a failed nationwide/identity check or a restricted page.
             old["retry"] = ms+30*60000
     rows, alerts = {}, {}
+    last_batch = old.get("mtUnverifiedMinute")
     empty = set(old.get("empty",[]))
     for tag,i,s,st,idle in stores:
         key = tag+":"+i
@@ -208,15 +224,22 @@ def main(live=False, probe=False):
                 if field in change:
                     before,after = change[field]
                     alerts[key+field+str(change["at"])] = label+f" {title}变化 {before/100:.2f}→{after/100:.2f}元，来源待核实"
-        if status and need!=0 and (status!="待核实" or stale>=3):
+        if need!=0 and balance_alert(tag,status,stale,minute,last_batch):
             detail = f"余额{value/100:.2f}元，计划还需{need/100:.2f}元" if status=="偏低" else "余额"+status
+            if status=="待核实":
+                reason = "记录超过20分钟" if type(at)==int and ms-at>1200000 else "缺少有效读数"
+                detail = f"余额待核实（{reason}，未确认缺钱）"
             alerts[key+status] = label+" "+detail
         if not ready and need!=0 and status!="已用尽" and (620<=minute<=634 or (1008 if tag=="el" else 1035)<=minute<=1039):
             alerts[key+"开场"] = label+" 开场价待确认"
         if idle and status!="已用尽" and need and (snap.get("status")!="running" or stale>=3):
             alerts[key+"停花"] = label+" 消耗未增长，请核对投放状态"+("" if automatic else "与余额")
-    if error or not stores or covered!=ids or not any(t=="mt" for t,*_ in stores):
-        alerts["覆盖"] = "余额或门店范围未完整核实"
+    if error:
+        alerts["淘宝余额读取"] = "淘宝闪购本轮余额采集未完成，请查看上次读数时间"
+    if covered!=ids or not ids:
+        alerts["淘宝门店范围"] = f"淘宝闪购本轮门店清单匹配 {len(covered)}/{len(ids)} 家，暂无法核对全部门店"
+    if not any(t=="mt" for t,*_ in stores):
+        alerts["美团门店范围"] = "美团本轮未取得可巡检门店，请核对门店清单"
     sent = set(old.get("sent",[]))
     new = alerts.keys()-sent
     if live and new:
@@ -224,7 +247,9 @@ def main(live=False, probe=False):
         body += "\n请核对余额、投放时段及开场状态，余额用尽时停止调价。\n"+now.strftime("%H:%M")
         if subprocess.run([sys.executable,str(ROOT/"scripts/ops_notify.py"),body],timeout=55).returncode==0:
             sent.update(new)
-    doc = dict(at=ms,retry=old.get("retry",0),rows=rows,empty=sorted(empty),sent=sorted(sent))
+            if any(k.startswith("mt:") and k.endswith("待核实") for k in new):
+                last_batch = minute
+    doc = dict(at=ms,mtUnverifiedMinute=last_batch,retry=old.get("retry",0),rows=rows,empty=sorted(empty),sent=sorted(sent))
     if live:
         save(path,doc)
     print("门店",len(rows),"余额记录",len(cache.get("shops",{})),"提醒项",len(new),"读取失败",error)
