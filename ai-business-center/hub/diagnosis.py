@@ -67,12 +67,13 @@ def conversion(a,b):
         lead='两类顾客降幅相同' if deltas[0]==deltas[1] else NAMES[deltas.index(min(deltas))]+'下单率降幅更大'
     def change(d):
         return '持平' if d==0 else ('下降' if d<0 else '上升')+f'{abs(d):.2f} 个百分点'
+    traffic=''
     text=lead+'。新客'+change(deltas[0])+'，老客'+change(deltas[1])+'。'
     if effects and winner<2:
         n,m=[x[GROUPS[winner]+'_customer_orders'] for x in (a,b)]
         if w[winner]>v[winner] and m<n:
-            text+=f'{NAMES[winner]}进店约多了 {w[winner]-v[winner]} 人，下单却少了 {n-m:g} 人。'
-    return dict(text=text,details=notes,group=winner if effects and winner<2 and down else None,
+            traffic=f'{NAMES[winner]}进店的人更多了，下单的人反而少了。'
+    return dict(text=text,brief=lead+'。'+traffic,details=notes,group=winner if effects and winner<2 and down else None,
                 rates=pairs,effects=effects)
 
 
@@ -143,6 +144,7 @@ def product(root,store,p,days,group,rows):
     label='全店该平台' if group is None else ('标有门店新客' if group==0 else '未标新客')
     note=f'在{label}的订单记录里，「{key}」从 {a["dishes"][key]} {unit}变为 {b["dishes"][key]} {unit}。'
     detail=[]
+    dinner=False
     if group is not None:
         detail.append(f'按包含该菜的有效订单计数，剔除取消单。{label}样本分别为 {a["n"]}、{b["n"]} 笔，采集于 {a["at"]}、{b["at"]}。订单标签不等同去重顾客。')
         prices=[x['prices'].get(key,[]) for x in (a,b)]
@@ -150,16 +152,19 @@ def product(root,store,p,days,group,rows):
             old,new=map(median,prices)
             detail.append(f'仅购买一份该菜的商品实付中位数 {old:.2f} → {new:.2f} 元，样本 {len(prices[0])}、{len(prices[1])} 笔。')
         if a['evening'][key]-b['evening'][key]>=max(3,-diff(key)/2):
+            dinner=True
             note+=f"其中 17 点以后从 {a['evening'][key]} 笔降至 {b['evening'][key]} 笔。"
         for k in ('14 点前','14 至 17 点','17 点后'):
             detail.append(f'{label}全部有效订单，{k} {a["periods"][k]} → {b["periods"][k]} 笔。')
     other=next(x for x in ix.PLATFORMS if x!=p)
+    contrast=''
     counterpart=[evidence.orders(root,store,other,d) for d in days]
     if all(x and key in x['dishes'] for x in counterpart) and counterpart[0]['at'][11:13]==counterpart[1]['at'][11:13]:
         delta=counterpart[1]['dishes'][key]-counterpart[0]['dishes'][key]
         if delta*diff(key)<0:
+            contrast=f'{other}同款却卖得更多，先查{p}这一侧的变化。' if decline else ''
             note+=f'{other}同款全店销量反向变化（{delta:+g} 份），两边表现不一致。'
-    return dict(note=note,detail=detail,dish=key,delta=diff(key))
+    return dict(note=note,detail=detail,dish=key,delta=diff(key),dinner=dinner,contrast=contrast,group=group)
 
 
 def marketing(a,b):
@@ -249,7 +254,7 @@ def build(root,rows,t,d,review=None):
         return k+('订单增长' if vol>0 else '订单减少' if vol<0 else '订单持平')+'。'
     focus=p
     if customer:
-        intro=p+main['ops']['text']
+        intro=p+main['ops']['brief']
     elif second and main['delta']*second['delta']<0:
         gain,focus=(p,other) if main['delta']>0 else (other,p)
         net=main['delta']+second['delta']
@@ -271,32 +276,31 @@ def build(root,rows,t,d,review=None):
     c=channels[focus]
     parts=[intro]
     if not customer and c['ops']:
-        parts.append(focus+c['ops']['text'])
+        parts.append(focus+c['ops']['brief'])
     elif not customer:
         a,b=c['metrics']['order_conversion']
         if None not in (a,b):
             parts.append(f'{focus}下单率变化 {(b-a)*100:+.2f} 个百分点。')
-    if c['ad'] and (not customer or '推广' in text or c['delta']<0):
-        parts.append(c['ad'][0])
-    if c['sku']:
-        parts.append(c['sku']['note'])
-    if not customer and len(requested)!=1 and second and channels[other if focus==p else p]['delta']>0:
-        better=other if focus==p else p
-        rates=channels[better]['metrics']
-        x,y=rates['new_customer_order_conversion']
-        m,n=rates['old_customer_order_conversion']
-        if None not in (x,y,m,n) and y>x and n>m:
-            parts.append(f'{better}新老客下单率同时提升，值得对照两边的主推商品和优惠。')
     group=c['ops']['group'] if c['ops'] else None
-    dish='「'+c['sku']['dish']+'」' if c['sku'] else '主推商品'
-    action=['用首次进店视角核对'+dish+'的首屏位置和首单券后价，复查新客下单率。',
-            '从老客常点入口检查'+dish+'能否直接复购、原有优惠是否仍可用，复查老客下单率。']
-    next_step=action[group] if group is not None else '对照上周同日核查'+dish+'的可售时段、商品位置和券后价。'
+    sku=c['sku']
+    dish='「'+sku['dish']+'」' if sku else '主推商品'
+    if sku and sku['delta']<0:
+        sample={0:'标为新客的订单',1:'未标新客的订单',None:'该平台的销量'}[sku['group']]
+        parts.append(f'从{sample}看，降得最多的可比主餐是{dish}。'+
+                     ('减少主要集中在 17 点以后。' if sku['dinner'] else '')+sku['contrast'])
+    elif sku:
+        parts.append(sku['note'])
+    action=['从新客首页核对首屏位置和首单券后价。','核对老客常点入口能否直接复购、原有优惠能否使用。']
+    next_step=action[group] if group is not None else '对照上周同日核查可售时段、商品位置和券后价。'
+    if c['ad'] and c['delta']<0:
+        v,w=c['metrics']['promo_visits']
+        next_step+=('推广进店没少，暂不建议靠加投补单。' if w>=v else '推广进店也在减少，同步核对投放覆盖。')
+    if re.search('推广|投放',text) and c['ad']:
+        parts.insert(0,focus+c['ad'][0])
     proof=[context]
     for k,x in channels.items():
         proof+=x['proof'] if x else [k+'缺可比日报，未计入结论。']
     if review:
         proof.extend(review(c['metrics']))
-    period='17 点后' if c['sku'] and '17 点以后从' in c['sku']['note'] else ''
-    parts.append('优先查'+focus+period+'的下单环节。'+next_step)
+    parts.append('优先查'+focus+'。'+next_step)
     return context+'\n\n'+'\n\n'.join(parts)+DETAIL+'\n'.join(proof),None
