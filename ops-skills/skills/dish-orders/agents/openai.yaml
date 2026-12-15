@@ -1,4 +1,4 @@
 interface:
   display_name: "熊小小 · 单菜品订单统计"
-  short_description: "熊小小 · 销售分析 · 分析｜单菜品订单统计，脱敏订单索引、份数、套餐来源、单量和截止时间"
+  short_description: "熊小小 · 销售分析 · 分析｜主餐同单搭配和连带率"
   default_prompt: "使用 $dish-orders，找出今天含板腱饭的订单。"

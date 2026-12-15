@@ -255,11 +255,35 @@ def mix(c):
     counts=c.volume()
     return table([f'{k} {n}/{sum(counts.values())} 份，占 {n/sum(counts.values()):.1%}' for k,n in counts.most_common()])
 
-@register('dish-orders',PRODUCT,'仅统计有效订单及单一主餐订单，隐藏顾客和订单标识',{'菜名':'示例主餐饭'})
+@register('dish-orders',PRODUCT,'统计有效主餐单和单列商品同单搭配，排除套餐内含项，隐藏订单标识',{'菜名':'示例主餐饭'})
 def containing(c):
     name=c.v['菜名']
-    groups=[{main_dish(i['name']) for i in o['expanded_items']}-{None} for o in c.valid()]
-    return f'{name} 出现于 {sum(name in x for x in groups)} 单，其中仅此主餐 {groups.count({name})} 单'
+    orders=c.valid()
+    groups=[{main_dish(i['name']) for i in o['expanded_items']}-{None} for o in orders]
+    text=f'{name} 出现于 {sum(name in x for x in groups)} 单，其中仅此主餐 {groups.count({name})} 单'
+    baskets=[]
+    for o in orders:
+        if any(i['parts'] for i in o['items']):
+            continue
+        mains={main_dish(i['name']) for i in o['items']}-{None}
+        if len(mains)!=1:
+            continue
+        extras={i['name'] for i in o['items'] if not main_dish(i['name']) and Decimal(i['line_amount'])>0}
+        baskets.append((name in mains,extras))
+    rows=[x for match,x in baskets if match]
+    other=[x for match,x in baskets if not match]
+    if not rows:
+        return text+'。无可比单点主餐样本'
+    counts=Counter(k for x in rows for k in x)
+    lines=[text,'仅看无套餐且一种已识别主餐的订单，按单去重。正标价非主餐行共现，未核赠品、必选和在售，不能认定自选加购。']
+    for k in sorted(counts,key=lambda x:(-counts[x],x))[:3]:
+        n=counts[k]
+        m=sum(k in x for x in other)
+        contrast=f'{m}/{len(other)}（{m/len(other):.1%}）' if other else '缺样本'
+        lines.append(f'{k} {n}/{len(rows)}（{n/len(rows):.1%}），其他主餐 {contrast}')
+    if not counts:
+        lines.append('未找到正标价非主餐行')
+    return table(lines)
 
 @register('dish-profit',FIN,'行金额分摊实收，套餐展开，成本缺失不算利润',{'单位成本':{'示例主餐饭':12}})
 def profit(c):
@@ -298,10 +322,35 @@ def slow(c):
     rows=sorted((counts[k]/n,k,n) for k,n in c.v['在售天数'].items() if k in counts and type(n)==int and 0<n<=c.v['天数'])
     return table([f'{k} 每日 {v:.2f} 份，在售 {n} 天' for v,k,n in rows])
 
-@register('store-diagnosis',OPS,'同星期拆解订单与客单，列出转化变化')
+@register('store-diagnosis',OPS,'同星期拆解订单与客单，核对进店、下单与每千曝光收入')
 def diagnose(c):
     a,b=c.daily(),c.daily(c.old)
-    return '订单 '+delta(b['orders'],a['orders'])+'，'+ticket(c)+'。下单率 '+('资料不全' if None in (a.get('order_conversion'),b.get('order_conversion')) else f"{b['order_conversion']:.1%} → {a['order_conversion']:.1%}")
+    parts=['订单 '+delta(b['orders'],a['orders'])]
+    if min(a['orders'],b['orders'])>0:
+        parts.append(ticket(c))
+    else:
+        parts.append('有一期无有效订单，无法拆解单均收入')
+    for field,label in [('visit_conversion','进店率'),('order_conversion','下单率')]:
+        old,new=b.get(field),a.get(field)
+        if None in (old,new) or not (0<=old<=1 and 0<=new<=1):
+            parts.append(label+'资料不全或口径待核')
+        else:
+            parts.append(f'{label} {old:.1%} → {new:.1%}')
+    if all((x.get('impressions') or 0)>0 for x in (b,a)):
+        old,new=[1000*x['income']/x['impressions'] for x in (b,a)]
+        parts.append(f"曝光 {b['impressions']:g} → {a['impressions']:g}，每千曝光收入 {old:.2f} → {new:.2f} 元（全店日报，非广告归因）")
+        if a['orders']>b['orders'] and new<old:
+            parts.append('订单增加但每千曝光收入下降，先核对流量来源、主餐组合与商家优惠承担，再看总毛利')
+    else:
+        parts.append('曝光缺失或非正，无法计算每千曝光收入')
+    if a['orders']<b['orders']:
+        if all(x.get('visit_conversion') is not None and 0<=x['visit_conversion']<=1 for x in (a,b)) and a['visit_conversion']<b['visit_conversion']:
+            parts.append('进店率回落，核对同址列表图、预计送达和配送费')
+        if all(x.get('order_conversion') is not None and 0<=x['order_conversion']<=1 for x in (a,b)) and a['order_conversion']<b['order_conversion']:
+            parts.append('下单率回落，核对招牌分时可售、必选与结算到手价')
+    elif a['orders']>b['orders']>0 and a['income']/a['orders']<b['income']/b['orders']:
+        parts.append('增单伴随单均收入下降，分开查大单、普通单中位数和套餐替代，不据此直接涨价')
+    return '。'.join(parts)
 
 @register('store-compare',OPS,'同日同平台同口径对照单量与收入',OTHER)
 def compare_stores(c):
@@ -510,16 +559,32 @@ def daily(c):
     x=c.daily()
     return f"{x['orders']:g} 单，收入 {x['income']:.2f} 元，客单 "+(money(x['income']/x['orders']) if x['orders'] else '不可算')+'。'+'，'.join(name+' '+evidence.num(x.get(k)) for k,name in [('spend','推广'),('profit','订单毛利'),('rating','样本评分'),('negative','差评')])
 
-@register('meal-sales',OPS,'按下单时间左闭右开，餐外单列，时段不得重叠',{'午起':'10:30','午止':'13:30','晚起':'17:00','晚止':'20:00'})
+@register('meal-sales',OPS,'按下单时间左闭右开，餐外单列，分餐列十五分钟到单峰值',{'午起':'10:30','午止':'13:30','晚起':'17:00','晚止':'20:00'})
 def meal(c):
     a,b,d,e=[datetime.strptime(c.v[k],'%H:%M').time() for k in ['午起','午止','晚起','晚止']]
     need(a<b<=d<e,'时段重叠或无效')
-    count=Counter();inc=Counter()
+    count=Counter();inc=Counter();slots=defaultdict(Counter)
+    def minutes(t):return t.hour*60+t.minute
+    def clock(n):return f"{n//60:02d}:{n%60:02d}"
     for x in c.valid():
         t=datetime.strptime(x['order_time'][6:11],'%H:%M').time()
         k='午餐' if a<=t<b else '晚餐' if d<=t<e else '其他'
         count[k]+=1;inc[k]+=Decimal(x['income'])
-    return table([f'{k} {count[k]} 单，预计收入 {inc[k]} 元' for k in ('午餐','晚餐','其他')])
+        if k!='其他':
+            start=minutes(a if k=='午餐' else d)
+            slots[k][start+(minutes(t)-start)//15*15]+=1
+    lines=[f'{k} {count[k]} 单，预计收入 {inc[k]} 元' for k in ('午餐','晚餐','其他')]
+    for k,end in [('午餐',minutes(b)),('晚餐',minutes(e))]:
+        full={i:n for i,n in slots[k].items() if i+15<=end}
+        if full:
+            peak=max(full.values())
+            times='、'.join(clock(i)+'–'+clock(i+15) for i in sorted(full) if full[i]==peak)
+            lines.append(f'{k}十五分钟到单峰值 {peak} 单，{times}')
+        for i,n in slots[k].items():
+            if i+15>end:
+                lines.append(f'{k}尾段 {clock(i)}–{clock(end)} 共 {n} 单，不参与峰值比较')
+    lines.append('仅统计快照内有效下单，非出餐能力。')
+    return table(lines)
 
 @register('refund-audit',FIN,'已标记退款与取消分开，未给售后终态不推算实付退款',TIME)
 def refunds(c):

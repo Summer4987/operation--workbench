@@ -1,4 +1,4 @@
 interface:
   display_name: "熊小小 · 顾客问题归类"
-  short_description: "熊小小 · 顾客评价 · 分析｜顾客问题归类，问题排行、涉及菜品和门店、改进建议"
+  short_description: "熊小小 · 顾客评价 · 分析｜开箱体验及包装复现"
   default_prompt: "使用 $issue-tags，最近顾客集中抱怨什么。"

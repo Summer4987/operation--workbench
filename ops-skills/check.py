@@ -26,6 +26,11 @@ for name in order + sorted(set(folders) - set(order)):
         for sub in re.findall(r'[a-z]+(?:-[a-z]+)+', steps):
             if sub not in folders:
                 raise ValueError(sub)
+    if name == 'store-deep-review':
+        guide = (path.parent/'references/operations.md').read_text(encoding='utf8')
+        if guide.count('\n## ') != 13:
+            raise ValueError('门店运营知识库章节不完整')
+        steps += '\n'+guide
     items.append(dict(group=group, name=name, title=title, mode=mode, q=example,
                       steps=steps.strip().replace('### ', '').replace(chr(96), ''),
                       rules='执行边界\n'+rules.strip()))

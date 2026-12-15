@@ -66,6 +66,48 @@ class Skills(unittest.TestCase):
     def api(self,b):
         return hub.run(b,self.private,True)
 
+    def test_store_yield(self):
+        old=self.rows[self.store,self.platform,ix.shift(self.day,-7)]
+        now=self.rows[self.store,self.platform,self.day]
+        old.update(impressions=1000,visit_conversion=.12,order_conversion=.1)
+        now.update(impressions=2000,orders=15,income=300,visit_conversion=.1,order_conversion=.12)
+        with patch('insights.read',return_value=(self.rows,[])):
+            def result():
+                return self.api(self.body('store-diagnosis'))['text']
+            text=result()
+            self.assertIn('每千曝光收入 250.00 → 150.00',text)
+            self.assertIn('进店率 12.0% → 10.0%',text)
+            self.assertIn('先核对流量来源',text)
+            self.assertIn('普通单中位数',text)
+            now.update(orders=8,order_conversion=.08)
+            text=result()
+            self.assertIn('进店率回落',text)
+            self.assertIn('下单率回落',text)
+            now.update(impressions=0,orders=0,income=0,visit_conversion=2)
+            text=result()
+            self.assertIn('无法计算每千曝光收入',text)
+            self.assertIn('无法拆解',text)
+            self.assertIn('口径待核',text)
+            del now['impressions']
+            self.assertIn('曝光缺失',result())
+
+    def test_baskets_and_slots(self):
+        from skill_actions import containing,meal
+        def row(t,dish,extras,bundle=False):
+            items=[dict(name=x,parts=[],line_amount='2') for x in [dish]+extras]
+            if bundle:items[0]['parts']=[dict(name=dish)]
+            return dict(order_time='12-14 '+t,items=items,expanded_items=items,income='20')
+        items=[row('11:00','示例饭',['蛋','蛋']),row('11:15','示例饭',[]),
+               row('11:30','示例饭',['蛋'],True),row('11:35','其他饭',['蛋'])]
+        c=sc.Context(self.db,hub,self.root,self.store,self.platform,self.day,
+                     {'菜名':'示例饭','午起':'11:00','午止':'11:35','晚起':'17:00','晚止':'20:00'},self.rows)
+        with patch.object(c,'valid',return_value=items):
+            self.assertIn('蛋 1/2（50.0%），其他主餐 1/1',containing(c))
+            text=meal(c)
+            self.assertIn('11:00–11:15、11:15–11:30',text)
+            self.assertIn('尾段 11:30–11:35 共 1 单',text)
+            self.assertIn('其他 1 单',text)
+
     def test_all(self):
         self.assertEqual(len(sc.registry()),80)
         before=len(hub.latest(self.db))

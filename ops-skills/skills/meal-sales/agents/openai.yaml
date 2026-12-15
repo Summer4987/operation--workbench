@@ -1,4 +1,4 @@
 interface:
   display_name: "熊小小 · 午晚餐经营分析"
-  short_description: "熊小小 · 订单营业 · 分析｜午晚餐经营分析，每餐单量、收入、花费与边界说明"
+  short_description: "熊小小 · 订单营业 · 分析｜十五分钟到单峰值与产能"
   default_prompt: "使用 $meal-sales，对比午餐和晚餐订单及推广消耗。"

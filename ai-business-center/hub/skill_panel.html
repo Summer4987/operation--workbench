@@ -129,6 +129,8 @@ async function skillsPanel(host){
   const find=k=>d.skills.find(x=>x.skill===k)
   const top=panel(box,'你想做什么？')
   sub(top,'用这里的小工具查门店数据或生成草稿，只用已有报表和你填的资料，不会登录平台、改价、充值或上架商品。')
+  const guide=node(top,'a','门店运营知识库 · 九章对照与十二个方案')
+  guide.href='/operation-workbench/ops-skills/index.html#guide';guide.target='_blank';guide.rel='noopener'
   const filters=line(top),q=node(filters,'input','');filters.classList.add('skill-filters');q.placeholder='搜索工作内容，如新品上架';q.type='search'
   const role=choose(filters,'岗位',['全部岗位',...new Set(d.skills.map(x=>x.role))],'全部岗位',filter)
   const group=choose(filters,'按业务筛选',['全部业务',...new Set(d.skills.map(x=>x.group))],'全部业务',filter)
@@ -137,7 +139,7 @@ async function skillsPanel(host){
   result.hidden=true
   function filter(){
    const word=q.value.trim().toLowerCase()
-   const synonyms={'新品上架':'new-launch','上新':'new-launch','菜品销量':'dish-sales','销量分析':'dish-sales','菜单检查':'menu-audit','掉线':'login-health','出价':'promo-bid','补跑':'budget-retry','差评回复':'review-draft','经营复盘':'store-deep-review','对账':'settlement-check'}
+   const synonyms={'千次曝光':'store-diagnosis','套餐搭配':'dish-orders','高峰':'meal-sales','加购':'dish-orders','新品上架':'new-launch','上新':'new-launch','菜品销量':'dish-sales','销量分析':'dish-sales','菜单检查':'menu-audit','掉线':'login-health','出价':'promo-bid','补跑':'budget-retry','差评回复':'review-draft','经营复盘':'store-deep-review','对账':'settlement-check'}
    const options=d.skills.filter(x=>(group.value==='全部业务'||x.group===group.value)&&(role.value==='全部岗位'||role.value===x.role)&&(!word||x.skill===synonyms[word]||[toolName(x),x.name,x.q,x.group,x.skill,x.standard].join(' ').toLowerCase().includes(word)))
    choices.replaceChildren()
    for(const x of options)node(choices,'option',toolName(x)).value=x.skill

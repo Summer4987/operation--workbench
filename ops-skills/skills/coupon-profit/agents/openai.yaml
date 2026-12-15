@@ -1,4 +1,4 @@
 interface:
   display_name: "熊小小 · 优惠券测算"
-  short_description: "熊小小 · 营销定价 · 分析｜优惠券测算，用券前后顾客支付、商家实收、毛利和保本线"
+  short_description: "熊小小 · 营销定价 · 分析｜新老客与返券成本"
   default_prompt: "使用 $coupon-profit，满30减6商家承担一半，还赚多少。"

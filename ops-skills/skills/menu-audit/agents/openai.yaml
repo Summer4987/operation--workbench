@@ -1,4 +1,4 @@
 interface:
   display_name: "熊小小 · 菜单完整性检查"
-  short_description: "熊小小 · 商品管理 · 分析｜菜单完整性检查，按影响排序的门店问题及证据"
+  short_description: "熊小小 · 商品管理 · 分析｜首屏路径和商品角色"
   default_prompt: "使用 $menu-audit，找出各店漏上的菜和异常下架。"
