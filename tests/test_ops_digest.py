@@ -78,10 +78,10 @@ class Digest(unittest.TestCase):
                               income_missing_count=0,account_out_count=0,total_orders=51,total_income=800))
         path=folder/"2026-12-15.jsonl"
         path.write_text(json.dumps(row))
-        self.assertIn("51 单",d.run(self.root,self.now,"13:15"))
+        self.assertIn("51单",d.run(self.root,self.now,"13:15"))
         row["summary"]["missing_count"]=1
         path.write_text(json.dumps(row))
-        self.assertNotIn("51 单",d.run(self.root,self.now,"13:15"))
+        self.assertNotIn("51单",d.run(self.root,self.now,"13:15"))
         for slot in d.SLOTS:
             self.assertIn(d.SLOTS[slot],d.run(self.root,self.now,slot))
 
@@ -96,10 +96,9 @@ class Digest(unittest.TestCase):
                pospal=dict(status="ok",today=dict(date="2026-12-15",stores=direct)))
         (folder/"2026-12-15.jsonl").write_text(json.dumps(a)+"\n"+json.dumps(b))
         text=d.run(self.root,self.now,"13:15")
-        self.assertIn("今日累计 · 13:02 · 6 店",text)
-        self.assertIn("订单量  28 单",text)
-        self.assertIn("午餐增量 · 1 店",text)
-        self.assertIn("订单量  +5 单",text)
+        self.assertIn("6家店今天共28单",text)
+        self.assertNotIn("新增25单",text)
+        self.assertNotIn("上周同期",text)
 
     def test_new_incident(self):
         issue = "【自动值守｜订单毛利统计】\n未恢复"
@@ -121,8 +120,8 @@ class Digest(unittest.TestCase):
                  "• 美团·金融城店：推广已暂停\n• 美团·光谷店：推广已暂停")
         text = ops_notify.notify_text.clean(d.run(self.root,self.now,"13:15",preview_promo=promo))
         self.assertIn("新版预览",text)
-        self.assertIn("\n\n▍推广累计",text)
-        self.assertIn("1,757 / 1,837",text)
+        self.assertIn("\n\n美团推广累计",text)
+        self.assertIn("1,757元，比计划少80元",text)
         self.assertIn("金融城、光谷",text)
         self.assertEqual(text.count("已暂停"),1)
         self.assertFalse(self.folder.exists())
@@ -133,6 +132,43 @@ class Digest(unittest.TestCase):
         rows=[dict(group="调查",text=f"2026-12-14 对比上周同日，{name}美团，订单 20 → 21 单，收入变化 {money} 元。")
               for name,money in [("甲","-2.00"),("乙","-85.00"),("丙","-24.00")]]
         text=d.render(self.root,"2026-12-15","22:00",rows)
-        self.assertLess(text.index("乙美团"),text.index("丙美团"))
-        self.assertIn("共 3 项",text)
+        self.assertIn("明天先查乙美团",text)
+        self.assertNotIn("丙美团",text)
         self.assertIn("待核算",text)
+
+    def test_matching_windows(self):
+        folder = self.root/"realtime_order_income"
+        folder.mkdir()
+        def save(day, start, start_count, end_count, shop="甲"):
+            def snapshot(stamp,count):
+                return dict(target_stores=[shop],generated_at=day+" "+stamp+":00",status="ok",
+                            summary=dict(store_count=1,platform_store_count=2,missing_count=0,
+                            income_missing_count=0,account_out_count=0,total_orders=count,total_income=count*10))
+            (folder/(day+".jsonl")).write_text("\n".join(json.dumps(s) for s in
+                [snapshot(start,start_count),snapshot("11:01",start_count+3),snapshot("13:01",end_count)]))
+        save("2026-12-15","10:54",20,40)
+        save("2026-12-08","10:31",10,35)
+        text=d.run(self.root,self.now,"13:15")
+        self.assertIn("11:01–13:01", text)
+        self.assertIn("订单少5单，营业额少50元",text)
+        save("2026-12-08","10:31",10,35,"乙")
+        self.assertNotIn("订单少",d.run(self.root,self.now,"13:15"))
+
+    def test_morning_loss_by_income(self):
+        def store(name,delta):
+            return dict(store=name,orders=10,diff=-1,parts=[dict(now=dict(income=100),base=dict(income=100+delta))]*2)
+        doc=dict(metrics=dict(orders=[20,-2,4],income=[400,-50,4]),count=2,
+                 stores=[store("甲",2),store("乙",23)])
+        text="".join(d.morning(doc,[],"待核算"))
+        self.assertIn("先看乙",text)
+        self.assertIn("单均收入",text)
+
+    def test_zero_orders_does_not_imply_store_closure(self):
+        def counts(a,b):
+            return dict(target_stores=["甲"],summary=dict(total_orders=a+b),stores=[
+                dict(store="甲",orders=a+b,platforms={"美团":{"orders":a},"饿了么":{"orders":b}})])
+        text=d.focus(counts(0,32),counts(17,33),counts(0,25),counts(11,25))
+        self.assertIn("少18单",text)
+        self.assertIn("晚餐接了7单",text)
+        self.assertIn("美团从17单降到0单",text)
+        self.assertNotIn("停业",text)
