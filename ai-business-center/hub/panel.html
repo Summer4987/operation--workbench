@@ -138,6 +138,8 @@ function promotionReview(b,r){
    node(score,'b','¥'+yuan(x.spend))
    node(score,'span','计划 ¥'+yuan(x.plan)+' · '+fmt(x.spend/x.plan*100,1)+'%')
    node(node(box,'div','','promoTrack'),'i','').style.width=Math.min(100,x.spend/x.plan*100)+'%'
+   const interrupted=x.rows.filter(a=>a.label.includes('盘中记录'))
+   if(interrupted.length)node(box,'div','计划已计入，投放过程需核查　'+interrupted.map(a=>a.name+' · '+a.label).join('、'),'neg')
    const low=x.rows.filter(a=>a.gap<=-500),high=x.rows.filter(a=>a.gap>=500).reverse()
    node(box,'div',(x.spend<x.plan?'少花 ':x.spend>x.plan?'多花 ':'与计划一致')+(x.spend===x.plan?'':yuan(Math.abs(x.spend-x.plan))+' 元'))
    if(!low.length&&!high.length)sub(box,'可比门店花费均接近计划。')
@@ -161,6 +163,7 @@ function promotionReview(b,r){
  }
 }
 function promoAction(a){
+ if(a.label.includes('盘中记录'))return (a.phase||'缺少有效盘中记录。')+'先查计划是否正常运行，暂不判断出价高低。'
  if(a.label==='余额耗尽')return '先核对余额耗尽时间和恢复状态，再评估调价效果。'
  if(a.label.includes('封顶'))return '出价到顶后仍落后，先看可投时长和流量，不建议继续追价。'
  if(a.label.includes('不增'))return '收餐前连续读数不增，先对照投放状态和平台更新时间。'

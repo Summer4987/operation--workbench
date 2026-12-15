@@ -67,6 +67,8 @@ def solve(key,a):
             follow='核实顾客诉求和处理结果，次日回查是否再发生。'
         return finding,a['check']+'。'+follow
     label=a['label']
+    if label in ('缺盘中记录','盘中记录提前结束'):
+        return a.get('phase') or '当餐没有有效盘中调价记录。','先查手动推广计划是否在运行、是否暂停或受限，再核对读数。不能据此判断出价偏低。'
     if label=='余额耗尽':
         return '当餐余额耗尽，不能用停花判断出价效果。','核对耗尽时间和余额恢复情况，下餐开场前再检查。'
     if '封顶' in label:

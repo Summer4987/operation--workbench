@@ -170,7 +170,14 @@ def recap(root,folder,now):
                 points=[v for v in r.get('points',[]) if isinstance(v,list) and len(v)==4
                         and all(number(n) is not None for n in v)]
                 phase=''
-                if len(points)>1 and abs(gap)>=500 and meal=='lunch':
+                if doc and gap<=-500 and not r.get('fundsExhausted'):
+                    if not points:
+                        label='缺盘中记录'
+                    elif points[-1][0]<(750 if meal=='lunch' else 1200)-30:
+                        label='盘中记录提前结束'
+                        last=points[-1][0]
+                        phase=f'末次有效调价判断在 {last//60:02d}:{last%60:02d}，此后缺少盘中记录。'
+                if not phase and len(points)>1 and abs(gap)>=500 and meal=='lunch':
                     sign=1 if gap>0 else -1
                     run=[]
                     for minute,actual,target,_ in points:

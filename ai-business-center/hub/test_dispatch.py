@@ -49,6 +49,20 @@ class Workbench(unittest.TestCase):
         self.assertFalse(result['at'])
         self.assertEqual(result['reports']['淘宝闪购']['spend'],800)
 
+    def test_no_pace_inference(self):
+        path=self.root/'outputs/bid_ai'
+        path.mkdir(parents=True)
+        row=dict(name='清河店',lastSnapshot=[150,10000,60],edits=[],points=[])
+        second=dict(row,name='望京店',points=[[633,150,300,60]])
+        (path/'2026-01-02-lunch-review.json').write_text(json.dumps(
+            dict(at='2026-01-02T13:15',meal='lunch',rows={'el:one':row,'el:two':second})))
+        r=promotion.recap(self.root,self.root,datetime.fromisoformat('2026-01-02T14:00+08:00'))
+        x=r['reports']['淘宝闪购']
+        self.assertEqual(x['plan'],20000)
+        self.assertEqual({a['label'] for a in x['rows']},{'盘中记录提前结束','缺盘中记录'})
+        for a in x['rows']:
+            self.assertIn('手动推广计划',dispatch.solve(('d','午餐推广','清河','淘宝闪购','推广经理'),a)[1])
+
     def test_jobs(self):
         stamp=hub.now()
         b=dict(today=stamp[:10],day='y',changes=[dict(alerts=[dict(risk=True,name='清河',zero=True,reason='零单',action='查营业')])],
