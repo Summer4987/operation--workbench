@@ -50,3 +50,32 @@ class Brief(unittest.TestCase):
         t=dict(kind='task',scope=task_view.SCOPE,title='经营报表覆盖和财务口径补齐')
         self.assertTrue(task_view.deferred(t))
         self.assertFalse(task_view.system(dict(t,scope='门店')))
+
+
+class Promo(unittest.TestCase):
+    def setUp(self):
+        import promotion
+        from datetime import datetime
+        self.now=datetime.fromisoformat('2026-12-15T12:00:00+08:00')
+        self.at=int(self.now.timestamp()*1000)
+        self.row=dict(name='银泰城店',spend=4000,expected=5000,bid=60,state='ok',live=True,
+                      status='running',promotionStatus='running',bound=True,day='2026-12-15',snapshotAt=self.at)
+        self.doc=dict(day=self.row['day'],generatedAt=self.at,stores=[self.row])
+        self.report=promotion.report
+
+    def test_separate_pause_and_missing(self):
+        self.doc['stores']+=[dict(self.row,name='丽泽门店',paused=True),dict(self.row,name='滨江',expected=None),
+                             dict(self.row,name='光谷',simulation=True),dict(self.row,name='金融街',spend=0)]
+        result=self.report(self.doc,'淘宝闪购',self.now)
+        self.assertEqual((result['spend'],result['plan'],result['count']),(4000,10000,2))
+        self.assertEqual(len(result['rows']),16)
+        self.assertNotIn('snapshotAt',str(result))
+        self.doc['stores'].append(self.row)
+        self.assertFalse(self.report(self.doc,'淘宝闪购',self.now))
+
+    def test_expiry(self):
+        self.assertEqual(self.report(self.doc,'美团',self.now)['count'],1)
+        self.row['dataUpdatedAt']=self.at-16*60000
+        self.assertIsNone(self.report(self.doc,'美团',self.now)['spend'])
+        self.doc['day']='2026-12-14'
+        self.assertFalse(self.report(self.doc,'美团',self.now))

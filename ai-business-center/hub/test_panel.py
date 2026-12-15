@@ -41,6 +41,18 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         page.locator('#save').click()
         page.locator('#modal').wait_for(state='hidden')
     page.wait_for_selector('#business :text("昨日中差评")')
+    page.evaluate('''()=>{
+      briefData.live={at:"2026-12-15 11:31",stores:{安贞:22},franchiseOnly:true,orders:22,income:420}
+      briefData.promotion={美团:{at:"11:30",spend:2000,plan:3000,count:1,rows:[
+       {name:"银泰城",direct:true,gap:-1000,spend:2000,plan:3000,bid:50,label:"偏慢",at:"11:28"},
+       {name:"五一广场",label:"暂停巡检",gap:null}]}}
+      draw()
+    }''')
+    assert '加盟店 · 今天订单' in page.inner_text('#business')
+    assert '不含 5 家直营店' in page.inner_text('#business')
+    page.get_by_text('查看美团逐店花费与出价').click()
+    page.get_by_text('银泰城 · 直营',exact=True).wait_for()
+    assert '低于目标 10.00 元' in page.inner_text('#business')
     page.set_viewport_size(dict(width=375,height=810))
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.set_viewport_size(dict(width=1250,height=810))

@@ -1,6 +1,7 @@
 """Owner-only daily brief. No chat excerpts, customer identifiers or platform calls."""
 import json
 import re
+from promotion import DIRECT, STORES
 from datetime import date, datetime, timedelta
 
 # Only controlled labels and suggested checks leave the host.
@@ -100,6 +101,8 @@ def live(folder,today):
     current=extract(json.loads((folder/'latest.json').read_text()))
     if current['at'][:10]!=today:
         return {}
+    names={s.removesuffix('店') for s in current['stores']}
+    current['franchiseOnly']=bool(names) and names<=set(STORES)-DIRECT
     prev=date.fromisoformat(today)-timedelta(days=7)
     match=datetime.fromisoformat(current['at'])-timedelta(days=7)
     distance=301

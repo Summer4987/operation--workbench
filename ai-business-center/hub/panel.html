@@ -57,6 +57,13 @@ label input[type=checkbox]{display:inline;width:auto;margin-right:8px}
 #business .risk p:last-child{margin:0}
 #business .money article{padding:14px}
 @media(max-width:600px){.sections{flex-wrap:wrap}.sections button{font-size:13px}#business .money article{padding:10px}#business .money small{font-size:12px}}
+.promoCols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.promoBox{min-width:0;background:#f6f9fc;padding:12px 16px 4px;border-radius:12px;font-size:14px}
+.promoBox strong{font-size:16px}.promoBox b{font-size:23px;font-variant-numeric:tabular-nums}
+.promoTrack{height:6px;border-radius:4px;background:#dfe6ee;overflow:hidden;margin:5px 0 10px}
+.promoTrack i{display:block;background:var(--green);height:100%}
+.promoBox td,.promoBox th{padding:7px 5px;font-size:13px}
+@media(max-width:880px){.promoCols{grid-template-columns:minmax(0,1fr)}.promoBox{padding:8px 10px}}
 </style>
 <dialog id="flow"><form id="fedit"><h2 id="ftitle"></h2><p class="sub" id="fhint"></p><div id="fbody"></div><p id="ferror" role="alert"></p><div class="row"><button type="button" id="back">取消</button><button id="confirm" class="primary">确认</button></div></form></dialog>
 <script>
@@ -102,13 +109,52 @@ function ledger(name){
  ledgerOpen=true;go('门店')
  $('ledger').scrollIntoView()
 }
+const openPromo=new Set()
+function promotionHome(b,reports={}){
+ const area=panel(b,'实时推广 · 直营 5 家＋加盟 11 家')
+ sub(area,'今天累计花费与分时目标对比，仅汇总有近期读数和目标的在投门店。暂停、待核实和超过 15 分钟的读数单列。')
+ const cols=node(area,'div','','promoCols')
+ const yuan=n=>n==null?'—':fmt(n/100,2)
+ for(const platform of ['美团','淘宝闪购']){
+  const report=reports[platform],box=node(cols,'section','','promoBox')
+  const head=line(box,true)
+  node(head,'strong',platform)
+  if(!report?.at){sub(box,'今日推广数据待更新');continue}
+  const {at,stale,rows,spend,plan,count}=report
+  node(head,'small',(stale?'上次更新 ':'更新 ')+at+' · 可比 '+count+'/16 店',stale?'neg':'')
+  const paused=rows.filter(x=>x.label.includes('暂停'))
+  const issues=rows.filter(x=>x.gap==null&&!x.label.includes('暂停'))
+  if(count){
+   const score=line(box,true)
+   node(score,'b','¥'+yuan(spend))
+   node(score,'span','分时目标 ¥'+yuan(plan)+' · '+fmt(spend/plan*100,1)+'%')
+   const bar=node(box,'div','','promoTrack')
+   node(bar,'i','').style.width=Math.min(100,spend/plan*100)+'%'
+   const gap=spend-plan
+   const slow=rows.filter(x=>x.label==='偏慢'),fast=rows.filter(x=>x.label==='偏快')
+   node(box,'div',(gap===0?'与目标持平':(gap<0?'低于':'高于')+'目标 '+yuan(Math.abs(gap))+' 元')+' · '+slow.length+' 店偏慢，'+fast.length+' 店偏快')
+   for(const [list,title] of [[slow,'落后'],[fast,'超前']]){
+    if(list.length)node(box,'div',title+'较多　'+list.slice(0,2).map(x=>x.name+' '+yuan(Math.abs(x.gap))+' 元').join('、'),'neg')
+   }
+  }else sub(box,stale?'当前没有新读数，展开可查上次记录。':'暂时没有可比较的在投门店。')
+  if(paused.length)sub(box,'暂停投放或巡检　'+paused.map(x=>x.name+(x.spend?'（已花 ¥'+yuan(x.spend)+'）':'')).join('、'))
+  if(issues.length)sub(box,issues.length>4?issues.length+' 店无法比较，详见下方明细。':issues.map(x=>x.name+' '+x.label).join('、'))
+  const detail=fold(box,'查看'+platform+'逐店花费与出价',openPromo.has(platform))
+  detail.ontoggle=()=>{if(detail.isConnected)detail.open?openPromo.add(platform):openPromo.delete(platform)}
+  sub(detail,(platform==='美团'?'时间为各店数据更新时间，目标取本轮计划。':'时间为本轮汇总时间。')+' 与目标相差至少 5 元标为偏快或偏慢。金额单位为元。')
+  grid(detail,['门店','已花','目标','差额','出价','状态','时间'],rows.map(x=>[
+   x.name+(x.direct?' · 直营':' · 加盟'),yuan(x.spend),x.gap==null?'—':yuan(x.plan),
+   (x.gap>0?'+':'')+yuan(x.gap),yuan(x.bid),x.label,x.at||'—']))
+ }
+}
 function dailyHome(b){
  const {today,day,live:l={},chat:c={},direct={},franchise={}}=briefData
  if(!today){node(b,'p','经营数据暂时无法读取，请刷新。','neg');return}
  const dateTime=s=>s?.slice(5,16).replace('T',' ')||'未更新'
  const top=line(b,true)
  node(top,'h2',today.slice(5)+' · 今日经营')
- sub(top,l.at?'截至 '+l.at.slice(11)+' · '+Object.keys(l.stores).length+' 家门店 · 美团和淘宝闪购':'今天还没有完整的实时数据')
+ const salesScope=l.franchiseOnly?'加盟店 · ':''
+ sub(top,l.at?'截至 '+l.at.slice(11)+' · '+Object.keys(l.stores).length+(l.franchiseOnly?' 家加盟店，不含 5 家直营店':' 家门店')+' · 美团和淘宝闪购':'今天还没有完整的实时数据')
  const reviews=[...(direct.rows||[]),...(franchise.rows||[])].sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(a.reply)-Number(b.reply)||a.stars-b.stars)
  const chats=c.rows||[],pending=reviews.filter(x=>x.reply===false).length
  const covered=(direct.count||0)+(franchise.count||0)
@@ -119,9 +165,9 @@ function dailyHome(b){
   node(card,'small',title);node(card,'b',value);node(card,'small',desc)
  }
  const compare=k=>old?'上周 '+old.at.slice(11)+'  '+fmt(old[k],k==='orders'?0:2)+'  ·  '+percent(delta(l[k],old[k])):'暂无上周同店同时段对比'
- stat('今天订单',fmt(l.orders),compare('orders'),'accent')
- stat('今天收入（元）',fmt(l.income,2),compare('income'))
- stat('昨日中差评 · 1–3 星',covered?reviews.length+' 条':'待更新',covered?pending+' 条未回复 · '+reviews.filter(x=>x.blocked).length+' 条已拦截评分':'等待评价采集')
+ stat(salesScope+'今天订单',fmt(l.orders),compare('orders'),'accent')
+ stat(salesScope+'今天收入（元）',fmt(l.income,2),compare('income'))
+ stat('昨日中差评 · 全品牌 1–3 星',covered?reviews.length+' 条':'待更新',covered?pending+' 条未回复 · '+reviews.filter(x=>x.blocked).length+' 条已拦截评分':'等待评价采集')
  stat('昨日直营客诉线索',c.count?chats.length+' 组':'待更新',c.count?chats.filter(x=>x.urgent).length+' 组优先核实 · 按会话统计':'等待客服采集')
  const urgent=[...chats,...reviews].filter(x=>x.urgent)
  if(urgent.length){
@@ -135,6 +181,7 @@ function dailyHome(b){
   const text=[loss.n<loss.prev?'掉单最多的'+loss.name+'从 '+loss.prev+' 单降至 '+loss.n+' 单':'',gain.n>gain.prev?'增长最多的'+gain.name+'从 '+gain.prev+' 单升至 '+gain.n+' 单':''].filter(Boolean).join('，')
   if(text)node(b,'p','与上周同一时段相比，'+text+'。')
  }
+ promotionHome(b,briefData.promotion)
  const patterns=new Map()
  for(const x of reviews){
   if(!x.topic||!x.food)continue
@@ -165,7 +212,7 @@ function dailyHome(b){
  if(!chats.length)sub(left,c.count?'已核对范围内未命中常见客诉词。':'昨日客服记录待更新。')
  for(const x of reviews)entry(right,x,(x.reply===false?'未回复':x.reply?'已回复':'回复未知')+(x.blocked?' · 已拦截评分':''))
  if(!reviews.length)sub(right,covered?'已核对范围内未见中差评。':'昨日评价待更新。')
- const stores=panel(b,'今天哪家店变化最大')
+ const stores=panel(b,salesScope+'今天哪家店变化最大')
  if(l.at){
   const rows=Object.entries(l.stores).map(([name,n])=>[name,n,old?.stores[name],old?n-old.stores[name]:null]).sort((a,b)=>a[3]-b[3])
   if(old){
