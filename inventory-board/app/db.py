@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -26,8 +27,36 @@ def connect():
         conn.close()
 
 
+# 成都仓 2026-12-15 确认的布局。仅初始化和明确恢复默认时使用。
+DEFAULT_LAYOUT = {
+    "order": [
+        "LDXXX0001", "LDXXX00010", "LDXXX00016", "LDXXX00012", "LDXXX00013", "LDXXX0003", "LDXXX0004",
+        "LDXXX0002", "LDXXX0007", "LDXXX00015", "LDXXX00017", "CWXXX0005", "CWXXX0006", "CWXXX0007",
+        "CWXXX0001", "CWXXX00010", "CWXXX00011", "LDXXX0009", "CWXXX0009", "LDXXX009", "CWXXX0008",
+        "CWXXX0003", "CWXXX0002", "LDXXX0008",
+    ],
+    "rowStarts": ["CWXXX0001"],
+}
+
+
+def inventory_layout():
+    with connect() as conn:
+        row = conn.execute("SELECT revision, layout FROM inventory_layout WHERE id=1").fetchone()
+        return {**json.loads(row["layout"]), "revision": row["revision"]}
+
+
+def save_layout(layout, revision):
+    with connect() as conn:
+        return conn.execute(
+            "UPDATE inventory_layout SET layout=?, revision=revision+1 WHERE id=1 AND revision=?",
+            (json.dumps(layout), revision),
+        ).rowcount == 1
+
+
 def init_db() -> None:
     with connect() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS inventory_layout (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, layout TEXT NOT NULL)")
+        conn.execute("INSERT OR IGNORE INTO inventory_layout VALUES (1, 1, ?)", (json.dumps(DEFAULT_LAYOUT),))
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS products (

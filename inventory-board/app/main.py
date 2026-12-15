@@ -32,6 +32,7 @@ from .db import (
     inventory_warning_items,
     init_db,
     inventory_summary,
+    DEFAULT_LAYOUT, inventory_layout, save_layout,
     now_iso,
     recent_imports,
     recent_movements,
@@ -278,11 +279,32 @@ async def agent_mobile_send(request: Request, payload: dict):
     }
 
 
+@app.patch("/api/inventory/layout")
+def update_layout(payload: dict):
+    revision = payload.get("revision")
+    if type(revision) is not int or not 1 <= revision < 2**63:
+        raise HTTPException(400, "布局版本无效")
+    if payload.get("reset") is True:
+        layout = DEFAULT_LAYOUT
+    else:
+        order, starts = payload.get("order"), payload.get("rowStarts")
+        for values in (order, starts):
+            if not isinstance(values, list) or not all(isinstance(v, str) for v in values) or len(set(values)) != len(values):
+                raise HTTPException(400, "商品编码无效或重复")
+        if set(order) != {item["sku"] for item in inventory_summary()} or not set(starts).issubset(order):
+            raise HTTPException(409, "商品清单已变化，请刷新后重新调整")
+        layout = {"order": order, "rowStarts": starts}
+    if not save_layout(layout, revision):
+        raise HTTPException(409, "其他设备已更新布局，请刷新后重新调整")
+    return {**layout, "revision": revision + 1}
+
+
 @app.get("/api/summary")
 def summary():
     items = inventory_summary(forecast=True)
     warning_count = sum(1 for item in items if float(item["balance"]) <= float(item["warning_threshold"]))
     return {
+        "layout": inventory_layout(),
         "items": [_public_inventory_item(item) for item in items],
         "stats": {
             "product_count": len(items),

@@ -1,21 +1,6 @@
-const INVENTORY_ORDER_KEY = "inventory-card-order-v1";
-
-const INVENTORY_LAYOUT_KEY = "inventory-card-layout-v2";
-
-function readInventoryLayout() {
-  try {
-    const layout = JSON.parse(localStorage.getItem(INVENTORY_LAYOUT_KEY) || "null");
-    const order = layout?.order ?? JSON.parse(localStorage.getItem(INVENTORY_ORDER_KEY) || "[]");
-    const skus = values => Array.isArray(values) ? values.filter(x => typeof x === "string") : [];
-    return {cardOrder: [...new Set(skus(order))], rowStarts: new Set(skus(layout?.rowStarts))};
-  } catch {
-    return {cardOrder: [], rowStarts: new Set()};
-  }
-}
-
 const state = {
   inventory: [],
-  ...readInventoryLayout(),
+  cardOrder: [], rowStarts: new Set(), revision: 0, dirty: false,
   reordering: false,
   draggedSku: null,
   movingSku: null,
@@ -69,23 +54,33 @@ els.form.addEventListener("submit", async (event) => {
   }
 });
 
-els.reorder.addEventListener("click", () => {
+function applyLayout(layout) {
+  state.cardOrder = layout.order;
+  state.rowStarts = new Set(layout.rowStarts);
+  state.revision = layout.revision;
+  state.dirty = false;
+}
+
+function editLayout(editing, message) {
   state.movingSku = null;
-  state.reordering = !state.reordering;
-  els.reorder.textContent = state.reordering ? "完成布局" : "调整布局";
-  els.reorder.setAttribute("aria-pressed", String(state.reordering));
-  els.orderMessage.textContent = state.reordering
-    ? "可拖到行尾空位，或点「移动」再选「放在后面」。"
-    : "布局自动保存在当前浏览器";
+  state.reordering = editing;
+  els.reorder.textContent = editing ? "完成布局" : "调整布局";
+  els.reorder.setAttribute("aria-pressed", String(editing));
+  els.orderMessage.textContent = message;
   renderInventory();
+}
+
+els.reorder.addEventListener("click", () => {
+  if (!state.revision) return;
+  if (!state.reordering) editLayout(true, "拖动或点「移动」调整，点「完成布局」同步到所有设备。");
+  else if (state.dirty) saveInventoryOrder(false);
+  else editLayout(false, "");
 });
 
 els.resetOrder.addEventListener("click", () => {
-  state.movingSku = null;
-  state.cardOrder = [];
-  state.rowStarts.clear();
-  saveInventoryOrder("已恢复默认布局");
-  renderInventory();
+  if (state.revision && confirm("所有设备将恢复为 12 月 15 日确认的商品顺序，确定恢复？")) {
+    saveInventoryOrder(true);
+  }
 });
 
 function orderedInventory() {
@@ -95,14 +90,28 @@ function orderedInventory() {
   return [...saved.map((sku) => bySku.get(sku)), ...state.inventory.filter((item) => !seen.has(item.sku))];
 }
 
-function saveInventoryOrder(message = "布局已保存到当前浏览器") {
+async function saveInventoryOrder(reset) {
+  els.reorder.disabled = els.resetOrder.disabled = els.refresh.disabled = true;
+  els.grid.inert = true;
+  els.orderMessage.textContent = "正在同步…";
   try {
-    localStorage.setItem(INVENTORY_LAYOUT_KEY, JSON.stringify({
-      order: state.cardOrder, rowStarts: [...state.rowStarts],
-    }));
-    els.orderMessage.textContent = message;
+    const response = await fetch("/api/inventory/layout", {
+      method: "PATCH", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({revision: state.revision, reset,
+        order: orderedInventory().map(item => item.sku), rowStarts: [...state.rowStarts]}),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      els.orderMessage.textContent = data.detail || "同步失败，请刷新后重试";
+      return;
+    }
+    applyLayout(data);
+    editLayout(false, "布局已同步到云端");
   } catch {
-    els.orderMessage.textContent = "当前浏览器无法保存布局，本次调整仅在当前页面生效";
+    els.orderMessage.textContent = "未确认同步结果，请刷新核对";
+  } finally {
+    els.grid.inert = false;
+    els.reorder.disabled = els.resetOrder.disabled = els.refresh.disabled = false;
   }
 }
 
@@ -122,7 +131,7 @@ function moveInventoryCard(sku, targetSku, after = false) {
   state.cardOrder = groups.flat();
   state.rowStarts = new Set(groups.filter(group => group.length).slice(1).map(group => group[0]));
   state.movingSku = null;
-  saveInventoryOrder();
+  state.dirty = true;
   renderInventory();
 }
 
@@ -144,7 +153,7 @@ els.grid.addEventListener("click", (event) => {
     if (state.rowStarts.has(sku)) state.rowStarts.delete(sku);
     else state.rowStarts.add(sku);
     state.cardOrder = orderedInventory().map(item => item.sku);
-    saveInventoryOrder();
+    state.dirty = true;
     renderInventory();
     [...els.grid.querySelectorAll(".sku-card")].find(card => card.dataset.sku === sku)
       ?.querySelector("[data-row-break]")?.focus({preventScroll:true});
@@ -220,7 +229,11 @@ els.deliveryMonth.addEventListener("change", async () => {
   const storeDeliveries = await fetchJson(`/api/store-deliveries?month=${encodeURIComponent(state.deliveryMonth)}`);
   renderStoreDeliveries(storeDeliveries);
 });
-els.refresh.addEventListener("click", loadAll);
+els.refresh.addEventListener("click", () => {
+  if (state.dirty && !confirm("放弃未同步的调整，重新读取云端布局？")) return;
+  if (state.reordering) editLayout(false, "");
+  loadAll().catch(() => { els.orderMessage.textContent = "刷新失败，请重试"; });
+});
 els.feishuSync.addEventListener("click", syncToFeishu);
 
 async function syncToFeishu() {
@@ -252,6 +265,7 @@ async function loadAll() {
     fetchJson(state.deliveryMonth ? `/api/store-deliveries?month=${encodeURIComponent(state.deliveryMonth)}` : "/api/store-deliveries"),
     fetchJson("/api/inbound-template/status"),
   ]);
+  if (!state.reordering && summary.layout.revision >= state.revision) applyLayout(summary.layout);
   state.inventory = summary.items;
   state.inboundTemplate = templateStatus;
   els.productCount.textContent = summary.stats.product_count;
@@ -265,7 +279,7 @@ async function loadAll() {
 }
 
 async function fetchJson(url) {
-  const response = await fetch(url);
+  const response = await fetch(url, {cache: "no-store"});
   if (!response.ok) throw new Error("数据读取失败");
   return response.json();
 }
