@@ -61,6 +61,15 @@ def send_cleaned(text: str) -> tuple[bool, str]:
             return True, output
         # 助手不在线时退回群机器人，保证通知不丢。
         print(f"工作助手推送失败，改用群机器人：{output}", file=sys.stderr)
+    elif (SEND_LOG_DIR.parent/"ops_digest/personal-wechat").is_file():
+        from ops_wechat import submit
+        if submit(SEND_LOG_DIR.parent/"ops_digest/receipts", text, ASSISTANT_TOKEN):
+            return True, "微信已受理，等待回执"
+        record_send(text, "wechat", False, "未入队，转通知助手")
+    return group_fallback(text, config)
+
+
+def group_fallback(text, config):
     delivered, output = notify_via_webhook(text, config)
     record_send(text, "webhook", delivered, output)
     return delivered, output
@@ -248,6 +257,11 @@ def resolve_hermes_bin(config: dict) -> str:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--check-wechat-receipts"]:
+        from ops_wechat import reconcile
+        reconcile(SEND_LOG_DIR.parent/"ops_digest/receipts", record_send,
+                  lambda text: group_fallback(text, load_config()))
+        return 0
     text = "\n".join(sys.argv[1:]).strip() if len(sys.argv) > 1 else sys.stdin.read().strip()
     if not text:
         text = "运营自动化通知"

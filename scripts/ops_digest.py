@@ -269,7 +269,7 @@ def run(root, now, slot, send=None):
             return
         marker.write_text("回执待核实")
     ok, result = send(text)
-    marker.write_text("已送达" if ok else "未确认送达")
+    marker.write_text(result if ok and "等待回执" in result else ("已送达" if ok else "未确认送达"))
     if not ok:
         raise RuntimeError("汇总发送未确认，请查通知记录，禁止盲目重发")
 
