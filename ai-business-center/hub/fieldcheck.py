@@ -19,7 +19,7 @@ def sample(doc,name,day,start,end):
         raise ValueError()
     blocks=[t for p in doc['pages'] for t in re.split(r'(?m)^#',p['text'])[1:]]
     orders=evidence.parse_record(doc,{},normalize_name=lambda n,_:n.strip())
-    if not __debug__ or len(orders)!=len(blocks) or len({r['number'] for r in orders})!=doc['total'] or len(orders)!=doc['total']:
+    if not __debug__ or len(orders)!=len(blocks) or len({r['id'] for r in orders if r['id']})!=doc['total'] or len(orders)!=doc['total']:
         raise ValueError()
     rows=[]
     for r,t in zip(orders,blocks):

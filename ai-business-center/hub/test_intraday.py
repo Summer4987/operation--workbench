@@ -60,3 +60,15 @@ class Checks(unittest.TestCase):
         self.assertNotIn('实付中位数',''.join(fieldcheck.compare([x]*5,[({'牛肉饭'},False,None,None)]*5)))
         with self.assertRaises(ValueError):
             fieldcheck.sample(dict(store='甲店',platform='美团',date='2026-01-01'),'乙','2026-01-01',660,750)
+
+    def test_order_identity(self):
+        import fieldcheck
+        from unittest.mock import patch
+        doc=dict(store='甲店',date='2026-01-01',platform='美团',captured_at='2026-01-01T14:00',
+                 total=2,pages=[dict(text='#5\n#5\n')])
+        row=dict(id='a',number=5,order_time='01-01 11:11',items=[],canceled=False)
+        with patch('fieldcheck.evidence.parse_record',return_value=[row,dict(row,id='b')]):
+            self.assertEqual(len(fieldcheck.sample(doc,'甲','2026-01-01',660,750)),2)
+        with patch('fieldcheck.evidence.parse_record',return_value=[row,row]):
+            with self.assertRaises(ValueError):
+                fieldcheck.sample(doc,'甲','2026-01-01',660,750)
