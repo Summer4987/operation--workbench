@@ -1,69 +1,202 @@
 <style>
-[hidden]{display:none!important}.sections{border-bottom:1px solid var(--line);gap:18px;overflow:auto;flex-wrap:nowrap}
-.sections button{font-size:15px;white-space:nowrap;background:none;border:none;border-radius:0;padding:9px 1px;border-bottom:3px solid transparent;color:#576571}
-.sections .active{color:#116455;border-color:#116455;font-weight:700}
-#business article{padding:18px;margin-bottom:14px}#business h2{font-size:18px}#business h3{margin:6px 0}
-#business .sub{margin:4px 0 10px}.money{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0}
-#business .money article{margin:0;min-width:0}.money b{font-size:clamp(18px,2.1vw,28px);display:block;line-height:1.5;font-variant-numeric:tabular-nums}
-#business .accent{background:#104f46;color:white;border-color:#104f46}.accent small{color:#c2e7dd}
-.cols{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px}
-.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-td,th{padding:9px 11px;border-bottom:1px solid #edf0f1}th{font-weight:500;background:#f6f8fa;color:#586677}td:first-child,th:first-child{text-align:left}
-td button,.link{border:0;background:transparent;padding:0;color:#116455}.neg{color:#aa4218}.pos{color:#106754}
-#business .entry{padding:12px 0;border-top:1px solid var(--line)}.entry p{margin-top:6px}
-#business .row{margin:6px 0}#business button{font-size:14px}.spread{justify-content:space-between}
-.bars{display:flex;gap:5px;height:166px;align-items:end;margin:16px 0 0}
-.bar{flex:1;display:flex;flex-direction:column;justify-content:end;align-items:center;height:100%;min-width:0}
-.bar i{display:block;width:80%;background:#badbd1;border-radius:5px 5px 1px 1px}
-.bar:nth-child(n+8) i{background:#15816a}.bar small{font-size:11px}
-dialog input[type=date]{appearance:none;min-height:40px}
-@media(max-width:880px){.cols{grid-template-columns:1fr;gap:0}.money{grid-template-columns:1fr 1fr;gap:8px}#business article{padding:12px}.sections{gap:12px}.bar small{font-size:10px}.bars{gap:2px}.sections button{font-size:14px}}
-body.in-workbench{background:#f5f7fb;--green:#2463d5;--line:#dce4ef}
-.in-workbench main{padding:0;max-width:none}
+[hidden]{display:none!important}
+.sections{border-bottom:1px solid var(--line);gap:clamp(4px,1.5vw,22px);overflow-x:auto;flex-wrap:nowrap;margin-bottom:0;justify-content:flex-start}
+.sections button{font-size:14px;font-weight:550;white-space:nowrap;background:none;border:none;border-radius:0;padding:10px 4px 11px;min-height:0;border-bottom:2.5px solid transparent;margin-bottom:-1px;color:var(--muted);box-shadow:none}
+.sections button:hover{color:var(--ink);background:transparent;border-color:transparent;border-bottom-color:var(--line)}
+.sections button.active,.sections .active{background:transparent;color:var(--brand);border-color:transparent;border-bottom-color:var(--brand);font-weight:700;box-shadow:none}
+.sections button.active:hover{background:transparent;color:var(--brand)}
+
+body.in-workbench{
+ background:var(--bg);
+ --green:#2563eb;--green-hover:#1d4ed8;--green-soft:#eff6ff;--green-line:#bfdbfe;
+ --brand:#2563eb;--brand-hover:#1d4ed8;--brand-soft:#eff6ff;--brand-line:#bfdbfe;--brand-ring:rgba(37,99,235,.16);
+ --line:#dce3ec;
+}
+.in-workbench main{padding:14px clamp(14px,2.2vw,24px) 32px;max-width:none}
+.in-workbench .hub-top{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.in-workbench header{order:2;margin:0 0 6px;flex-shrink:0}
 .in-workbench header>div:first-child{display:none}
-.in-workbench header{justify-content:flex-end;margin:0 0 8px}
-.in-workbench .sections .active{color:var(--green);border-color:var(--green)}
-.in-workbench #business .accent{background:#eaf2ff;color:#142e56;border-color:#ccddf9}
-.in-workbench #business .accent small{color:#516681}
-.in-workbench .all-stores{margin:12px 0}
-.in-workbench #business .link{color:#245aba}
-.in-workbench #business .accent h2{margin:0}
-@media(min-width:1120px){.in-workbench header{float:right}.in-workbench .sections{margin-right:300px}.in-workbench #business,.in-workbench #original{clear:both}}
-.fold{border-top:1px solid var(--line);padding:9px 0}
-.fold summary{font-size:14px;cursor:pointer;color:#40536b}
-.fold[open]>summary{color:var(--green);margin-bottom:8px}
-#business .entry>.row{margin:12px 0}
-.sections{justify-content:flex-start;gap:clamp(8px,2vw,26px);margin-bottom:12px}
-.sections button.active{background:transparent;color:var(--green);border-color:var(--green)}
-#business .welcome{margin:12px 0 18px}
-#business .welcome h2{font-size:22px;margin:0}
-#business .welcome .sub{margin:2px 0}
-#business .fold summary{font-weight:550}
-#business .sub,#taskHelp{font-size:14px}
+.in-workbench .sections{order:1;border-bottom:none;margin:0;flex:1;min-width:0}
+
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin:20px 2px 12px}
+.section-head:first-child{margin-top:4px}
+.section-head h2{font-size:17.5px;font-weight:750;letter-spacing:-.015em;color:var(--ink);margin:0}
+.section-head .sub{margin:0;font-size:12.5px;color:var(--muted)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.card-head h2{margin:0}
+
+#business article{padding:20px 22px;margin-bottom:16px;border-radius:var(--radius);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-xs)}
+#business h2{font-size:16px;font-weight:750;letter-spacing:-.01em;color:var(--ink);margin:0 0 6px}
+#business h3{font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 8px;letter-spacing:.01em}
+#business .sub{margin:4px 0 10px;font-size:12.5px;color:var(--muted);line-height:1.55}
+#business .row{margin:6px 0}
+#business button{font-size:13.5px}
+.spread{justify-content:space-between}
+
+.money{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0 14px}
+#business .money article{margin:0;min-width:0;padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease}
+#business .money article:hover{border-color:#bfd0e4;box-shadow:var(--shadow-sm);transform:translateY(-1px)}
+.money small:first-child{font-size:12.5px;font-weight:650;color:var(--muted);line-height:1.4}
+.money b{font-size:clamp(22px,2.1vw,28px);font-weight:750;display:block;line-height:1.22;letter-spacing:-.025em;color:var(--ink);margin:8px 0 8px;font-variant-numeric:tabular-nums}
+.money b.is-placeholder{font-size:17px;font-weight:600;color:var(--muted);letter-spacing:0;margin:11px 0 11px}
+.money small:last-child{font-size:12px;color:var(--muted);line-height:1.45;font-variant-numeric:tabular-nums}
+.kpi-delta{font-weight:700;margin-left:3px}
+.kpi-delta.pos{color:var(--ok-text)}
+.kpi-delta.neg{color:var(--red-text)}
+#business .accent{background:linear-gradient(180deg,var(--brand-soft) 0%,var(--surface) 44%);color:var(--ink);border-color:var(--brand-line);box-shadow:inset 0 3px 0 var(--brand),var(--shadow-xs)}
+#business .accent small:first-child{color:var(--brand)}
+#business .accent b{color:var(--ink)}
+#business .accent small{color:var(--muted)}
+#business .accent h2{margin:0}
+
+.cols{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px}
 #business .cols>*{min-width:0}
-#flow .row,#modal .row{position:sticky;bottom:-22px;background:white;padding:10px 0;justify-content:flex-end}
-fieldset{border:1px solid var(--line);border-radius:10px;margin:12px 0;min-width:0}
+.scroll{overflow-x:auto;margin-top:8px;border:1px solid var(--line-soft);border-radius:10px}
+table{width:100%;border-collapse:collapse;font-size:13px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{padding:9px 12px;border-bottom:1px solid var(--line-soft)}
+tr:last-child td{border-bottom:none}
+th{font-size:12px;font-weight:650;background:var(--surface-2);color:var(--muted);letter-spacing:.01em}
+tbody tr:hover td,tr:hover td{background:#f8fafc}
+td:first-child,th:first-child{text-align:left;color:var(--ink);font-weight:550}
+th:first-child{color:var(--muted);font-weight:650}
+td button,.link{border:0;background:transparent;padding:0;min-height:0;color:var(--brand);font-weight:650;box-shadow:none}
+td button:hover,.link:hover{background:transparent;color:var(--brand-hover);text-decoration:underline}
+.neg{color:var(--red-text);font-weight:600}
+.pos{color:var(--ok-text);font-weight:600}
+
+#business .entry{padding:14px 0;border-top:1px solid var(--line-soft)}
+#business .entry:first-of-type{margin-top:4px}
+.entry p{margin:6px 0 0;color:var(--ink-2);line-height:1.62}
+#business .entry>.row{margin:10px 0 4px}
+#detail .entry{border-top:1px solid var(--line-soft);padding:12px 0}
+#detail .row{margin:10px 0}
+#detail .sub{margin:4px 0 10px}
+
+/* Decision & Alert Cards: Highlight Primary Signal and Action */
+#business .alert-card,#business .issue-card{
+ background:var(--surface-2);
+ border:1px solid var(--line);
+ border-left:3.5px solid var(--amber);
+ border-radius:10px;
+ padding:14px 16px;
+ margin:10px 0 12px;
+}
+#business .alert-card.is-danger{border-left-color:var(--red);background:linear-gradient(90deg,rgba(254,242,242,.55) 0%,var(--surface-2) 18%)}
+#business .alert-card.is-warn{border-left-color:var(--amber)}
+#business .alert-card.is-good{border-left-color:var(--ok);background:linear-gradient(90deg,rgba(236,253,245,.55) 0%,var(--surface-2) 18%)}
+#business .issue-card{border-left-color:var(--brand)}
+#business .alert-card .row:first-child,#business .issue-card .row:first-child{margin-top:0}
+#business .store-title{font-size:15.5px;font-weight:750;color:var(--ink);letter-spacing:-.01em}
+#business .store-title:hover{color:var(--brand)}
+.delta-val{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:7px;font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.delta-val.neg{background:var(--red-soft);color:var(--red-text);border:1px solid var(--red-line)}
+.delta-val.pos{background:var(--ok-soft);color:var(--ok-text);border:1px solid var(--ok-line)}
+.finding-lead{font-size:14px;line-height:1.68;color:var(--ink);margin:8px 0 6px}
+.advice-box{display:flex;align-items:baseline;gap:8px;margin:8px 0 8px;padding:10px 13px;border-radius:9px;background:var(--brand-soft);border:1px solid var(--brand-line);border-left:3px solid var(--brand)}
+.advice-badge{flex-shrink:0;font-size:11px;font-weight:700;color:#fff;background:var(--brand);padding:2px 7px;border-radius:5px;line-height:1.4;letter-spacing:.02em}
+.advice-box strong{font-size:14px;font-weight:650;color:var(--ink);line-height:1.58}
+.check-notes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.check-note{font-size:12px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:2px 8px;line-height:1.5}
+.issue-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:6px}
+
+#business article.signal-card{border-left:3.5px solid var(--brand);padding:18px 20px}
+#business article.signal-card h2{font-size:16px}
+#business article.risk{background:linear-gradient(180deg,#fffaf5 0%,#fff4e6 100%);border-color:#f4cfa5;border-left:4px solid var(--red);color:#7c2d12}
+#business article.risk h2{color:#9a3412}
+#business .risk p{padding:7px 0;border-top:1px solid rgba(180,83,9,.12);margin:0;font-size:13.5px;line-height:1.6;color:#7c2d12}
+#business .risk p:first-of-type{border-top:none;padding-top:2px}
+#business .risk p:last-child{padding-bottom:0}
+
+/* Promotion Platform Cards */
+.promoCols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:10px}
+.promoBox{min-width:0;background:var(--surface-2);border:1px solid var(--line);padding:16px 18px 8px;border-radius:11px;font-size:13.5px}
+.promoBox.platform-mt{box-shadow:inset 0 3px 0 var(--mt)}
+.promoBox.platform-el{box-shadow:inset 0 3px 0 var(--el)}
+.promo-head{margin:0 0 8px!important}
+.promo-name{display:inline-flex;align-items:center;gap:7px;font-size:15.5px;font-weight:750;color:var(--ink)}
+.promo-name::before{content:"";width:8px;height:8px;border-radius:999px;background:var(--brand);flex-shrink:0}
+.platform-mt .promo-name::before{background:var(--mt)}
+.platform-el .promo-name::before{background:var(--el)}
+.promo-score{align-items:baseline!important;margin:6px 0 4px!important}
+.promo-score b{font-size:clamp(22px,2.1vw,27px);font-weight:750;letter-spacing:-.025em;line-height:1.15;color:var(--ink);font-variant-numeric:tabular-nums}
+.promo-target{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.promo-pct{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;font-size:12px;font-weight:700;background:var(--surface);border:1px solid var(--line);color:var(--ink)}
+.promoTrack{height:8px;border-radius:999px;background:#e2e8f0;overflow:hidden;margin:8px 0 12px}
+.promoTrack i{display:block;background:var(--brand);height:100%;border-radius:999px;transition:width .25s ease}
+.platform-mt .promoTrack i{background:linear-gradient(90deg,#f97316,#ea580c)}
+.platform-el .promoTrack i{background:linear-gradient(90deg,#3b82f6,#2563eb)}
+.promo-summary{font-size:13.5px;font-weight:650;color:var(--ink);margin:0 0 8px}
+.promo-callout{padding:7px 11px;border-radius:8px;font-size:12.5px;line-height:1.5;margin:6px 0;font-weight:550;background:var(--red-soft);color:var(--red-text);border:1px solid var(--red-line);border-left:3px solid var(--red)}
+.promo-callout.is-fast{background:var(--amber-soft);color:var(--amber-text);border-color:var(--amber-line);border-left-color:var(--amber)}
+.promo-callout strong{font-weight:700}
+.promo-meta{margin:8px 0 4px!important;font-size:12px!important;color:var(--muted)!important}
+.promoBox td,.promoBox th{padding:7px 8px;font-size:12.5px}
+
+/* Accordions & Utility Drawers */
+.fold{border-top:1px solid var(--line-soft);padding:10px 0 2px;margin-top:8px}
+.fold summary{font-size:13px;font-weight:600;cursor:pointer;color:var(--muted)}
+.fold summary:hover,.fold[open]>summary{color:var(--brand)}
+.fold[open]>summary{margin-bottom:8px}
+#business details{overflow-wrap:anywhere}
+#business>details{background:var(--surface);border:1px solid var(--line);padding:13px 18px;border-radius:var(--radius);margin:12px 0;box-shadow:var(--shadow-xs)}
+#business>details>summary{font-size:14.5px;font-weight:650;color:var(--ink)}
+#business>details.utility-fold{background:var(--surface-2);padding:11px 16px;margin:8px 0;box-shadow:none}
+#business>details.utility-fold>summary{font-size:13.5px;font-weight:600;color:var(--ink-2)}
+
+/* 14-day Trend Bars */
+.bars{display:flex;gap:6px;height:172px;align-items:end;margin:16px 0 4px;padding:8px 4px 0;border-bottom:1px solid var(--line)}
+.bar{flex:1;display:flex;flex-direction:column;justify-content:end;align-items:center;height:100%;min-width:0;gap:4px}
+.bar i{display:block;width:76%;background:var(--brand-line);border-radius:5px 5px 1px 1px;transition:opacity .15s ease}
+.bar:nth-child(n+8) i{background:var(--brand)}
+.bar:hover i{opacity:.82}
+.bar small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;padding-bottom:4px}
+
+dialog input[type=date]{appearance:none;min-height:38px}
+#flow .row,#modal .row{position:sticky;bottom:-24px;background:var(--surface);border-top:1px solid var(--line-soft);padding:12px 0 4px;margin-top:14px;justify-content:flex-end}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:12px 14px;min-width:0;background:var(--surface-2)}
+fieldset legend{font-size:12.5px;font-weight:700;color:var(--ink-2);padding:0 6px}
 label input[type=checkbox]{display:inline;width:auto;margin-right:8px}
-@media(min-width:1120px){.in-workbench .sections{margin-right:96px}}
-@media(max-width:600px){.sections{justify-content:space-between;gap:3px}.sections button{font-size:14px;padding:10px 0}.in-workbench header{margin:0}header{margin-bottom:4px}#business .welcome h2{font-size:19px}#business .welcome{margin-top:4px}.sections{flex-wrap:wrap}.row button{min-height:40px}}
-#detail .entry{border-top:1px solid var(--line);padding:12px 0}
-#detail .row{margin:12px 0}#detail .sub{margin:6px 0 12px}
-#business details{overflow-wrap:anywhere}#business>details{background:white;border:1px solid var(--line);padding:14px 18px;border-radius:12px;margin:12px 0}
-#business>details>summary{font-size:16px;font-weight:600}
 #business .skillbox :is(input,select){min-width:0}
-#original nav{margin:14px 0}
-@media(max-width:720px){#list{max-height:205px}#list button{padding:10px}#business>details{padding:10px}#original nav button{font-size:13px}#original nav input{min-width:100px;flex-basis:48%;order:0}#detail{scroll-margin-top:8px}}
-#business article.risk{background:#fff6ec;border-color:#f4d6b4;border-left:4px solid #bc5316;color:#813711}
-#business .risk p:last-child{margin:0}
-#business .money article{padding:14px}
-@media(max-width:600px){.sections{flex-wrap:wrap}.sections button{font-size:13px}#business .money article{padding:10px}#business .money small{font-size:12px}}
-.promoCols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.promoBox{min-width:0;background:#f6f9fc;padding:12px 16px 4px;border-radius:12px;font-size:14px}
-.promoBox strong{font-size:16px}.promoBox b{font-size:23px;font-variant-numeric:tabular-nums}
-.promoTrack{height:6px;border-radius:4px;background:#dfe6ee;overflow:hidden;margin:5px 0 10px}
-.promoTrack i{display:block;background:var(--green);height:100%}
-.promoBox td,.promoBox th{padding:7px 5px;font-size:13px}
-@media(max-width:880px){.promoCols{grid-template-columns:minmax(0,1fr)}.promoBox{padding:8px 10px}}
+#original nav{margin:12px 0 10px}
+.all-stores{margin:12px 0}
+.feedback-warn{padding:9px 13px;border-radius:8px;background:var(--amber-soft);border:1px solid var(--amber-line);color:var(--amber-text);font-size:13px;font-weight:550;margin:0 0 14px}
+
+@media(max-width:880px){
+ .cols{grid-template-columns:1fr;gap:0}
+ .money{grid-template-columns:1fr 1fr;gap:10px}
+ .promoCols{grid-template-columns:minmax(0,1fr)}
+ #business article{padding:16px}
+ .promoBox{padding:14px 14px 6px}
+ .sections{gap:10px}
+ .bar small{font-size:10px}
+ .bars{gap:3px}
+ .sections button{font-size:13.5px}
+}
+@media(max-width:720px){
+ #list{max-height:220px}
+ #list button{padding:12px}
+ #business>details{padding:12px 14px}
+ #original nav button{font-size:13px}
+ #original nav input{min-width:100px;flex-basis:48%;order:0}
+ #detail{scroll-margin-top:8px}
+}
+@media(max-width:600px){
+ .in-workbench main{padding:10px 12px 24px}
+ .in-workbench .hub-top{align-items:flex-start;gap:8px;margin-bottom:12px}
+ .in-workbench header{margin:4px 0 0}
+ .sections{flex-wrap:wrap;justify-content:flex-start;gap:2px 12px}
+ .sections button{font-size:13px;padding:8px 2px}
+ header{margin-bottom:8px}
+ .section-head{margin:14px 0 10px}
+ .section-head h2{font-size:16px}
+ #business .money article{padding:12px}
+ .money b{font-size:21px}
+ .money b.is-placeholder{font-size:15px}
+ .money small{font-size:11.5px}
+ #business .alert-card,#business .issue-card{padding:12px}
+ .advice-box{flex-direction:column;gap:5px;padding:9px 11px}
+ .row button{min-height:38px}
+}
 </style>
 <dialog id="flow"><form id="fedit"><h2 id="ftitle"></h2><p class="sub" id="fhint"></p><div id="fbody"></div><p id="ferror" role="alert"></p><div class="row"><button type="button" id="back">取消</button><button id="confirm" class="primary">确认</button></div></form></dialog>
 <script>
@@ -110,24 +243,35 @@ function ledger(name){
  $('ledger').scrollIntoView()
 }
 const openPromo=new Set()
+function advice(p,text){
+ const box=node(p,'div','','advice-box')
+ node(box,'span','建议','advice-badge')
+ node(box,'strong',text)
+}
 function finding(p,a){
  const report=a.analysis
  if(!report){sub(p,'等待完整日报和岗位核查。'+a.check);return}
  const sentences=report.lead.split('。').filter(Boolean)
- node(p,'div',sentences.length>4?[sentences[0],...sentences.filter(v=>/贡献|主要受|主餐是|中位数|每百单|差距已经收窄/.test(v))].filter((v,i,t)=>t.indexOf(v)===i).join('。')+'。':report.lead)
- node(p,'strong','建议　'+report.plan)
+ node(p,'div',sentences.length>4?[sentences[0],...sentences.filter(v=>/贡献|主要受|主餐是|中位数|每百单|差距已经收窄/.test(v))].filter((v,i,t)=>t.indexOf(v)===i).join('。')+'。':report.lead,'finding-lead')
+ advice(p,report.plan)
  sub(p,report.role+' · 已核算，待验证处理效果')
  node(fold(p,'展开依据和口径'),'pre',(sentences.length>4?report.lead+'\n':'')+report.proof)
 }
 function nextAction(p,w){
- node(p,'div',w.finding)
- node(p,'strong','建议　'+w.plan)
+ node(p,'div',w.finding,'finding-lead')
+ advice(p,w.plan)
  if(w.kind==='当日波动'){
-  const checks=w.checks||[]
-  for(const text of checks)if(!w.finding.includes(text))node(p,'div',text)
-  const missing=['在售','商品实付','送达的中位数'].filter((s,i)=>!checks.some(t=>t.includes(s))).map(s=>s==='在售'?'商品状态':s==='商品实付'?s:'送达时长')
+  const checks=(w.checks||[]).filter(text=>!w.finding.includes(text))
+  if(checks.length){
+   const notes=node(p,'div','','check-notes')
+   for(const text of checks)node(notes,'span',text,'check-note')
+  }
+  const missing=['在售','商品实付','送达的中位数'].filter((s,i)=>!(w.checks||[]).some(t=>t.includes(s))).map(s=>s==='在售'?'商品状态':s==='商品实付'?s:'送达时长')
   sub(p,w.role+' · '+w.at.slice(11,16)+' 更新 · '+(missing.length?'缺可比证据　'+missing.join('、'):'已对照商品、成交和配送记录'))
  }else sub(p,w.role+' · '+w.at.slice(5,16).replace('T',' ')+' 记录')
+}
+function promoBoxClass(platform){
+ return 'promoBox '+(platform==='美团'?'platform-mt':platform==='淘宝闪购'?'platform-el':'')
 }
 function promotionReview(b,r){
  const lunch=r.meal==='lunch',meal=lunch?'午餐':'晚餐'
@@ -136,22 +280,26 @@ function promotionReview(b,r){
   (lunch?' · 午餐截至收餐累计':' · 晚餐按午餐收餐后新增消耗和计划计算，含餐间消耗'))
  const cols=node(area,'div','','promoCols'),yuan=n=>n==null?'—':fmt(n/100,2)
  for(const [p,x] of Object.entries(r.reports)){
-  const box=node(cols,'section','','promoBox'),head=line(box,true)
-  node(head,'strong',p);node(head,'small','可比 '+x.rows.length+'/16 店')
+  const box=node(cols,'section','',promoBoxClass(p)),head=line(box,true)
+  head.classList.add('promo-head')
+  node(head,'strong',p,'promo-name');node(head,'small','可比 '+x.rows.length+'/16 店')
   if(x.plan){
-   const score=line(box,true)
+   const score=line(box,true);score.classList.add('promo-score')
    node(score,'b','¥'+yuan(x.spend))
-   node(score,'span','计划 ¥'+yuan(x.plan)+' · '+fmt(x.spend/x.plan*100,1)+'%')
+   const target=node(score,'span','','promo-target')
+   node(target,'span','计划 ¥'+yuan(x.plan))
+   node(target,'span',fmt(x.spend/x.plan*100,1)+'%','promo-pct')
    node(node(box,'div','','promoTrack'),'i','').style.width=Math.min(100,x.spend/x.plan*100)+'%'
    const interrupted=x.rows.filter(a=>a.label.includes('盘中记录'))
-   if(interrupted.length)node(box,'div','计划已计入，投放过程需核查　'+interrupted.map(a=>a.name+' · '+a.label).join('、'),'neg')
+   if(interrupted.length)node(box,'div','计划已计入，投放过程需核查　'+interrupted.map(a=>a.name+' · '+a.label).join('、'),'promo-callout')
    const low=x.rows.filter(a=>a.gap<=-500),high=x.rows.filter(a=>a.gap>=500).reverse()
-   node(box,'div',(x.spend<x.plan?'少花 ':x.spend>x.plan?'多花 ':'与计划一致')+(x.spend===x.plan?'':yuan(Math.abs(x.spend-x.plan))+' 元'))
+   node(box,'div',(x.spend<x.plan?'少花 ':x.spend>x.plan?'多花 ':'与计划一致')+(x.spend===x.plan?'':yuan(Math.abs(x.spend-x.plan))+' 元'),'promo-summary')
    if(!low.length&&!high.length)sub(box,'可比门店花费均接近计划。')
-   for(const [list,label] of [[low,'未达计划'],[high,'超计划']])if(list.length){
-    node(box,'strong',label+' · '+list.slice(0,3).map(a=>a.name).join('、')+(list.length>3?'等 '+list.length+' 店':''),'neg')
+   for(const [list,label,fast] of [[low,'未达计划',false],[high,'超计划',true]])if(list.length){
+    const call=node(box,'div','','promo-callout'+(fast?' is-fast':''))
+    node(call,'strong',label+' · '+list.slice(0,3).map(a=>a.name).join('、')+(list.length>3?'等 '+list.length+' 店':''))
     const a=list[0]
-    node(box,'div',a.name+'偏差最大。'+(a.assignment?a.assignment.finding+a.assignment.plan:promoAction(a)))
+    node(call,'div',a.name+'偏差最大。'+(a.assignment?a.assignment.finding+a.assignment.plan:promoAction(a)))
    }
    const checks=x.rows.filter(a=>a.assignment)
    if(checks.length){
@@ -164,7 +312,7 @@ function promotionReview(b,r){
    const detail=fold(box,'查看'+p+'逐店复盘')
    grid(detail,['门店','实耗','计划','差额','调价确认','核查结果','时间'],x.rows.map(a=>[a.name,yuan(a.spend),yuan(a.plan),yuan(a.gap),a.edits??'—',a.label,a.at]))
   }else sub(box,'上个餐段暂缺可比收餐记录，未将缺失金额算作零。')
-  if(x.excluded.length)sub(box,'未计入　'+x.excluded.map(a=>a.name+'（'+a.label+(a.spend?'，已花 ¥'+yuan(a.spend):'')+'）').join('、'))
+  if(x.excluded.length)node(box,'div','未计入　'+x.excluded.map(a=>a.name+'（'+a.label+(a.spend?'，已花 ¥'+yuan(a.spend):'')+'）').join('、'),'sub promo-meta')
  }
 }
 function promoAction(a){
@@ -180,29 +328,31 @@ function promotionHome(b,reports={}){
  const cols=node(area,'div','','promoCols')
  const yuan=n=>n==null?'—':fmt(n/100,2)
  for(const platform of ['美团','淘宝闪购']){
-  const report=reports[platform],box=node(cols,'section','','promoBox')
-  const head=line(box,true)
-  node(head,'strong',platform)
+  const report=reports[platform],box=node(cols,'section','',promoBoxClass(platform))
+  const head=line(box,true);head.classList.add('promo-head')
+  node(head,'strong',platform,'promo-name')
   if(!report?.at){sub(box,'今日推广数据待更新');continue}
   const {at,stale,rows,spend,plan,count}=report
   node(head,'small',(stale?'上次更新 ':'更新 ')+at+' · 可比 '+count+'/16 店',stale?'neg':'')
   const paused=rows.filter(x=>x.label.includes('暂停'))
   const issues=rows.filter(x=>x.gap==null&&!x.label.includes('暂停'))
   if(count){
-   const score=line(box,true)
+   const score=line(box,true);score.classList.add('promo-score')
    node(score,'b','¥'+yuan(spend))
-   node(score,'span','分时目标 ¥'+yuan(plan)+' · '+fmt(spend/plan*100,1)+'%')
+   const target=node(score,'span','','promo-target')
+   node(target,'span','分时目标 ¥'+yuan(plan))
+   node(target,'span',fmt(spend/plan*100,1)+'%','promo-pct')
    const bar=node(box,'div','','promoTrack')
    node(bar,'i','').style.width=Math.min(100,spend/plan*100)+'%'
    const gap=spend-plan
    const slow=rows.filter(x=>x.label==='偏慢'),fast=rows.filter(x=>x.label==='偏快')
-   node(box,'div',(gap===0?'与目标持平':(gap<0?'低于':'高于')+'目标 '+yuan(Math.abs(gap))+' 元')+' · '+slow.length+' 店偏慢，'+fast.length+' 店偏快')
-   for(const [list,title] of [[slow,'落后'],[fast,'超前']]){
-    if(list.length)node(box,'div',title+'较多　'+list.slice(0,2).map(x=>x.name+' '+yuan(Math.abs(x.gap))+' 元').join('、'),'neg')
+   node(box,'div',(gap===0?'与目标持平':(gap<0?'低于':'高于')+'目标 '+yuan(Math.abs(gap))+' 元')+' · '+slow.length+' 店偏慢，'+fast.length+' 店偏快','promo-summary')
+   for(const [list,title,isFast] of [[slow,'落后',false],[fast,'超前',true]]){
+    if(list.length)node(box,'div',title+'较多　'+list.slice(0,2).map(x=>x.name+' '+yuan(Math.abs(x.gap))+' 元').join('、'),'promo-callout'+(isFast?' is-fast':''))
    }
   }else sub(box,stale?'当前没有新读数，展开可查上次记录。':'暂时没有可比较的在投门店。')
-  if(paused.length)sub(box,'暂停投放或巡检　'+paused.map(x=>x.name+(x.spend?'（已花 ¥'+yuan(x.spend)+'）':'')).join('、'))
-  if(issues.length)sub(box,issues.length>4?issues.length+' 店无法比较，详见下方明细。':issues.map(x=>x.name+' '+x.label).join('、'))
+  if(paused.length)node(box,'div','暂停投放或巡检　'+paused.map(x=>x.name+(x.spend?'（已花 ¥'+yuan(x.spend)+'）':'')).join('、'),'sub promo-meta')
+  if(issues.length)node(box,'div',issues.length>4?issues.length+' 店无法比较，详见下方明细。':issues.map(x=>x.name+' '+x.label).join('、'),'sub promo-meta')
   const detail=fold(box,'查看'+platform+'逐店花费与出价',openPromo.has(platform))
   detail.ontoggle=()=>{if(detail.isConnected)detail.open?openPromo.add(platform):openPromo.delete(platform)}
   sub(detail,(platform==='美团'?'时间为各店数据更新时间，目标取本轮计划。':'时间为本轮汇总时间。')+' 与目标相差至少 5 元标为偏快或偏慢。金额单位为元。')
@@ -227,15 +377,21 @@ function changesHome(b,groups){
  const down=all.filter(a=>a.risk).sort((a,b)=>Number(b.zero)-Number(a.zero)||Number(a.trend==='正在追回')-Number(b.trend==='正在追回')||a.income-b.income)
  const up=all.filter(a=>!a.risk).sort((a,b)=>b.income-a.income)
  function card(parent,a){
-  const item=node(parent,'div','','entry')
+  const severe=a.risk&&(a.zero||a.trend==='差距扩大')
+  const tone=!a.risk?'is-good':severe?'is-danger':'is-warn'
+  const item=node(parent,'div','','alert-card '+tone)
   const row=line(item,true)
   const name=line(row)
-  button(name,a.name,()=>profile(a.name),'link')
+  button(name,a.name,()=>profile(a.name),'link store-title')
   node(name,'small',a.scope+' · 比'+a.base+'同期')
-  node(name,'span',a.zero?'平台零单':a.trend||(a.risk?'重点核查':'增长'),'tag '+(a.risk?'gold':''))
-  node(row,'strong',signed(a.orders)+' 单　'+(a.income>0?'+':'')+fmt(a.income,2)+' 元',a.income<0?'neg':'pos')
+  node(name,'span',a.zero?'平台零单':a.trend||(a.risk?'重点核查':'增长'),'tag '+(severe?'danger':a.risk?'gold':'ok'))
+  node(row,'strong',signed(a.orders)+' 单　'+(a.income>0?'+':'')+fmt(a.income,2)+' 元','delta-val '+(a.income<0?'neg':'pos'))
   if(a.assignment)nextAction(item,a.assignment)
-  else{node(item,'div',a.reason);if(a.risk)sub(item,'等待本轮核算');else node(item,'strong',a.action)}
+  else{
+   node(item,'div',a.reason,'finding-lead')
+   if(a.risk)sub(item,'等待本轮核算')
+   else advice(item,a.action)
+  }
   if(a.evidence)sub(fold(item,'查看判断依据'),a.evidence)
  }
  if(groups.some(g=>g.base&&!g.stale)){
@@ -263,7 +419,7 @@ function dailyHome(b){
  if(!today){node(b,'p','经营数据暂时无法读取，请刷新。','neg');return}
  const dateTime=s=>s?.slice(5,16).replace('T',' ')||'未更新'
  if(tab==='今日')briefData.recap?promotionReview(b,briefData.recap):promotionHome(b,briefData.promotion)
- const top=line(b,true)
+ const top=node(b,'div','','section-head')
  node(top,'h2',tab==='今日'?today.slice(5)+' · 今日经营':day.slice(5)+' · 昨日复盘')
  const salesScope=l.franchiseOnly?'加盟店 · ':''
  if(tab==='复盘')sub(top,'每天 08:00 起采集前一天的评价和客服消息')
@@ -271,7 +427,16 @@ function dailyHome(b){
  const stats=node(b,'div','','money')
  function stat(title,value,desc,cls=''){
   const card=panel(stats,'');if(cls)card.classList.add(cls)
-  node(card,'small',title);node(card,'b',value);node(card,'small',desc)
+  node(card,'small',title)
+  const val=String(value??'—')
+  node(card,'b',val,/^(待更新|—)$/.test(val)?'is-placeholder':'')
+  const foot=node(card,'small','')
+  const m=String(desc||'').match(/^(.*?)([+-]\d+(?:\.\d+)?%)(.*)$/)
+  if(m){
+   foot.append(m[1])
+   node(foot,'span',m[2],'kpi-delta '+(m[2].startsWith('-')?'neg':'pos'))
+   if(m[3])foot.append(m[3])
+  }else foot.textContent=desc||''
  }
  if(tab==='今日'){
  const old=l.previous
@@ -319,14 +484,14 @@ function dailyHome(b){
  sub(left,'直营 5 店 · '+(c.count||0)+'/10 份 · '+dateTime(c.at))
  sub(left,'按顾客单聊关键词筛选，可能漏识别。回复和退单同意均不能证明售后已办结。')
  sub(right,'直营和加盟 · '+covered+'/32 份 · 直营 '+dateTime(direct.at)+' · 加盟 '+dateTime(franchise.at))
- if(covered<32||c.count!==10)node(b,'p','顾客反馈尚未收齐，只统计已核实的门店。','neg')
+ if(covered<32||c.count!==10)node(b,'div','顾客反馈尚未收齐，只统计已核实的门店。','feedback-warn')
  function entry(p,x,label){
   const block=node(p,'div','','entry')
   const row=line(block,true)
   node(row,'strong',x.store+' · '+x.platform+(x.stars?' · '+x.stars+' 星':''))
-  node(row,'span',label,x.urgent||x.reply===false?'tag gold':'tag')
-  node(block,'div',[x.food,x.topic||'需查看原评价或附图'].filter(Boolean).join(' · '))
-  if(x.assignment){node(block,'div',x.assignment.plan);sub(block,x.assignment.role+' · 已核查反馈，售后结果另核')}
+  node(row,'span',label,x.urgent?'tag danger':x.reply===false?'tag gold':'tag')
+  node(block,'div',[x.food,x.topic||'需查看原评价或附图'].filter(Boolean).join(' · '),'finding-lead')
+  if(x.assignment){advice(block,x.assignment.plan);sub(block,x.assignment.role+' · 已核查反馈，售后结果另核')}
   else if(!x.urgent&&x.topic)sub(block,x.check)
  }
  for(const [name,count] of groupCount)node(left,'strong',name+'有 '+count+' 组反馈，建议一起复查。')
@@ -334,14 +499,17 @@ function dailyHome(b){
  if(!chats.length)sub(left,c.count?'已核对范围内未命中常见客诉词。':'昨日客服记录待更新。')
  for(const x of reviews)entry(right,x,(x.reply===false?'未回复':x.reply?'已回复':'回复未知')+(x.blocked?' · 已拦截评分':''))
  if(!reviews.length)sub(right,covered?'已核对范围内未见中差评。':'昨日评价待更新。')
- const summary=panel(b,day.slice(5)+' · 门店重点问题')
+ const summary=panel(b,'')
+ const sumHead=node(summary,'div','','card-head')
+ node(sumHead,'h2',day.slice(5)+' · 门店重点问题')
  if(y){
-  button(summary,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
+  button(sumHead,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
   for(const a of board.alerts||[])if(a.day===day){
-   const r=node(summary,'div','','entry')
-   button(r,a.store+' · '+a.platform,()=>profile(a.store),'link')
+   const r=node(summary,'div','','issue-card')
+   const head=line(r,true)
+   button(head,a.store+' · '+a.platform,()=>profile(a.store),'link store-title')
+   if(a.task)button(head,'查看原调查单',()=>refresh(a.task,true),'link')
    finding(r,a)
-   if(a.task)button(r,'查看原调查单',()=>refresh(a.task,true),'link')
   }
  }else sub(summary,'昨日报表还未更新。')
 }
@@ -360,7 +528,7 @@ function draw(){
  if(['今日','复盘'].includes(tab)){dailyHome(b);return}
  if(!store)store=board.profiles[0].store
  if(tab==='协作'){
-  const header=line(b,true)
+  const header=node(b,'div','','section-head')
   const n=all.filter(t=>t.kind==='task'&&!t.systemWork&&t.time.slice(0,10)===board.today&&t.status==='待验收').length
   const waiting=all.filter(t=>t.signal&&t.feedback&&(t.status==='待修改'||t.status==='进行中'&&t.holder==='经营调查员')).length
   node(header,'h2',waiting?'AI 正在处理 '+waiting+' 条追问'+(n?'，另有 '+n+' 件等你确认':''):n?'今天有 '+n+' 件新进展等你确认':'今天没有新增的待确认事项')
@@ -403,14 +571,14 @@ function draw(){
   learningCard(fold(b,'推广出价的调整记录'),teamData.learning)
   return
  }
- const row=line(b,true)
+ const row=node(b,'div','','section-head')
  choose(row,'门店',['所有门店',...board.profiles.map(x=>x.store)],storeView||'所有门店',v=>profile(v==='所有门店'?'':v))
  sub(row,board.day+' · 美团和淘宝闪购')
  const analysis=fold(b,'AI 的分析结果和费用',analysisOpen)
- analysis.id='analysis'
+ analysis.id='analysis';analysis.classList.add('utility-fold')
  models(analysis)
  const book=fold(b,'补资料和对账',ledgerOpen)
- book.id='ledger'
+ book.id='ledger';book.classList.add('utility-fold')
  detailsPage(book,false)
  for(const el of [analysis,book])el.ontoggle=()=>{
   if(el.isConnected){analysisOpen=analysis.open;ledgerOpen=book.open}
@@ -552,7 +720,8 @@ function experience(r){
  flow('记住这个做法','保存后，AI 可以参考这次的做法。',{action:'沉淀经验',id:r.id},[['content','下次遇到什么情况，应该怎么做','area',r.delivery?.slice(0,1800)]],x=>tasks('',x.id,'memory'))
 }
 function signal(b,a){
- const x=panel(b),head=line(x,true)
+ const x=panel(b),head=node(x,'div','','card-head')
+ x.classList.add('signal-card')
  node(head,'h2',a.store+' · '+a.platform+' · '+plain(a.title))
  const task=all.find(t=>t.scope===a.store&&(t.title===a.platform+' · '+a.title||(t.signal===a.code&&t.title.startsWith(a.platform+' · ')))&&t.kind==='task'&&(t.status!=='已验收'||t.observed===a.day))
  node(head,'span',task?statusOf(task):'待核对',task?'tag':'tag gold')
@@ -570,7 +739,10 @@ function modelButtons(r,request){
  ],showAnalysis))
 }
 function signals(b){
- const p=panel(b,'需要关注的门店')
+ const p=panel(b,'')
+ const head=node(p,'div','','card-head')
+ node(head,'h2','需要关注的门店')
+ choose(head,'平台筛选',['全部','美团','淘宝闪购'],channelFilter,v=>{channelFilter=v;draw()})
  const rules=fold(p,'哪些问题会自动排查？')
  sub(rules,'每天 10:55 后，日报齐了逐项派单，同店同平台的同一问题续查原单。优先看毛利为负、有两条以上差评，或连续三天掉单的店。')
  sub(rules,'连续三天比上周少单，合计少两成以上且上周至少 30 单，会安排排查。单日少两成以上、下单率下降至少 5 个百分点且上周同一天至少 20 单，也会排查。每单收入下降 15% 且两天各有至少 20 单时由运营和产品联合排查。')
@@ -579,8 +751,6 @@ function signals(b){
   const log=fold(p,'最近的通知')
   for(const n of board.notices.slice(-3).reverse())sub(log,n.created.slice(5,16).replace('T',' ')+' · '+n.items.map(t=>t.summary.split('，')[0]).join('、')+' · '+n.status)
  }
- const q=line(p)
- choose(q,'平台筛选',['全部','美团','淘宝闪购'],channelFilter,v=>{channelFilter=v;draw()})
  const items=board.alerts.filter(x=>channelFilter==='全部'||x.platform===channelFilter)
  if(!items.length)sub(p,board.issues.length||board.health||board.trend.at(-1).orders==null?'数据还没收齐，暂时无法判断哪些店有异常。':'在已收到的数据里没有发现异常。')
  for(const a of items)signal(b,a)

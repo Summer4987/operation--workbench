@@ -1,12 +1,21 @@
 <style>
 .skillbox{overflow-wrap:anywhere;min-width:0}
-.skillbox label{display:flex;flex-direction:column;gap:5px;margin:9px 0;flex:1 1 156px;min-width:0}
+.skillbox .row{align-items:flex-end;gap:10px}
+.skillbox .skill-filters{align-items:center;margin:10px 0 10px!important}
+.skillbox .skill-filters input[type=search]{flex:2 1 220px;min-width:160px}
+.skillbox .skill-filters select{flex:0 1 160px}
+.skillbox .skill-picker{width:100%;font-weight:650;color:var(--ink);background:var(--surface-2);min-height:40px}
+.skillbox label{display:flex;flex-direction:column;gap:5px;margin:8px 0;flex:1 1 170px;min-width:0;font-size:12.5px;font-weight:650;color:var(--muted)}
+.skillbox label>*{margin-top:0}
 .skillbox :is(input,select,textarea,canvas){box-sizing:border-box;max-width:100%;min-width:0}
-.skillbox textarea{width:100%;min-height:100px}
-.skillbox pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.65}
-.skillbox details{padding:10px 0;border-top:1px solid #e3e9e6}
+.skillbox :is(input,select){min-height:38px}
+.skillbox textarea{width:100%;min-height:104px}
+.skillbox pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13.5px;line-height:1.68;background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:14px 16px;margin:10px 0}
+.skillbox details{padding:10px 0;border-top:1px solid var(--line-soft)}
+.skillbox>details.fold{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:13px 18px;margin:12px 0;box-shadow:var(--shadow-xs)}
+.skillbox>details.fold>summary{font-size:14.5px;font-weight:650;color:var(--ink)}
 .skillbox summary{cursor:pointer}
-.skillbox canvas{display:block;margin:12px auto}
+.skillbox canvas{display:block;margin:12px auto;border-radius:8px;border:1px solid var(--line)}
 </style>
 <script>
 let skillChoice=location.hash.match(/^#skill=([a-z-]+)$/)?.[1]||'',skillScope={}
@@ -120,10 +129,10 @@ async function skillsPanel(host){
   const find=k=>d.skills.find(x=>x.skill===k)
   const top=panel(box,'你想做什么？')
   sub(top,'这里使用已有报表和你填写的资料。不会登录平台、改价、充值或发布商品。')
-  const filters=line(top),q=node(filters,'input','');q.placeholder='搜索工作内容，如新品上架';q.type='search'
+  const filters=line(top),q=node(filters,'input','');filters.classList.add('skill-filters');q.placeholder='搜索工作内容，如新品上架';q.type='search'
   const role=choose(filters,'岗位',['全部岗位',...new Set(d.skills.map(x=>x.role))],'全部岗位',filter)
   const group=choose(filters,'按业务筛选',['全部业务',...new Set(d.skills.map(x=>x.group))],'全部业务',filter)
-  const choices=node(top,'select','');choices.setAttribute('aria-label','技能名称');choices.style.width='100%'
+  const choices=node(top,'select','','skill-picker');choices.setAttribute('aria-label','技能名称')
   const form=panel(box,''),result=panel(box,'本次结果')
   result.hidden=true
   function filter(){
