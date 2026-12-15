@@ -94,6 +94,17 @@ class TestHub(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sum(bool(v) for v in pool.map(claim,['A','B'])),1)
 
+    def test_quick_close(self):
+        r=self.new()
+        with self.assertRaises(ValueError):
+            self.act('关闭',r,'窗口甲')
+        closed=self.act('关闭',r,owner=True)
+        self.assertEqual(closed['status'],'已验收')
+        with self.assertRaises(ValueError):
+            self.act('关闭',r,owner=True)
+        with self.assertRaises(ValueError):
+            self.act('关闭',closed,owner=True)
+
     def test_memory(self):
         r=self.act('记忆',scope='全部',title='测试',category='经验',content='旧',source='复盘')
         with self.assertRaises(ValueError):

@@ -157,6 +157,13 @@ def change(db, b, owner=False, extra=None):
             else:
                 note = field(b,'note')
                 r.update(status='待修改', next=note, feedback=note, feedbackDay=now()[:10])
+        elif action == '关闭':
+            require(owner and r['kind']=='task' and not tv.system(r) and status in ('待领取','待接手','待修改','进行中','待验收'),
+                    '只有老板可以快捷关闭未完成的经营任务')
+            if status == '待验收' and r.get('sha'):
+                require(b.get('sha')==r['sha']==digest(r['delivery']), '结果已更新，请重新查看')
+            note = (b.get('note') or '老板快捷关闭').strip()[:400]
+            r.update(status='已验收', holder='', next='已结束')
         else:
             raise ValueError('不支持的操作')
     if extra:

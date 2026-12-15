@@ -49,12 +49,21 @@ nav input{margin-left:auto;flex:1;max-width:340px;min-width:180px}
 .grid{display:grid;grid-template-columns:minmax(280px,33%) minmax(0,1fr);gap:16px;align-items:start}
 #list,article,dialog{border-radius:var(--radius);border:1px solid var(--line);background:var(--surface);min-width:0;overflow-wrap:anywhere;box-shadow:var(--shadow-xs)}
 #list{max-height:76vh;overflow:auto}
-#list button{width:100%;border:none;border-bottom:1px solid var(--line-soft);border-radius:0;text-align:left;padding:14px 16px;display:block;min-height:0;background:transparent;color:var(--ink);font-weight:400;box-shadow:none}
-#list button:last-child{border-bottom:none}
-#list button:hover{background:var(--surface-2);color:var(--ink)}
-#list button.chosen{background:var(--brand-soft);box-shadow:inset 3px 0 0 var(--brand)}
-#list strong{display:block;margin:6px 0 4px;font-size:14px;font-weight:650;line-height:1.45;color:var(--ink)}
-#list .list-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.list-group{position:sticky;top:0;z-index:2;padding:7px 14px;background:var(--surface-3);border-bottom:1px solid var(--line);font-size:12px;font-weight:700;color:var(--ink-2);letter-spacing:.02em;display:flex;align-items:center;justify-content:space-between}
+.list-group small{font-size:11.5px;font-weight:600;color:var(--muted)}
+.list-item{position:relative;border-bottom:1px solid var(--line-soft);background:transparent;transition:background .15s ease}
+.list-item:last-child{border-bottom:none}
+.list-item:hover{background:var(--surface-2)}
+.list-item.chosen{background:var(--brand-soft);box-shadow:inset 3.5px 0 0 var(--brand)}
+.list-item .list-pick{width:100%;border:none;border-radius:0;text-align:left;padding:13px 44px 13px 16px;display:block;min-height:0;background:transparent;color:var(--ink);font-weight:400;box-shadow:none}
+.list-item .list-pick:hover{background:transparent;color:var(--ink);border-color:transparent}
+.list-item.no-close .list-pick{padding-right:16px}
+.list-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px}
+.store-badge{font-size:16.5px;font-weight:800;letter-spacing:-.01em;line-height:1.25;color:var(--ink)}
+.list-title{display:block;margin:2px 0 5px;font-size:13.5px;font-weight:600;line-height:1.45;color:var(--ink-2)}
+.quick-close{position:absolute;top:10px;right:10px;width:28px;height:28px;min-height:28px;padding:0;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:15px;line-height:1;display:inline-flex;align-items:center;justify-content:center;box-shadow:none}
+.quick-close:hover{background:var(--red-soft);border-color:var(--red-line);color:var(--red)}
+.quick-close:focus-visible{border-color:var(--red);box-shadow:0 0 0 3px rgba(220,38,38,.16)}
 article{padding:clamp(18px,2vw,24px)}
 #detail h2{font-size:19px;font-weight:750;margin-bottom:6px;line-height:1.35}
 #detail pre{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.7;color:var(--ink-2)}
@@ -121,7 +130,7 @@ async function api(body){
  return out
 }
 const categories=['老板偏好','门店','商品','经营决策','经验','系统','推广经验','技术经验']
-const words={待领取:'待安排',待接手:'等人接手',进行中:'正在处理',待验收:'等你确认',待修改:'需要修改',已验收:'已完成',领取:'我来做',进度:'更新进度',交接:'交给别人接手',提交:'提交结果',验收:'看明白了，结单',退回:'退回补充',失效:'不再使用',更新:'修改要求',建单:'保存到任务列表',记忆:'保存要求'}
+const words={待领取:'待安排',待接手:'等人接手',进行中:'正在处理',待验收:'等你确认',待修改:'需要修改',已验收:'已完成',领取:'我来做',进度:'更新进度',交接:'交给别人接手',提交:'提交结果',验收:'看明白了，结单',关闭:'快捷关闭',退回:'退回补充',失效:'不再使用',更新:'修改要求',建单:'保存到任务列表',记忆:'保存要求'}
 const say=k=>words[k]||k
 function renderBrief(parent,text){
  const blocks=String(text||'').split(/\n\n+/).map(s=>s.trim()).filter(Boolean)
@@ -246,16 +255,57 @@ function render(){
  $('tasks').className=kind==='task'?'active':''
  $('memories').className=kind==='memory'?'active':''
  const rows=all.filter(x=>x.kind===kind&&(x.systemWork?f==='系统记录':(f==='今日有进展'&&x.time.slice(0,10)===board.today&&x.status!=='已验收'||f==='未完成'&&x.status!=='已验收'||x.status===f||(x.status==='有效'&&x.category===f)))&&Object.values(x).join(' ').toLowerCase().includes(q))
- if(f==='未完成'||f==='今日有进展')rows.sort((a,b)=>Number(b.status==='待验收')-Number(a.status==='待验收'))
+ const dayOf=x=>String(x.time||'').slice(0,10)
+ if(kind==='task'){
+  rows.sort((a,b)=>{
+   const d=dayOf(b).localeCompare(dayOf(a))
+   if(d)return d
+   const p=Number(b.status==='待验收')-Number(a.status==='待验收')
+   if(p)return p
+   return String(b.time||'').localeCompare(String(a.time||''))
+  })
+ }
  const list=$('list');list.replaceChildren()
  if(!rows.some(x=>x.id===selected))selected=rows[0]?.id||''
+ const today=board.today||new Date(Date.now()+8*3600000).toISOString().slice(0,10)
+ const yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10)
+ const groupTitle=day=>day===today?'今天 · '+day.slice(5):day===yesterday?'昨天 · '+day.slice(5):day?day.slice(5):'其他时间'
+ const counts={}
+ if(kind==='task')for(const x of rows){const d=dayOf(x);counts[d]=(counts[d]||0)+1}
+ let lastDay=null
+ async function quickClose(x,btn){
+  btn.disabled=true
+  try{
+   const action=x.status==='待验收'?'验收':'关闭'
+   const result=await api({action,id:x.id,rev:x.rev,sha:x.sha})
+   await refresh(selected===x.id?'':selected,false)
+   $('alert').textContent='已关闭：'+scopeOf(result)+' · '+titleOf(result)+'（如需回看可在筛选「已完成」中找到）。'
+  }catch(err){$('alert').textContent=err.message;btn.disabled=false}
+ }
  for(const x of rows){
-  const b=button(list,'',()=>{selected=x.id;render();if(innerWidth<=720)$('detail').scrollIntoView()},selected===x.id?'chosen':'')
-  const meta=node(b,'div','','list-meta')
-  node(meta,'span',statusOf(x),!x.systemWork&&x.status==='待验收'?'tag gold':'tag')
-  node(meta,'small',scopeOf(x))
-  node(b,'strong',titleOf(x))
-  node(b,'small',((x.category||x.holder)?(x.category||x.holder)+' · ':'')+x.time.slice(5,16).replace('T',' '))
+  const d=dayOf(x)
+  if(kind==='task'&&d!==lastDay){
+   lastDay=d
+   const g=node(list,'div','','list-group')
+   node(g,'span',groupTitle(d))
+   node(g,'small',counts[d]+' 条')
+  }
+  const canClose=kind==='task'&&!x.systemWork&&x.status!=='已验收'
+  const wrap=node(list,'div','',`list-item${selected===x.id?' chosen':''}${canClose?'':' no-close'}`)
+  const b=button(wrap,'',()=>{selected=x.id;render();if(innerWidth<=720)$('detail').scrollIntoView()},'list-pick')
+  const top=node(b,'div','','list-top')
+  node(top,'span',scopeOf(x),'store-badge')
+  node(top,'span',statusOf(x),!x.systemWork&&x.status==='待验收'?'tag gold':'tag')
+  node(b,'strong',titleOf(x),'list-title')
+  const when=kind==='task'?x.time.slice(11,16):x.time.slice(5,16).replace('T',' ')
+  node(b,'small',((x.category||x.holder)?(x.category||x.holder)+' · ':'')+when)
+  if(canClose){
+   const close=node(wrap,'button','✕','quick-close')
+   close.type='button'
+   close.title='一键快捷关闭这条待办'
+   close.setAttribute('aria-label','关闭 '+scopeOf(x)+' '+titleOf(x))
+   close.onclick=e=>{e.stopPropagation();quickClose(x,close)}
+  }
  }
  const current=++seq,d=$('detail');d.replaceChildren()
  if(!selected){

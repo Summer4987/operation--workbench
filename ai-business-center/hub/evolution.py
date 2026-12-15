@@ -259,7 +259,7 @@ def view(db,h):
     records=[t for t in h.latest(db) if not h.tv.system(t)]
     learned={m.get('source','').split(' ')[0] for m in records if m['kind']=='memory'}
     drafts=[dict(id=t['id'],title=t['title'],scope=t['scope'],text=suggested_experience(t))
-            for t in records if t['status']=='已验收' and t['id'] not in learned]
+            for t in records if t['status']=='已验收' and t.get('delivery') and t['id'] not in learned]
     live=center.read(db,'evo-live',{})
     history=center.read(db,'evo-history',[])
     system_ids={t['id'] for t in h.latest(db) if h.tv.system(t)}

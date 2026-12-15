@@ -80,6 +80,13 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     click('任务列表')
     assert '测试更新' not in page.inner_text('#list')
     click('＋ 记一件事')
+    fill(scope='模拟门店',title='快捷关闭测试',goal='测试右上角关闭')
+    page.wait_for_selector('#list .list-group')
+    page.wait_for_selector('#list .store-badge:has-text("模拟门店")')
+    page.locator('#list .quick-close').first.click()
+    page.wait_for_selector('#alert:has-text("已关闭")')
+    assert page.locator('#filter').input_value()!='已验收'
+    click('＋ 记一件事')
     fill(scope='模拟门店',title='午餐活动',goal='提交一份草案')
     click('我来做')
     fill()
