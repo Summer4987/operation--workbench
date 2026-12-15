@@ -200,7 +200,8 @@ def finish(db,h,tasks,root,ai):
                 item=next((a for a in ix.diagnose(cache[d],t['scope'],p,d) if a['code']==t['signal']),None)
                 if item:
                     brief=diagnosis.assessment(root,cache[d],item)
-                    res['analysis']=brief['lead']+'\n\n'+brief['plan']+diagnosis.DETAIL+brief['proof']
+                    head=f"{t['scope']} · {d[5:]} 对比 {ix.shift(d,-7)[5:]}"
+                    res['analysis']=f"{head}\n\n问题判断：{brief['lead']}\n\n明确行动建议：{brief['plan']}"+diagnosis.DETAIL+brief['proof']
             else:
                 res['analysis']=diagnosis.build(root,cache[d],t,d)[0]
             items.append((t,res))

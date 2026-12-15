@@ -61,6 +61,174 @@ def name(t):
             '美团 · 单日订单和下单率同时下降':'美团 · 订单少了，下单率也降了'}.get(t['title'],t['title'])
 
 
+def _parse_proof_channels(detail):
+    blocks={}
+    cur=None
+    for line in detail.splitlines():
+        m=re.match(r'^(美团|淘宝闪购)　\d{4}-\d\d-\d\d 与 \d{4}-\d\d-\d\d',line)
+        if m:
+            cur=m[1]
+            blocks[cur]=[]
+        elif cur and not line.startswith(('Codex ','Antigravity ')):
+            blocks[cur].append(line)
+    out={}
+    for p,lines in blocks.items():
+        text='\n'.join(lines)
+        info={}
+        m=re.search(r'订单变化 ([+-]?\d+(?:\.\d+)?) 单，收入变化 ([+-]?[\d,.]+) 元',text)
+        if m:
+            info['orders']=float(m[1])
+            info['income']=float(m[2].replace(',',''))
+        m=re.search(r'单均收入变化 ([+-]?[\d,.]+) 元',text)
+        if m:
+            info['unit']=float(m[1].replace(',',''))
+        m=re.search(r'新客下单率 ([\d.]+% → [\d.]+%)（([^）]+)）',text)
+        if m:
+            info['new_rate']=(m[1],m[2])
+        m=re.search(r'老客下单率 ([\d.]+% → [\d.]+%)（([^）]+)）',text)
+        if m:
+            info['old_rate']=(m[1],m[2])
+        m=re.search(r'新客约 (\d+ → \d+ 人)，老客约 (\d+ → \d+ 人)',text)
+        if m:
+            info['new_visits'],info['old_visits']=m[1],m[2]
+        m=re.search(r'推广进店 (\d+ → \d+)，平均每次推广进店花费 ([\d.]+ → [\d.]+ 元)',text)
+        if m:
+            info['promo_visits'],info['promo_cost']=m[1],m[2]
+        m=re.search(r'每次推广进店贵了 (\d+%)',text)
+        if m:
+            info['promo_up']=m[1]
+        m=re.search(r'在(标有门店新客|未标新客|全店该平台)的订单记录里，「([^」]+)」从 (\d+) ([笔份])变为 (\d+) [笔份]',text)
+        if m:
+            info['dish']=dict(sample=m[1],name=m[2],before=m[3],unit=m[4],after=m[5])
+        m=re.search(r'其中 17 点以后从 (\d+) 笔降至 (\d+) 笔',text)
+        if m:
+            info['dinner']=(m[1],m[2])
+        m=re.search(r'未标新客全部有效订单，17 点后 (\d+) → (\d+) 笔',text)
+        if m and 'dinner' not in info and int(m[2])<int(m[1]):
+            info['evening_all']=(m[1],m[2])
+        m=re.search(r'(美团|淘宝闪购)同款全店销量反向变化（([+-]\d+) 份）',text)
+        if m:
+            info['other_dish']=(m[1],m[2])
+        out[p]=info
+    return out
+
+
+def _structured_brief(front,detail):
+    if any(k in front for k in ('大盘情况：','问题判断：','病灶在哪：','明确行动建议：')):
+        return front
+    blocks=[p.strip() for p in front.split('\n\n') if p.strip()]
+    if len(blocks)<2:
+        return front
+    channels=_parse_proof_channels(detail)
+    if not channels:
+        if len(blocks)==2:
+            return f'问题判断：{blocks[0]}\n\n明确行动建议：{blocks[1]}'
+        return front
+    header=blocks[0] if '对比' in blocks[0] else ''
+    paras=blocks[1:] if header else blocks
+    focus=next((p for p in ('美团','淘宝闪购') if any('优先查'+p in x for x in paras)),next(iter(channels)))
+    other=next((p for p in ('美团','淘宝闪购') if p!=focus and p in channels),None)
+    fc=channels.get(focus,{})
+    oc=channels.get(other,{}) if other else {}
+    out=[]
+
+    # 1. 大盘情况
+    macro=[]
+    for x in paras:
+        m=re.search(r'(美团|淘宝闪购)连续三天低于上周同期。(?:三天少的 (\d+) 单里，前两天占 (\d+) 单，([^。]+))?',x)
+        if m:
+            if m[2]:
+                macro.append(f'{m[1]}连续三天少单（三天共少 {m[2]} 单，前两天占 {m[3]} 单，{m[4]}）')
+            else:
+                macro.append(f'{m[1]}连续三天低于上周同期')
+    if 'orders' in fc and 'income' in fc:
+        vol,rev,uc=fc['orders'],fc['income'],fc.get('unit')
+        if vol<0<rev:
+            extra=f'，靠客单涨了 {uc:.2f} 元，收入反涨 {rev:+,.2f} 元' if uc and uc>0 else f'，收入反涨 {rev:+,.2f} 元'
+            macro.append(f'{focus}少了 {abs(vol):g} 单{extra}')
+        elif vol>0>rev:
+            extra=f'（每单收入 {uc:+.2f} 元）' if uc and uc<0 else ''
+            macro.append(f'{focus}多卖了 {vol:g} 单却少收了 {abs(rev):.2f} 元{extra}，客单下降抵消了单量增长')
+        else:
+            macro.append(f'{focus}订单 {vol:+g} 单，收入 {rev:+,.2f} 元')
+    if oc and 'orders' in oc and 'income' in oc:
+        macro.append(f'{other}订单 {oc["orders"]:+g} 单（收入 {oc["income"]:+,.2f} 元）')
+        if 'orders' in fc:
+            net=fc['orders']+oc['orders']
+            net_rev=fc['income']+oc['income']
+            if net>0:
+                macro.append(f'全店合计反倒多 {net:g} 单（收入 {net_rev:+,.2f} 元），大盘没崩')
+            elif net==0:
+                macro.append(f'两平台刚好抵消，全店单量持平（收入 {net_rev:+,.2f} 元）')
+            else:
+                macro.append(f'全店合计少 {abs(net):g} 单（收入 {net_rev:+,.2f} 元）')
+    if macro:
+        out.append('大盘情况：'+'；'.join(macro)+'。')
+
+    # 2. 病灶在哪
+    cause_para=next((x for x in paras if '下单率' in x),None)
+    if cause_para:
+        rates=[]
+        if 'new_rate' in fc:
+            rates.append(f'新客 {fc["new_rate"][0]}')
+        if 'old_rate' in fc:
+            rates.append(f'老客 {fc["old_rate"][0]}')
+        rate_str=('（'+'，'.join(rates)+'）') if rates else ''
+        if '受老客下单率影响' in cause_para or '受新客下单率影响' in cause_para:
+            who='老客' if '受老客' in cause_para else '新客'
+            vis=fc.get('old_visits' if who=='老客' else 'new_visits')
+            share=re.search(r'约占总降幅的 \d+%',cause_para)
+            share_s=f'（{share[0]}）' if share else ''
+            line=f'{focus}整体下单率下降主要受{who}影响{share_s}：'+'，'.join(rates)+'。'
+            if '进店的人更多了' in cause_para and vis:
+                line+=f'{who}进店人数反而多了（{vis}）——说明不是没流量，是进店后没下单。'
+            elif '进店的人更多了' in cause_para:
+                line+=f'{who}进店人数反而多了——说明不是没流量，是进店后没下单。'
+            out.append('病灶在哪：'+line)
+        elif fc.get('orders',0)>0 and fc.get('income',0)<0 and rates:
+            out.append(f'病灶在哪：{focus}转化并未走弱{rate_str}，问题出在客单变低或优惠扣减过多，不是进店转化问题。')
+        else:
+            out.append('病灶在哪：'+cause_para+(rate_str if rate_str and rate_str not in cause_para else ''))
+
+    # 3. 锁定到具体菜和时段
+    dish_para=next((x for x in paras if '「' in x and ('主餐' in x or '订单看' in x)),None)
+    if dish_para and 'dish' in fc:
+        d=fc['dish']
+        who={'标有门店新客':'新客订单','未标新客':'老客（未标新客）订单','全店该平台':'该平台订单'}[d['sample']]
+        time_s=''
+        if 'dinner' in fc:
+            time_s=f'，其中 17 点后晚餐 {fc["dinner"][0]} → {fc["dinner"][1]} 笔'
+        elif 'evening_all' in fc:
+            time_s=f'，17 点后老客总单 {fc["evening_all"][0]} → {fc["evening_all"][1]} 笔'
+        elif '17 点以后' in dish_para:
+            time_s='，掉单集中在 17 点后晚餐'
+        other_s=''
+        if 'other_dish' in fc:
+            op,od=fc['other_dish']
+            other_s=f'但{op}同款反而多卖了 {od.lstrip("+")} 份——说明菜本身没问题，问题出在{focus}这一侧。'
+        elif '先查' in dish_para:
+            other_s=dish_para.split('。',1)[-1].strip()
+        out.append(f'锁定到具体菜和时段：{who}里降得最多的主餐是「{d["name"]}」（{d["before"]} → {d["after"]} {d["unit"]}{time_s}）。{other_s}')
+    elif dish_para:
+        out.append('锁定到具体菜和时段：'+dish_para)
+
+    # 4. 明确行动建议
+    act_para=next((x for x in reversed(paras) if '优先查' in x or '核对' in x),None)
+    if act_para:
+        promo_s=''
+        if '暂不建议靠加投补单' in act_para and 'promo_visits' in fc:
+            up=f'，单次贵了 {fc["promo_up"]}' if fc.get('promo_up') else ''
+            promo_s=f'先别加推广出价（推广进店反而 {fc["promo_visits"]}{up}）；'
+            act_clean=act_para.replace('推广进店没少，暂不建议靠加投补单。','').strip()
+        else:
+            act_clean=act_para
+        out.append('明确行动建议：'+promo_s+act_clean)
+
+    if not out:
+        return front
+    return (header+'\n\n' if header else '')+'\n\n'.join(out)
+
+
 def summary(t):
     if system(t):
         if t.get('verification'):
@@ -83,7 +251,8 @@ def summary(t):
         return ''
     body=t.get('delivery','')
     if '\n\n【分岗核查依据】\n' in body:
-        return body.split('\n\n【分岗核查依据】\n',1)[0]
+        front,detail=body.split('\n\n【分岗核查依据】\n',1)
+        return _structured_brief(front,detail)
     if t.get('feedback'):
         return ''
     date=re.search(r'｜(\d{4}-\d\d-\d\d) 对比 (\d{4}-\d\d-\d\d)',body)

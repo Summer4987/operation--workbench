@@ -74,7 +74,9 @@ def conversion(a,b):
         if w[winner]>v[winner] and m<n:
             traffic=f'{NAMES[winner]}进店的人更多了，下单的人反而少了。'
     return dict(text=text,brief=lead+'。'+traffic,details=notes,group=winner if effects and winner<2 and down else None,
-                rates=pairs,effects=effects)
+                rates=pairs,effects=effects,deltas=deltas,visits=(v,w) if left and right else None,
+                winner=winner,down=down,
+                share=(effects[winner]/sum(effects) if effects and abs(sum(effects))>=.005 else None))
 
 
 def trade(root,store,day,group):
@@ -158,13 +160,18 @@ def product(root,store,p,days,group,rows):
             detail.append(f'{label}全部有效订单，{k} {a["periods"][k]} → {b["periods"][k]} 笔。')
     other=next(x for x in ix.PLATFORMS if x!=p)
     contrast=''
+    other_delta=None
     counterpart=[evidence.orders(root,store,other,d) for d in days]
     if all(x and key in x['dishes'] for x in counterpart) and counterpart[0]['at'][11:13]==counterpart[1]['at'][11:13]:
         delta=counterpart[1]['dishes'][key]-counterpart[0]['dishes'][key]
+        other_delta=delta
         if delta*diff(key)<0:
             contrast=f'{other}同款却卖得更多，先查{p}这一侧的变化。' if decline else ''
             note+=f'{other}同款全店销量反向变化（{delta:+g} 份），两边表现不一致。'
-    return dict(note=note,detail=detail,dish=key,delta=diff(key),dinner=dinner,contrast=contrast,group=group)
+    return dict(note=note,detail=detail,dish=key,delta=diff(key),dinner=dinner,contrast=contrast,group=group,
+                before=a['dishes'][key],after=b['dishes'][key],unit=unit,
+                evening_pair=(a['evening'][key],b['evening'][key]) if group is not None else None,
+                other_delta=other_delta,other_platform=other)
 
 
 def marketing(a,b):
@@ -208,9 +215,10 @@ def channel(root,rows,s,p,d):
         proof+=['产品经理　'+sku['note']]+sku['detail']
     else:
         proof.append('产品经理　未取得同平台两天可对照的主餐变化，不用双平台销量代替。')
+    unit_change=None
     if min(a['orders'],b['orders'])>0:
-        unit=b['income']/b['orders']-a['income']/a['orders']
-        proof.append(f'收入拆解　单均收入变化 {unit:+.2f} 元，按上周客单折算，单量影响 {delta*a["income"]/a["orders"]:+.2f} 元。')
+        unit_change=b['income']/b['orders']-a['income']/a['orders']
+        proof.append(f'收入拆解　单均收入变化 {unit_change:+.2f} 元，按上周客单折算，单量影响 {delta*a["income"]/a["orders"]:+.2f} 元。')
     gap=[]
     for day,row in zip(days,(a,b)):
         try:
@@ -225,7 +233,15 @@ def channel(root,rows,s,p,d):
             'new_customer_order_conversion','old_customer_order_conversion','promo_visits','spend','profit')}
     metrics['dish_change']=sku['delta'] if sku else None
     metrics['contribution_pp']=ops['effects'] if ops else None
-    return dict(delta=delta,revenue=revenue,ops=ops,ad=ad,sku=sku,proof=proof,metrics=metrics)
+    return dict(delta=delta,revenue=revenue,unit_change=unit_change,ops=ops,ad=ad,sku=sku,proof=proof,metrics=metrics)
+
+
+def _money(v):
+    return f'{v:+,.2f} 元'
+
+
+def _orders(v):
+    return '持平' if v==0 else f'{v:+g} 单'
 
 
 def build(root,rows,t,d,review=None):
@@ -244,65 +260,140 @@ def build(root,rows,t,d,review=None):
     if customer and re.search('进店率|进店转化|复购率|曝光率',text):
         return None,'这次问的是分客群的进店或复购表现，需按该指标单独核查，不能套用下单率。'
     context=f"{s} · {d[5:]} 对比 {ix.shift(d,-7)[5:]}"
-    def finding(k):
+
+    def channel_line(k):
         c=channels[k]
-        vol,rev=c['delta'],c['revenue']
+        vol,rev,uc=c['delta'],c['revenue'],c.get('unit_change')
         if vol<0<rev:
-            return k+'靠客单提高弥补了掉单，收入仍在增长。'
+            extra=f'，但靠客单涨了 {uc:.2f} 元，收入反涨 {_money(rev)}' if uc and uc>0 else f'，收入反涨 {_money(rev)}'
+            return f'{k}少了 {abs(vol):g} 单{extra}'
         if vol>0>rev:
-            return k+'多卖了却少收了钱，客单下降抵消了单量增长。'
-        return k+('订单增长' if vol>0 else '订单减少' if vol<0 else '订单持平')+'。'
+            extra=f'（每单收入 {uc:+.2f} 元），客单下降抵消了单量增长' if uc and uc<0 else '，客单下降抵消了单量增长'
+            return f'{k}多卖了 {vol:g} 单却少收了 {abs(rev):.2f} 元{extra}'
+        if vol==0:
+            return f'{k}订单持平，收入 {_money(rev)}'
+        return f'{k}订单 {_orders(vol)}，收入 {_money(rev)}'
+
     focus=p
-    if customer:
-        intro=p+main['ops']['brief']
-    elif second and main['delta']*second['delta']<0:
+    if second and not customer and len(requested)!=1 and main['delta']*second['delta']<0:
         gain,focus=(p,other) if main['delta']>0 else (other,p)
-        net=main['delta']+second['delta']
-        intro=f'{gain}的增长'+('盖住了' if net>0 else '刚好抵消' if net==0 else '没能补回')+f'{focus}的下滑。'
-        intro+=f'全店比上周同日{"多" if net>0 else "少"} {abs(net):g} 单。' if net else '全店单量持平。'
-        if channels[focus]['revenue']>0:
-            intro+=finding(focus)
-    else:
-        intro=finding(p)+(finding(other) if second else '')
-    if not customer and len(requested)==1:
-        focus=p
-        intro=finding(p)
+    c=channels[focus]
+    other_k=next(k for k in ix.PLATFORMS if k!=focus)
+    other_c=channels.get(other_k)
+
+    # 1. 大盘情况
+    macro_bits=[]
     if t.get('signal')=='orders' and not customer and not requested:
         periods=[[rows.get((s,p,ix.shift(d,-i-j)),{}).get('orders') for i in (2,1,0)] for j in (7,0)]
         if all(v is not None for r in periods for v in r):
             gaps=[x-y for x,y in zip(*periods)]
             if min(gaps)>0:
-                intro=f'{p}连续三天低于上周同期。'+(f'三天少的 {sum(gaps):g} 单里，前两天占 {sum(gaps[:2]):g} 单，{d[5:]} 差距已经收窄。' if gaps[2]<min(gaps[:2]) else '')+intro
-    c=channels[focus]
-    parts=[intro]
-    if not customer and c['ops']:
-        parts.append(focus+c['ops']['brief'])
-    elif not customer:
-        a,b=c['metrics']['order_conversion']
-        if None not in (a,b):
-            parts.append(f'{focus}下单率变化 {(b-a)*100:+.2f} 个百分点。')
-    group=c['ops']['group'] if c['ops'] else None
+                narrow=f'前两天占 {sum(gaps[:2]):g} 单，{d[5:]} 差距已经收窄' if gaps[2]<min(gaps[:2]) else f'当天少 {gaps[2]:g} 单'
+                macro_bits.append(f'{p}连续三天少单（三天共少 {sum(gaps):g} 单，{narrow}）')
+    macro_bits.append(channel_line(focus))
+    if other_c and len(requested)!=1:
+        net=c['delta']+other_c['delta']
+        net_rev=c['revenue']+other_c['revenue']
+        macro_bits.append(f'{other_k}订单 {_orders(other_c["delta"])}（收入 {_money(other_c["revenue"])}）')
+        if net>0:
+            macro_bits.append(f'全店合计反倒多 {net:g} 单（收入 {_money(net_rev)}），大盘没崩')
+        elif net==0:
+            macro_bits.append(f'两平台刚好抵消，全店单量持平（收入 {_money(net_rev)}）')
+        else:
+            macro_bits.append(f'全店合计少 {abs(net):g} 单（收入 {_money(net_rev)}）')
+    macro='大盘情况：'+'；'.join(macro_bits)+'。'
+
+    # 2. 病灶在哪
+    cause_text=''
+    ops=c['ops']
+    if ops:
+        rates=ops['rates']
+        new_s=f'新客 {rates[0][0]:.2%} → {rates[0][1]:.2%}'
+        old_s=f'老客 {rates[1][0]:.2%} → {rates[1][1]:.2%}'
+        if ops['effects'] and ops['winner']<2:
+            w_idx=ops['winner']
+            w_name=NAMES[w_idx]
+            share=f'（约占总{"降幅" if ops["down"] else "增幅"}的 {ops["share"]:.0%}）' if ops.get('share') and 0<ops['share']<=1 else ''
+            lead=f'{focus}整体下单率{"下降" if ops["down"] else "上升"}主要受{w_name}下单率影响{share}：{new_s}，{old_s}。'
+            if ops.get('visits'):
+                v_old,v_new=ops['visits'][0][w_idx],ops['visits'][1][w_idx]
+                if ops['down'] and v_new>v_old:
+                    lead+=f'{w_name}进店人数反而多了（{v_old} → {v_new} 人）——说明不是没流量，是进店后没下单。'
+                elif ops['down'] and v_new<v_old:
+                    lead+=f'{w_name}进店人数也减少了（{v_old} → {v_new} 人），进店和下单都在掉。'
+            cause_text=lead
+        elif c['delta']>0 and c['revenue']<0 and min(ops['deltas'])>=0:
+            cause_text=f'{focus}转化并没有走弱（{new_s}，{old_s}），问题出在客单变低或优惠扣减过多，不是进店转化问题。'
+        else:
+            cause_text=f'{focus}{ops["brief"]}（{new_s}，{old_s}）。'
+    else:
+        a_r,b_r=c['metrics']['order_conversion']
+        if None not in (a_r,b_r):
+            cause_text=f'{focus}整体下单率 {a_r:.2%} → {b_r:.2%}（{(b_r-a_r)*100:+.2f} 个百分点）。'
+
+    # 3. 锁定到具体菜和时段
     sku=c['sku']
+    dish_text=''
     dish='「'+sku['dish']+'」' if sku else '主推商品'
     if sku and sku['delta']<0:
-        sample={0:'标为新客的订单',1:'未标新客的订单',None:'该平台的销量'}[sku['group']]
-        parts.append(f'从{sample}看，降得最多的可比主餐是{dish}。'+
-                     ('减少主要集中在 17 点以后。' if sku['dinner'] else '')+sku['contrast'])
+        sample={0:'新客订单',1:'老客（未标新客）订单',None:'该平台订单'}[sku['group']]
+        cnt=f'{sku["before"]} → {sku["after"]} {sku["unit"]}'
+        time_note=''
+        if sku['dinner'] and sku.get('evening_pair'):
+            e0,e1=sku['evening_pair']
+            time_note=f'，其中 17 点后晚餐从 {e0} 降到 {e1} 笔'
+        elif sku['dinner']:
+            time_note='，掉单集中在 17 点后晚餐'
+        contrast_note=''
+        if sku.get('other_delta') is not None and sku['other_delta']>0:
+            contrast_note=f'但{sku["other_platform"]}同款反而多卖了 {sku["other_delta"]:g} 份——说明菜本身没问题，问题出在{focus}这一侧。'
+        elif sku['contrast']:
+            contrast_note=sku['contrast']
+        dish_text=f'{sample}里，降得最多的主餐是{dish}（{cnt}{time_note}）。{contrast_note}'
     elif sku:
-        parts.append(sku['note'])
-    action=['从新客首页核对首屏位置和首单券后价。','核对老客常点入口能否直接复购、原有优惠能否使用。']
-    next_step=action[group] if group is not None else '对照上周同日核查可售时段、商品位置和券后价。'
+        dish_text=sku['note']
+
+    # 4. 明确行动建议
+    group=ops['group'] if ops else None
+    ad_prefix=''
     if c['ad'] and c['delta']<0:
         v,w=c['metrics']['promo_visits']
-        next_step+=('推广进店没少，暂不建议靠加投补单。' if w>=v else '推广进店也在减少，同步核对投放覆盖。')
+        x,y=c['metrics']['spend']
+        unit=(y/w)/(x/v)-1
+        if w>=v:
+            cost_note=f'，单次贵了 {unit:.0%}' if unit>.05 else ''
+            ad_prefix=f'先别加推广出价（推广进店反而从 {v:g} 涨到 {w:g}{cost_note}）；'
+        else:
+            ad_prefix=f'推广进店从 {v:g} 降到 {w:g}，同步查投放是否受限；'
+    if group==0:
+        check_step=f'优先打开{focus}新客视角，核对首屏展示位、{dish}首单券后价以及有没有限购或改价。'
+    elif group==1:
+        check_step=f'优先打开{focus}看老客常点入口、复购券/满减门槛有没有变，以及{dish}有没有限购或改价。'
+    elif c['delta']>0 and c['revenue']<0:
+        check_step=f'优先查{focus}的优惠叠加、商家承担金额和低价单点占比，看清为什么多卖反倒少收钱。'
+    else:
+        check_step=f'优先查{focus}：对照上周同日核对可售时段、商品位置、券后价和优惠门槛。'
+    action_text='明确行动建议：'+ad_prefix+check_step
+
+    parts=[]
+    if customer and cause_text:
+        parts.append('病灶在哪：'+cause_text)
+        parts.append(macro)
+    else:
+        parts.append(macro)
+        if cause_text:
+            parts.append('病灶在哪：'+cause_text)
     if re.search('推广|投放',text) and c['ad']:
-        parts.insert(0,focus+c['ad'][0])
+        parts.insert(0,'推广情况：'+focus+c['ad'][0])
+    if dish_text:
+        parts.append('锁定到具体菜和时段：'+dish_text)
+    parts.append(action_text)
+
     proof=[context]
     for k,x in channels.items():
         proof+=x['proof'] if x else [k+'缺可比日报，未计入结论。']
     if review:
         proof.extend(review(c['metrics']))
-    parts.append('优先查'+focus+'。'+next_step)
     return context+'\n\n'+'\n\n'.join(parts)+DETAIL+'\n'.join(proof),None
 
 
@@ -379,7 +470,7 @@ def assessment(root,rows,a):
         text,_=build(root,rows,dict(scope=s,title=p+' · '+a['title'],signal=code),d)
         front,detail=text.split(DETAIL,1)
         parts=front.split('\n\n')[1:]
-        lead=''.join(parts[:-1])
-        plan=parts[-1]+'下一经营日复查同平台下单率和订单差距。'
+        lead=' '.join(x.split('：',1)[-1] for x in parts[:-1])
+        plan=parts[-1].removeprefix('明确行动建议：')+'下一经营日复查同平台下单率和订单差距。'
         proof.append(detail)
     return dict(role=role,lead=lead,plan=plan,proof='\n'.join(proof))

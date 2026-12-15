@@ -126,7 +126,24 @@ class Daily(unittest.TestCase):
         t=dict(scope='滨江',title='美团 · 分析',feedback='新客还是老客转化率下滑')
         rows={('滨江','美团','2026-01-01'):a,('滨江','美团','2026-01-08'):b}
         ans,_=dx.build(self.root,rows,t,'2026-01-08')
-        self.assertIn('老客下单率影响',ans.split(dx.DETAIL)[0])
+        front=ans.split(dx.DETAIL)[0]
+        self.assertIn('老客下单率影响',front)
+        self.assertIn('大盘情况：',front)
+        self.assertIn('病灶在哪：',front)
+        self.assertIn('明确行动建议：',front)
+        legacy=dict(kind='task',signal='orders',status='待验收',delivery=(
+            '滨江 · 12-14 对比 12-07\n\n淘宝闪购的增长盖住了美团的下滑。\n\n'
+            '美团整体下单率下降主要受老客下单率影响，约占总降幅的 90%。老客进店的人更多了，下单的人反而少了。\n\n'
+            '优先查美团。核对老客常点入口能否直接复购。推广进店没少，暂不建议靠加投补单。\n\n【分岗核查依据】\n'
+            '滨江 · 12-14 对比 12-07\n美团　2026-12-07 与 2026-12-14\n运营经理　订单变化 -3 单，收入变化 +103.97 元。\n'
+            '新客下单率 12.93% → 12.31%（-0.62 个百分点）\n老客下单率 63.93% → 51.47%（-12.46 个百分点）\n'
+            '由下单人数及下单率反推进店人数，新客约 116 → 130 人，老客约 61 → 68 人。合计与整体下单率核对一致。\n'
+            '推广经理　每次推广进店贵了 17%，推广进店没少。推广进店 91 → 130，平均每次推广进店花费 0.99 → 1.15 元。\n'
+            '收入拆解　单均收入变化 +3.71 元，按上周客单折算，单量影响 -85.39 元。\n'
+            '淘宝闪购　2026-12-07 与 2026-12-14\n运营经理　订单变化 +11 单，收入变化 +397.64 元。'))
+        brief=hub.tv.summary(legacy)
+        for label in ('大盘情况：','病灶在哪：','明确行动建议：','+103.97 元','63.93% → 51.47%','91 → 130'):
+            self.assertIn(label,brief)
         del b['old_customer_order_conversion']
         self.assertIsNone(dx.build(self.root,rows,t,'2026-01-08')[0])
 

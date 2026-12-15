@@ -904,7 +904,7 @@ function investigationDetails(card,r){
  if(c){
   const buttons=line(card)
   if(c.decision)button(buttons,'查看已做的调整',()=>effect(c.decision))
-  else if(['已验收','待验收'].includes(c.status))button(buttons,'记录已做的调整',()=>flow('记录已做的调整','填实际做过的事。系统会在第 3、7、14 天对比效果，不会修改门店设置。',{action:'关联实施',id:c.id,rev:c.version},[
+  else if(['已验收','待验收'].includes(c.status))button(buttons,'我已改店，记下看效果',()=>flow('记下已做的调整，后续自动看效果','填你线下实际改了什么（比如调了老客券、起送价或主餐）。系统会在第 3、7、14 天自动对比效果放到「看效果」里，不会修改店铺设置。',{action:'关联实施',id:c.id,rev:c.version},[
     ['start','哪天开始的','date',board.today],['reason','做了什么，为什么','area'],['goal','怎样算有效','area']
    ],()=>tasks('',c.id)))
   for(const mid of c.memory){
@@ -914,8 +914,8 @@ function investigationDetails(card,r){
  }
  if(!p&&!c){if(r.parent)button(card,'补充这家店的资料',()=>ledger(r.scope));return}
  if(!p?.selection&&!['待验收','已验收'].includes(r.status)&&!c?.steps.some(x=>x.task))return
- const choices=fold(card,'下一步可以查什么？')
- sub(choices,'这里只安排检查，不会改商品、活动或预算。')
+ const choices=fold(card,'想针对某一项深查？')
+ sub(choices,'点下面任一项会生成一条专项跟进单继续查证，不会改商品、活动或预算。')
  if(p?.selection){
   sub(choices,p.selection.title+' · '+p.selection.goal+(p.selection.version!==p.version?' · 资料已更新，请再看一次':''))
   button(choices,'跟进单 · '+say(p.selection.status),()=>tasks('',p.selection.task))
@@ -925,14 +925,14 @@ function investigationDetails(card,r){
    const a=node(choices,'div','','entry')
    node(a,'p',explain[opt.skill]||plain(opt.title))
    if(!opt.ready)sub(a,'这项还缺资料，可以先安排检查。')
-   button(a,'继续查这项',()=>flow('安排跟进','会在原任务下新增一条跟进记录。',{action:'选择核查方案',id:p.id,rev:p.rev,version:p.version,option:opt.title},[['goal','要查清什么','area',explain[opt.skill]||opt.benefit]]))
+   button(a,'顺着这项深查',()=>flow('安排专项深查','会在原任务下新增一条跟进单继续查证。',{action:'选择核查方案',id:p.id,rev:p.rev,version:p.version,option:opt.title},[['goal','要查清什么','area',explain[opt.skill]||opt.benefit]]))
   }
  }
  if(c){
   const available=c.steps.filter(x=>!x.task)
   for(const x of c.steps.filter(x=>x.task))button(choices,x.role+' · '+say(x.progress),()=>tasks('',x.task))
   if(available.length&&['已验收','待验收'].includes(c.status)){
-   button(choices,'指定谁来跟进',()=>flow('安排跟进','选一个岗位继续查，任务会出现在列表中。',{action:'岗位跟进',id:c.id,rev:c.version},[['step','交给谁',available.map(x=>[x.id,x.role])]],r=>tasks('',r.id)))
+   button(choices,'拆给指定岗位深查',()=>flow('安排专项深查','选一个岗位继续查，新跟进单会出现在任务列表中。',{action:'岗位跟进',id:c.id,rev:c.version},[['step','交给谁',available.map(x=>[x.id,x.role])]],r=>tasks('',r.id)))
   }
  }
 }

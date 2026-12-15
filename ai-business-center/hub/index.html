@@ -58,6 +58,13 @@ nav input{margin-left:auto;flex:1;max-width:340px;min-width:180px}
 article{padding:clamp(18px,2vw,24px)}
 #detail h2{font-size:19px;font-weight:750;margin-bottom:6px;line-height:1.35}
 #detail pre{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.7;color:var(--ink-2)}
+.brief-card{display:flex;flex-direction:column;gap:8px;margin:10px 0 6px}
+.brief-head{font-size:12.5px;font-weight:650;color:var(--muted);margin-bottom:2px}
+.brief-item{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:11px 14px;font-size:14px;line-height:1.68;color:var(--ink-2)}
+.brief-item.action-item{background:var(--brand-soft);border-color:var(--brand-line);border-left:3.5px solid var(--brand);color:var(--ink)}
+.brief-label{font-weight:750;color:var(--ink);margin-right:2px}
+.brief-item.action-item .brief-label{color:var(--brand)}
+.action-guide{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:10px 14px;margin:14px 0 8px;font-size:12.5px;line-height:1.65;color:var(--muted)}
 .tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:650;line-height:1.2;padding:3px 8px;color:var(--brand);background:var(--brand-soft);border:1px solid var(--brand-line);border-radius:6px;white-space:nowrap}
 .gold{background:var(--amber-soft);color:var(--amber-text);border-color:var(--amber-line)}
 .tag.danger{background:var(--red-soft);color:var(--red-text);border-color:var(--red-line)}
@@ -114,8 +121,26 @@ async function api(body){
  return out
 }
 const categories=['老板偏好','门店','商品','经营决策','经验','系统','推广经验','技术经验']
-const words={待领取:'待安排',待接手:'等人接手',进行中:'正在处理',待验收:'等你确认',待修改:'需要修改',已验收:'已完成',领取:'我来做',进度:'更新进度',交接:'交给别人接手',提交:'提交结果',验收:'确认完成',退回:'退回修改',失效:'不再使用',更新:'修改要求',建单:'保存到任务列表',记忆:'保存要求'}
+const words={待领取:'待安排',待接手:'等人接手',进行中:'正在处理',待验收:'等你确认',待修改:'需要修改',已验收:'已完成',领取:'我来做',进度:'更新进度',交接:'交给别人接手',提交:'提交结果',验收:'看明白了，结单',退回:'退回补充',失效:'不再使用',更新:'修改要求',建单:'保存到任务列表',记忆:'保存要求'}
 const say=k=>words[k]||k
+function renderBrief(parent,text){
+ const blocks=String(text||'').split(/\n\n+/).map(s=>s.trim()).filter(Boolean)
+ const tagRe=/^(大盘情况|病灶在哪|锁定到具体菜和时段|明确行动建议|问题判断|推广情况)：([\s\S]*)$/
+ if(!blocks.some(x=>tagRe.test(x))){node(parent,'pre',text);return}
+ const card=node(parent,'div','','brief-card')
+ for(const block of blocks){
+  const m=block.match(tagRe)
+  if(m){
+   const item=node(card,'div','',m[1]==='明确行动建议'?'brief-item action-item':'brief-item')
+   node(item,'span',m[1]+'：','brief-label')
+   item.append(document.createTextNode(m[2]))
+  }else if(card.childElementCount===0){
+   node(card,'div',block,'brief-head')
+  }else{
+   node(card,'div',block,'brief-item')
+  }
+ }
+}
 // Translate generated summaries only. Original submissions and history stay intact.
 const topics={'经营改善':'订单和收入有什么变化','推广复盘':'推广费花得怎么样','菜品优化':'哪些菜卖得好','毛利排查':'毛利哪里有变化'}
 const plain=text=>String(text??'')
@@ -257,7 +282,7 @@ function show({history,packet,brief}){
   if(['待验收','已验收'].includes(r.status))node(d,'h3','补充答复')
  }
  if(follow&&!r.systemWork&&!followUp)sub(d,(r.holder?r.holder+'负责 · ':'')+'超过 '+follow.due.slice(5,16).replace('T',' ')+' 还没进展时，系统会提醒跟进。')
- if(brief)node(d,'pre',r.signal?plain(brief):brief)
+ if(brief)renderBrief(d,r.signal?plain(brief):brief)
  else if(r.systemWork&&!['系统已完成','已验收','待验收'].includes(r.status))node(d,'pre',r.progress||r.goal)
  const done=['待验收','已验收','系统已完成'].includes(r.status)
  if(done&&!brief&&!r.systemWork&&r.delivery)node(d,'pre',r.parent?plain(r.delivery):r.delivery)
@@ -268,12 +293,13 @@ function show({history,packet,brief}){
  }
  const bar=node(d,'div','','row');bar.id='actions'
  if(!r.systemWork&&r.kind==='task'){
-  const help={'待验收':'结果满意就确认完成。还缺内容就退回，并写下要补什么。确认不会改动店铺。','待领取':'还没人接手。只有打算自己做时，才点「我来做」。','待接手':'请先看下一步需要做什么，再决定是否自己接手。','待修改':'按修改要求补充后，需要重新提交。','进行中':r.holder==='老板'?'你正在负责这件事。做完后请提交结果。':'有人正在处理。只有要更换负责人时，才需要交给别人接手。','已验收':'这件事已结束。想让 AI 以后参考它，可以记下这次的做法。'}
+  const help={'待验收':r.signal?'怎么选（点任何按钮都不会自动改店铺）：有疑问点「还有疑问，接着查」；看完不用再查点「看明白了，结单」；线下真去改店了点「我已改店，记下看效果」；想深挖某一项可展开下方折叠区。':'结果满意点「看明白了，结单」；还缺内容点「退回补充」。确认不会改动店铺。','待领取':'还没人接手。只有打算自己做时，才点「我来做」。','待接手':'AI 查到一半缺资料或已交棒，请先看「下一步」：需要补资料点下方按钮，不需要再查也可以点「我来做」提交说明结掉。','待修改':'按修改要求补充后，需要重新提交。','进行中':r.holder==='老板'?'你正在负责这件事。做完后请提交结果。':'有人正在处理。只有要更换负责人时，才需要交给别人接手。','已验收':'这件事已结单。想让 AI 以后参考这次的做法，点「记住这个做法」存进长期记忆。'}
   if(r.signal)help['待领取']='AI 会自动接手。稍后点刷新看进度，不需要你操作。'
-  if(help[r.status]&&!(followUp&&['待修改','进行中'].includes(r.status)))bar.before(node(d,'p',help[r.status],'sub'))
+  if(help[r.status]&&!(followUp&&['待修改','进行中'].includes(r.status)))bar.before(node(d,'p',help[r.status],'action-guide'))
  }
  const actions={'待领取':['领取'],'待接手':['领取'],'待修改':['领取'],'进行中':r.holder==='老板'?['进度','交接','提交']:['交接'],'待验收':['验收','退回'],'有效':['更新','失效']}
- if(!r.systemWork)for(const [i,a] of (actions[r.status]||[]).entries())button(bar,r.signal&&a==='领取'?'改由我接手':say(a),()=>edit(a,r),i||r.signal&&a==='领取'?'':'primary')
+ const btnLabel=(a,r)=>a==='领取'&&r.signal?'改由我接手':a==='退回'&&r.signal?'还有疑问，接着查':say(a)
+ if(!r.systemWork)for(const [i,a] of (actions[r.status]||[]).entries())button(bar,btnLabel(a,r),()=>edit(a,r),i||r.signal&&a==='领取'?'':'primary')
  if(!r.systemWork&&r.status==='已验收'&&!all.some(x=>x.source?.startsWith(r.id+' · ')))button(bar,'记住这个做法',()=>experience(r))
  if(!r.systemWork&&r.kind==='task')investigationDetails(d,r)
  const more=fold(d,r.delivery?'复制给其他 AI 或下载结果':'复制给其他 AI')
@@ -295,11 +321,11 @@ function show({history,packet,brief}){
 const schema={建单:['scope','title','goal'],记忆:['scope','title','category','content','source'],更新:['content','source'],失效:['note'],进度:['progress','next'],交接:['progress','next'],提交:['delivery'],退回:['note']}
 const labels={scope:'项目或门店',title:'标题',goal:'要做什么',category:'类别',content:'具体要求',source:'谁提出的，或依据什么记录',note:'原因和要求',progress:'已完成的工作',next:'下一步',delivery:'完成了什么（可附链接）'}
 function edit(action,r={}){
- $('heading').textContent=({验收:'确认这项任务已完成？',领取:'你要接手这项任务吗？',交接:'保存进度，交给别人继续做',记忆:'以后希望 AI 怎么做？',建单:'记下要做的事'})[action]||say(action)
- const hint={领取:'接手后，你将成为负责人，需要自己更新进度、提交结果。',交接:'保存后任务会等人接手，不会直接发给某个人。',退回:'写明哪里需要补充，任务会重新打开。',验收:'确认后任务就结束了，不能再修改。不会替你执行报告里的建议。',建单:'这里只记录任务，不会自动派人或启动调查。',提交:'提交后还需要确认结果，任务才会结束。',进度:'只更新记录，任务仍由你负责。',记忆:'保存后，AI 在相关任务里可以参考这条要求。',更新:'保存后按新要求处理，旧内容可以在历史里查看。',失效:'以后不再参考这条要求，历史记录会保留。'}
- if(action==='退回'&&r.signal)hint.退回='写下追问，例如“再查一下14日”或“淘宝闪购呢”。系统会在原单补查双平台日报，超出范围会说明原因。'
+ $('heading').textContent=(action==='退回'&&r.signal?'还有什么疑问？让 AI 接着查':({验收:'看明白了，结束这条待办？',领取:'你要接手这项任务吗？',交接:'保存进度，交给别人继续做',记忆:'以后希望 AI 怎么做？',建单:'记下要做的事'})[action])||say(action)
+ const hint={领取:'接手后，你将成为负责人，需要自己更新进度、提交结果。',交接:'保存后任务会等人接手，不会直接发给某个人。',退回:'写明哪里需要补充，任务会重新打开。',验收:'确认后这条待办就结单清掉了，不会改动美团或淘宝闪购后台。结单后还可以点「记住这个做法」存进长期记忆。',建单:'这里只记录任务，不会自动派人或启动调查。',提交:'提交后还需要确认结果，任务才会结束。',进度:'只更新记录，任务仍由你负责。',记忆:'保存后，AI 在相关任务里可以参考这条要求。',更新:'保存后按新要求处理，旧内容可以在历史里查看。',失效:'以后不再参考这条要求，历史记录会保留。'}
+ if(action==='退回'&&r.signal)hint.退回='直接写追问，比如“查一下 15 日有没有恢复”或“淘宝闪购呢”。提交后不用管，后台 1 分钟内会自动重查并写回这张单。'
  $('actionHelp').textContent=(r.title?titleOf(r)+'。':'')+(hint[action]||'')
- $('save').textContent=say(action);$('fields').replaceChildren();$('error').textContent=''
+ $('save').textContent=action==='退回'&&r.signal?'提交追问，让 AI 查':action==='验收'?'确认结单':say(action);$('fields').replaceChildren();$('error').textContent=''
  for(const k of schema[action]||[]){
   const label=node($('fields'),'label',labels[k])
   const el=node(label,k==='category'?'select':['scope','title','source'].includes(k)?'input':'textarea','')
