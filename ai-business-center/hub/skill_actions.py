@@ -1,5 +1,6 @@
 """Local business operations. Every entry below is explicitly registered, never evaluated from text."""
 import csv
+import json
 from collections import Counter,defaultdict
 from datetime import date,datetime,timedelta
 from decimal import Decimal,ROUND_CEILING
@@ -759,6 +760,36 @@ def phone(c):
     v=c.v
     need(v['设备已绑定'],'先核绑定设备')
     return v['连接']+'，'+table([k+('推进' if v[k+'后']>v[k+'前'] else '未推进，请核实采样间隔') for k in ('扫描','上报')])+'。私聊实际收发需单独核实'
+
+@register('notify-audit',TECH,'只读统计企微群机器人送达回执、未确认发送与本地汇总归档，不补发不重发')
+def notify_audit(c):
+    def read_jsonl(rel):
+        path=c.root/'outputs'/rel
+        if not path.is_file():return []
+        rows=[]
+        for line in path.read_text(errors='replace').splitlines():
+            try:
+                obj=json.loads(line)
+                if isinstance(obj,dict):rows.append(obj)
+            except ValueError:pass
+        return rows
+    sent=read_jsonl('ops_notify/'+c.d+'.jsonl')
+    digest=read_jsonl('ops_digest/'+c.d+'.jsonl')
+    need(sent or digest,'缺指定日企微通知与汇总归档记录')
+    if sent:c.source('企微通知发送记录')
+    if digest:c.source('企微汇总归档记录')
+    ok=sum(1 for r in sent if r.get('delivered') is True)
+    unconfirmed=len(sent)-ok
+    heads={}
+    for r in sent:
+        head=re.sub(r'https?://\S+','',str(r.get('text','')).splitlines()[0] if r.get('text') else '').strip()[:36] or '无标题'
+        heads[head]=heads.get(head,0)+1
+    dups=[(k,n) for k,n in heads.items() if n>1]
+    parts=[f'{c.d} 企微记录 {len(sent)} 条，成功回执 {ok} 条，未确认或失败 {unconfirmed} 条']
+    if digest:parts.append(f'本地汇总归档 {len(digest)} 条（归档不等同企微送达）')
+    if dups:parts.append('重复提醒 ' + '、'.join(f'{k}({n}次)' for k,n in dups[:5]))
+    else:parts.append('未见完全同标题重复发送')
+    return '；'.join(parts)+'。私聊与回放估算另计'
 
 @register('hub-handoff',GM,'只取本店最新版本、状态及下一步，不接管他人任务')
 def handoff(c):

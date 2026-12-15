@@ -286,7 +286,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     click('运营工具')
     page.wait_for_selector('.skillbox h2:has-text("你想做什么？")')
     selector=page.get_by_label('技能名称')
-    assert selector.locator('option').count()==79
+    assert selector.locator('option').count()==80
     selector.select_option('sales-daily')
     page.get_by_label('技能门店').select_option('望京')
     click('查看结果')

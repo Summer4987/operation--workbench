@@ -54,6 +54,8 @@ class Skills(unittest.TestCase):
         write('bid_ai/'+d+'-lunch',day=d,mode='live',meal='lunch',rows={'mt:k':dict(bid=60,base=50,samples=4)})
         write('promo_budget_result/latest',generated_at=now,period='午餐',platforms=dict(meituan=dict(failed_stores=[s])))
         write('realtime_order_income/latest',generated_at=now,status='ok',target_stores=[s],items=[dict(base,orders=8,income=180)])
+        (self.root/'outputs/ops_notify').mkdir(parents=True,exist_ok=True)
+        (self.root/'outputs/ops_notify'/(d+'.jsonl')).write_text(json.dumps(dict(at=now,channel='webhook',delivered=True,output='ok',text='【早报】当日经营汇总'),ensure_ascii=False)+'\n')
         self.rows={(st,p,ix.shift(d,-i)):dict(income=250,orders=10,spend=20,promo_visits=60,roi=4) for st in [s,'清河'] for i in range(100)}
 
     def body(self,key):
@@ -65,7 +67,7 @@ class Skills(unittest.TestCase):
         return hub.run(b,self.private,True)
 
     def test_all(self):
-        self.assertEqual(len(sc.registry()),79)
+        self.assertEqual(len(sc.registry()),80)
         before=len(hub.latest(self.db))
         with patch('insights.read',return_value=(self.rows,[])):
             for key in sc.registry():
@@ -92,7 +94,7 @@ class Skills(unittest.TestCase):
                     if key=='settlement-check':self.assertIn('差额 0 元',r['text'])
                     if key=='dish-sales':self.assertIn('14 份',r['text'])
                     if key=='promo-pace':self.assertIn('120.0%',r['text'])
-        self.assertEqual(len(self.api({'action':'技能中心'})['history']),79)
+        self.assertEqual(len(self.api({'action':'技能中心'})['history']),80)
         self.assertEqual(len(hub.latest(self.db)),before)
 
     def review(self,r):

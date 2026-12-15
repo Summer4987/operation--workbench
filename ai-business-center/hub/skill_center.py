@@ -15,7 +15,7 @@ from skill_actions import ACTIONS, Context, Missing, need, crosscheck
 
 MODES={
     '草稿':'appeal-draft dish-copy dish-photo image-fit new-banner review-draft store-header',
-    '只读':'bad-reviews campaign-list chat-collect decor-check discount-list login-health menu-collect menu-compare menu-price-audit menu-verify order-lines page-collect promo-balance promo-pace promo-trouble qwai-phone-health review-pending sales-history sales-now store-directory store-score',
+    '只读':'bad-reviews campaign-list chat-collect decor-check discount-list login-health menu-collect menu-compare menu-price-audit menu-verify notify-audit order-lines page-collect promo-balance promo-pace promo-trouble qwai-phone-health review-pending sales-history sales-now store-directory store-score',
     '分析':'basket-price campaign-price chat-quality coupon-profit dish-match dish-material dish-mix dish-orders dish-profit dish-sales fleet-audit issue-tags launch-review margin-drag meal-sales menu-audit month-review order-margin promo-review promo-roi promo-stack refund-audit sales-daily settlement-check slow-dishes store-compare store-deep-review store-diagnosis ticket-change',
     '预览':'batch-plan campaign-gate campaign-sync decor-sync full-reduction menu-availability menu-category menu-create menu-sync menu-update new-launch packing-fee promo-bid promo-budget promo-opening region-price store-launch',
     '受控':'budget-retry platform-access platform-export platform-recover',
