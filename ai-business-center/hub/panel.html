@@ -110,6 +110,61 @@ function ledger(name){
  $('ledger').scrollIntoView()
 }
 const openPromo=new Set()
+function finding(p,a){
+ const report=a.analysis
+ if(!report){sub(p,'等待完整日报和岗位核查。'+a.check);return}
+ node(p,'div',report.lead)
+ node(p,'strong','建议　'+report.plan)
+ sub(p,report.role+' · 已核算，待验证处理效果')
+ node(fold(p,'展开依据和口径'),'pre',report.proof)
+}
+function nextAction(p,w){
+ node(p,'div',w.finding)
+ node(p,'strong','建议　'+w.plan)
+ sub(p,w.role+' · '+w.at.slice(5,16).replace('T',' ')+' 核查')
+}
+function promotionReview(b,r){
+ const lunch=r.meal==='lunch',meal=lunch?'午餐':'晚餐'
+ const area=panel(b,r.day.slice(5)+' · '+meal+'推广复盘')
+ sub(area,(r.at?'正式复盘 · '+r.at:'收餐快照 · 预计 '+(lunch?'13:15':'20:15')+' 更新正式复盘')+
+  (lunch?' · 午餐截至收餐累计':' · 晚餐按午餐收餐后新增消耗和计划计算，含餐间消耗'))
+ const cols=node(area,'div','','promoCols'),yuan=n=>n==null?'—':fmt(n/100,2)
+ for(const [p,x] of Object.entries(r.reports)){
+  const box=node(cols,'section','','promoBox'),head=line(box,true)
+  node(head,'strong',p);node(head,'small','可比 '+x.rows.length+'/16 店')
+  if(x.plan){
+   const score=line(box,true)
+   node(score,'b','¥'+yuan(x.spend))
+   node(score,'span','计划 ¥'+yuan(x.plan)+' · '+fmt(x.spend/x.plan*100,1)+'%')
+   node(node(box,'div','','promoTrack'),'i','').style.width=Math.min(100,x.spend/x.plan*100)+'%'
+   const low=x.rows.filter(a=>a.gap<=-500),high=x.rows.filter(a=>a.gap>=500).reverse()
+   node(box,'div',(x.spend<x.plan?'少花 ':x.spend>x.plan?'多花 ':'与计划一致')+(x.spend===x.plan?'':yuan(Math.abs(x.spend-x.plan))+' 元'))
+   if(!low.length&&!high.length)sub(box,'可比门店花费均接近计划。')
+   for(const [list,label] of [[low,'未达计划'],[high,'超计划']])if(list.length){
+    node(box,'strong',label+' · '+list.map(a=>a.name).join('、'),'neg')
+    const a=list[0]
+    node(box,'div',a.name+'偏差最大。'+(a.assignment?a.assignment.finding+a.assignment.plan:promoAction(a)))
+   }
+   const checks=x.rows.filter(a=>a.assignment)
+   if(checks.length){
+    const issues=fold(box,'推广经理 · 各店原因和处理建议')
+    for(const a of checks){
+     const item=node(issues,'div','','entry')
+     node(item,'b',a.name);nextAction(item,a.assignment)
+    }
+   }
+   const detail=fold(box,'查看'+p+'逐店复盘')
+   grid(detail,['门店','实耗','计划','差额','调价确认','核查结果','时间'],x.rows.map(a=>[a.name,yuan(a.spend),yuan(a.plan),yuan(a.gap),a.edits??'—',a.label,a.at]))
+  }else sub(box,'上个餐段暂缺可比收餐记录，未将缺失金额算作零。')
+  if(x.excluded.length)sub(box,'未计入　'+x.excluded.map(a=>a.name+'（'+a.label+(a.spend?'，已花 ¥'+yuan(a.spend):'')+'）').join('、'))
+ }
+}
+function promoAction(a){
+ if(a.label==='余额耗尽')return '先核对余额耗尽时间和恢复状态，再评估调价效果。'
+ if(a.label.includes('封顶'))return '出价到顶后仍落后，先看可投时长和流量，不建议继续追价。'
+ if(a.label.includes('不增'))return '收餐前连续读数不增，先对照投放状态和平台更新时间。'
+ return a.gap<0?'对照开场与收餐前的消耗，定位何时开始落后，再评估下餐开场价。':'核对提前消耗集中的时段，评估下餐是否应放缓前段投放。'
+}
 function promotionHome(b,reports={}){
  const area=panel(b,'实时推广 · 直营 5 家＋加盟 11 家')
  sub(area,'今天累计花费与分时目标对比，仅汇总有近期读数和目标的在投门店。暂停、待核实和超过 15 分钟的读数单列。')
@@ -170,8 +225,8 @@ function changesHome(b,groups){
   node(name,'small',a.scope+' · 比'+a.base+'同期')
   node(name,'span',a.zero?'平台零单':a.trend||(a.risk?'重点核查':'增长'),'tag '+(a.risk?'gold':''))
   node(row,'strong',signed(a.orders)+' 单　'+(a.income>0?'+':'')+fmt(a.income,2)+' 元',a.income<0?'neg':'pos')
-  node(item,'div',a.reason)
-  node(item,'strong',a.action)
+  if(a.assignment)nextAction(item,a.assignment)
+  else{node(item,'div',a.reason);node(item,'strong',a.action)}
   if(a.evidence)sub(fold(item,'查看判断依据'),a.evidence)
  }
  if(groups.some(g=>g.base&&!g.stale)){
@@ -198,6 +253,7 @@ function dailyHome(b){
  const {today,day,live:l={},chat:c={},direct={},franchise={}}=briefData
  if(!today){node(b,'p','经营数据暂时无法读取，请刷新。','neg');return}
  const dateTime=s=>s?.slice(5,16).replace('T',' ')||'未更新'
+ if(tab==='今日')briefData.recap?promotionReview(b,briefData.recap):promotionHome(b,briefData.promotion)
  const top=line(b,true)
  node(top,'h2',tab==='今日'?today.slice(5)+' · 今日经营':day.slice(5)+' · 昨日复盘')
  const salesScope=l.franchiseOnly?'加盟店 · ':''
@@ -219,7 +275,6 @@ function dailyHome(b){
  stat('直营 5 店 · 今天收入（元）',fmt(pos?.income,2),stamp)
  sub(b,'每分钟自动检查更新。10:30 起采集，午晚高峰每半小时一次，下午每小时一次，最后一轮 20:00。')
  changesHome(b,groups)
- promotionHome(b,briefData.promotion)
  return
  }
  const y=board.trend?.find(x=>x.day===day)
@@ -262,7 +317,8 @@ function dailyHome(b){
   node(row,'strong',x.store+' · '+x.platform+(x.stars?' · '+x.stars+' 星':''))
   node(row,'span',label,x.urgent||x.reply===false?'tag gold':'tag')
   node(block,'div',[x.food,x.topic||'需查看原评价或附图'].filter(Boolean).join(' · '))
-  if(!x.urgent&&x.topic)sub(block,x.check)
+  if(x.assignment){node(block,'div',x.assignment.plan);sub(block,x.assignment.role+' · 已核查反馈，售后结果另核')}
+  else if(!x.urgent&&x.topic)sub(block,x.check)
  }
  for(const [name,count] of groupCount)node(left,'strong',name+'有 '+count+' 组反馈，建议一起复查。')
  for(const x of chats)entry(left,x,x.response)
@@ -275,7 +331,8 @@ function dailyHome(b){
   for(const a of board.alerts||[])if(a.day===day){
    const r=node(summary,'div','','entry')
    button(r,a.store+' · '+a.platform,()=>profile(a.store),'link')
-   node(r,'div',plain(a.evidence));sub(r,plain(a.check))
+   finding(r,a)
+   if(a.task)button(r,'查看原调查单',()=>refresh(a.task,true),'link')
   }
  }else sub(summary,'昨日报表还未更新。')
 }
@@ -299,6 +356,14 @@ function draw(){
   const waiting=all.filter(t=>t.signal&&t.feedback&&(t.status==='待修改'||t.status==='进行中'&&t.holder==='经营调查员')).length
   node(header,'h2',waiting?'AI 正在处理 '+waiting+' 条追问'+(n?'，另有 '+n+' 件等你确认':''):n?'今天有 '+n+' 件新进展等你确认':'今天没有新增的待确认事项')
   button(header,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
+  if(briefData.assignments?.length){
+   const orders=fold(b,'岗位核查单 · 当日波动、推广和顾客反馈')
+   for(const w of briefData.assignments){
+    const item=node(orders,'div','','entry')
+    node(item,'b',w.day.slice(5)+' · '+w.store+' · '+w.platform+' · '+w.kind)
+    nextAction(item,w)
+   }
+  }
   for(const issue of board.issues||[])sub(b,plain(issue))
   if(!teamData.plans)sub(b,'暂时无法读取调查记录，请刷新后再试。')
   return
@@ -346,13 +411,7 @@ function draw(){
   signals(b)
   allStores(b)
   graph(fold(b,'最近 14 天的订单变化'),board.trend)
-  if(director.minor?.length){
-   const minor=fold(b,'每单收入等其他变化')
-   for(const x of director.minor){
-    node(minor,'b',x.store+x.platform+' · '+plain(x.reason))
-    for(const j of x.jobs)sub(minor,j.title+' · '+plain(j.detail))
-   }
-  }
+
  }
 
 }
@@ -387,7 +446,7 @@ function graph(p,t){
  grid(details,['日期','订单','收入','订单毛利','推广花费'],[...t].reverse().map(r=>[r.day,fmt(r.orders),fmt(r.income,2),fmt(r.profit,2),fmt(r.spend,2)]))
 }
 function allStores(b){
- const table=panel(b,'门店经营概览')
+ const table=fold(b,'门店经营概览')
  sub(table,'按收入较上周同日的变化金额排序。金额单位为元，缺失项显示为 —，点击店名查看档案。')
  const diff=x=>x.current.income!=null&&x.before.income!=null?x.current.income-x.before.income:Infinity
  grid(table,['门店','订单','订单变化','收入','收入变化额','订单毛利','推广花费','异常数'],[...board.profiles].sort((a,b)=>diff(a)-diff(b)).map(x=>[
@@ -397,8 +456,9 @@ function stores(b){
  const x=board.profiles.find(x=>x.store===store),row=line(b,true)
  for(const a of board.alerts.filter(a=>a.store===store))signal(b,a)
  button(row,'＋ 记录一项调整',()=>newDecision(store),'primary')
- metrics(b,x.trend)
- const table=panel(b,store+' · 美团和淘宝闪购对比')
+ if(!board.alerts.some(a=>a.store===store))sub(b,board.issues.length?'先核对报表覆盖，再判断门店表现。':'日报没有触发重点问题。继续观察两个平台的订单和收入。')
+ metrics(fold(b,'查看经营指标'),x.trend)
+ const table=fold(b,store+' · 美团和淘宝闪购对比')
  sub(table,'只统计带评分的评价，推广回报为估算值。')
  const fields={orders:'订单',income:'收入',profit:'订单毛利',spend:'推广花费',roi:'估算推广回报',impressions:'曝光',visit_conversion:'进店率',order_conversion:'下单率',new_customer_orders:'新客单',old_customer_orders:'老客单',rating:'评价均分',samples:'有评分的评价数',negative:'差评数'}
  const show=(k,v)=>k.endsWith('conversion')&&v!=null?fmt(v*100,2)+'%':fmt(v,['income','profit','spend','roi','rating'].includes(k)?2:0)
@@ -464,8 +524,15 @@ function decisions(b){
   node(x,'pre',d.reason);node(x,'h3','判断标准');node(x,'pre',d.goal)
   const rows=[[d.scope,fmt(r.before,2),fmt(r.after,2),percent(r.delta)]]
   if(d.control)rows.push([d.control+'（对照）',fmt(r.controlBefore,2),fmt(r.controlAfter,2),percent(r.controlDelta)])
-  grid(x,[labelsMetric[d.metric],'上周同期','观察期','变化'],rows)
-  if(r.diff!=null)sub(x,'相对对照店变化 '+r.diff+' 个百分点')
+  if(!d.closed){
+   const state=r.delta==null?'同口径样本不足，先补齐观察期。':labelsMetric[d.metric]+(r.delta>0?'上升':r.delta<0?'下降':'持平')+
+     (r.diff==null?'。缺少可比对照，暂不归因于调整。':r.diff>0?'，表现好于对照店。':'，没有跑赢对照店。')
+   node(x,'strong',state)
+   sub(x,r.n<d.days?'等完整观察期再判断，不提前推广。':'对照原定目标复核，同时检查毛利和顾客反馈，再决定是否保留。')
+  }
+  const data=fold(x,'查看效果对比')
+  grid(data,[labelsMetric[d.metric],'上周同期','观察期','变化'],rows)
+  if(r.diff!=null)sub(data,'相对对照店变化 '+r.diff+' 个百分点')
   const c=teamData.cases?.find(item=>item.decision===d.id)
   if(c)trackResult(fold(x,'第 3、7、14 天的变化'),c)
   if(d.closed){node(x,'h3','效果总结 · 已保存');node(x,'pre',d.conclusion)}
@@ -480,7 +547,7 @@ function signal(b,a){
  node(head,'h2',a.store+' · '+a.platform+' · '+plain(a.title))
  const task=all.find(t=>t.scope===a.store&&(t.title===a.platform+' · '+a.title||(t.signal===a.code&&t.title.startsWith(a.platform+' · ')))&&t.kind==='task'&&(t.status!=='已验收'||t.observed===a.day))
  node(head,'span',task?statusOf(task):'待核对',task?'tag':'tag gold')
- node(x,'p',plain(a.evidence));sub(x,plain(a.check))
+ finding(x,a)
  const r=line(x)
  if(!storeView)button(r,'看这家店的数据',()=>profile(a.store))
  if(task)button(r,'查看任务',()=>tasks('',task.id),'primary')
@@ -496,8 +563,8 @@ function modelButtons(r,request){
 function signals(b){
  const p=panel(b,'需要关注的门店')
  const rules=fold(p,'哪些问题会自动排查？')
- sub(rules,'每天 10:55 后，日报齐了就查，最多查 3 项。优先看毛利为负、有两条以上差评，或连续三天掉单的店。')
- sub(rules,'连续三天比上周少单，合计少两成以上且上周至少 30 单，会安排排查。单日少两成以上、下单率下降至少 5 个百分点且上周同一天至少 20 单，也会排查。每单收入下降 15% 且两天各有至少 20 单时只提醒。')
+ sub(rules,'每天 10:55 后，日报齐了逐项派单，同店同平台的同一问题续查原单。优先看毛利为负、有两条以上差评，或连续三天掉单的店。')
+ sub(rules,'连续三天比上周少单，合计少两成以上且上周至少 30 单，会安排排查。单日少两成以上、下单率下降至少 5 个百分点且上周同一天至少 20 单，也会排查。每单收入下降 15% 且两天各有至少 20 单时由运营和产品联合排查。')
  sub(rules,'有评价的报表 '+board.reviewStores+'/'+board.trend.at(-1).expected+' 份。没有评价的店，暂时无法判断有没有差评。')
  if(board.notices?.length){
   const log=fold(p,'最近的通知')

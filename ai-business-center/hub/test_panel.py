@@ -41,12 +41,20 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         page.locator('#save').click()
         page.locator('#modal').wait_for(state='hidden')
     page.wait_for_selector('#business :text("当日异常波动")')
+    assert '推广' in page.locator('#business article').first.inner_text()
+    page.evaluate('''()=>{
+      briefData.recap={day:"2026-12-14",meal:"dinner",at:"20:15",reports:{美团:{plan:10000,spend:9000,excluded:[],rows:[{name:"清河",gap:-1000,label:"未达计划",edits:3}]}}}
+      draw()
+    }''')
+    assert '晚餐推广复盘' in page.locator('#business article').first.inner_text()
+    assert '清河偏差最大' in page.inner_text('#business')
     assert '昨日中差评' not in page.inner_text('#business')
     click('昨日复盘')
     page.wait_for_selector('#business :text("昨日中差评")')
     assert '当日异常波动' not in page.inner_text('#business')
     click('今日经营')
     page.evaluate('''()=>{
+      briefData.recap=null
       briefData.changes=[{at:"11:31",base:"12-08 11:32",days:7,alerts:[{name:"清河",risk:true,trend:"差距扩大",orders:-6,income:-175,reason:"美团少了 6 单",action:"核对主餐",evidence:"本段新增 2 单"}]}]
       briefData.live={at:"2026-12-15 11:31",stores:{安贞:22},franchiseOnly:true,orders:22,income:420}
       briefData.promotion={美团:{at:"11:30",spend:2000,plan:3000,count:1,rows:[

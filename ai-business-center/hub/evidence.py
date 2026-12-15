@@ -37,7 +37,10 @@ def orders(root,s,p,d):
             if dish and len(dish)<=40 and not re.search(r'\d{6}|http|[@<>]',dish) and i['quantity']>0:
                 dishes[dish]+=i['quantity']
                 prices.setdefault(dish,[]).append(float(Decimal(i['line_amount'])/i['quantity']))
-    return dict(n=len(good),total=len(parsed),refund=sum(x['refunded'] for x in parsed),
+    values=[float(x['income']) for x in good]
+    return dict(middle=median(values) if values else None,maxIncome=max(values,default=None),
+                tail=sum(max(0,v-60) for v in values)/len(values) if values else None,
+                n=len(good),total=len(parsed),refund=sum(x['refunded'] for x in parsed),
                 cancel=len(parsed)-len(good),dishes=dishes,prices={k:median(v) for k,v in prices.items()},
                 income=round(float(sum(Decimal(x['income']) for x in good)),2),at=doc['captured_at'][:16])
 

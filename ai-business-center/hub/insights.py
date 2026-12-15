@@ -78,7 +78,7 @@ def read(root, day, stores=STORES):
                         rows[k]={}
                         issues.append(f'{s} {p} {d} 日报重复，已排除')
                         continue
-                    rows[k]={m:number(r.get(m)) for m in ('orders','income','impressions','visit_conversion','order_conversion','new_customer_orders','old_customer_orders','new_customer_order_conversion','old_customer_order_conversion')}
+                    rows[k]={m:number(r.get(m)) for m in ('orders','income','customer_paid','customer_paid_orders','impressions','visit_conversion','order_conversion','new_customer_orders','old_customer_orders','new_customer_order_conversion','old_customer_order_conversion')}
     for k,group in reviews.items():
         if k in rows:
             rows[k].update(samples=len(group),negative=sum(x[1] for x in group),rating=round(sum(x[0] for x in group)/len(group),2))

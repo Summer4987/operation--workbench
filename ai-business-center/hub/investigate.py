@@ -195,7 +195,14 @@ def finish(db,h,tasks,root,ai):
                 cache[d]=ix.read(root,d)[0]
             res=report(cache[d],t)
             import diagnosis
-            res['analysis']=diagnosis.build(root,cache[d],t,d)[0]
+            if t['signal'] in ('ticket','profit','review'):
+                p=t['title'].split(' · ')[0]
+                item=next((a for a in ix.diagnose(cache[d],t['scope'],p,d) if a['code']==t['signal']),None)
+                if item:
+                    brief=diagnosis.assessment(root,cache[d],item)
+                    res['analysis']=brief['lead']+'\n\n'+brief['plan']+diagnosis.DETAIL+brief['proof']
+            else:
+                res['analysis']=diagnosis.build(root,cache[d],t,d)[0]
             items.append((t,res))
         except (OSError,ValueError,KeyError):
             with db:

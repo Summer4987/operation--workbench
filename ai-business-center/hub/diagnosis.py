@@ -304,3 +304,82 @@ def build(root,rows,t,d,review=None):
         proof.extend(review(c['metrics']))
     parts.append('优先查'+focus+'。'+next_step)
     return context+'\n\n'+'\n\n'.join(parts)+DETAIL+'\n'.join(proof),None
+
+
+def ticket(root,s,p,days,a,b):
+    """Separate basket value, payout and large-order effects without exporting orders."""
+    proof=[]
+    paid=all(x.get('customer_paid_orders')==x['orders'] and (x.get('customer_paid') or 0)>0 for x in (a,b))
+    unit=[x['income']/x['orders'] for x in (a,b)]
+    lead='每单收入减少，新增订单不足以弥补损失。' if b['orders']>a['orders'] and b['income']<a['income'] else '每单收入下降。'
+    plan='先把单人餐、多人餐分开复核，再决定是否改套餐。'
+    if paid:
+        prices=[x['customer_paid']/x['orders'] for x in (a,b)]
+        proof.append(f'顾客单均实付 {prices[0]:.2f} → {prices[1]:.2f} 元，商家单均收入 {unit[0]:.2f} → {unit[1]:.2f} 元。')
+        if prices[0]-prices[1] >= (unit[0]-unit[1])*.5:
+            lead+='顾客每单实付也明显降低，先从购买组合查起。'
+            plan='对比单人餐与多人餐的销量占比，先测试主餐搭配加购，跟踪单均实收和下单率。'
+        else:
+            lead+='顾客实付的变化解释不了大部分落差，优先核对实付到商家收入之间的扣减。'
+            plan='分开核对商家承担的优惠和平台扣费，再决定是否收窄叠券范围。'
+    old,new=[x.get('old_customer_orders') for x in (a,b)]
+    fresh=[x.get('new_customer_orders') for x in (a,b)]
+    if None not in (old,new,*fresh) and new>old and fresh[1]<=fresh[0]:
+        lead+='老客下单人数增加，新客没有增加。'
+        plan='优先复核老客常点套餐和复购券，试配加购选项，观察老客单均实收和下单率。'
+    if abs(b['income']-a['income'])<=.02*a['income'] and b['orders']>a['orders']:
+        lead=lead.replace('每单收入减少，新增订单不足以弥补损失。','单量增加，收入却基本持平。')
+    try:
+        left,right=[evidence.orders(root,s,p,d) for d in days]
+        if (not left or not right or left['at'][11:13]!=right['at'][11:13] or
+                any(e['n']!=x['orders'] for e,x in [(left,a),(right,b)])):
+            return lead,plan,proof+['缺同店同期可比订单明细，不判断具体单品或优惠。']
+        for x,e in [(a,left),(b,right)]:
+            proof.append(f"订单样本收入 {e['income']:.2f} 元，日报 {x['income']:.2f} 元。中位数和大单只用于观察结构。")
+        old,new=left['middle'],right['middle']
+        proof.append(f"有效订单收入中位数 {old:.2f} → {new:.2f} 元，单笔最高 {left['maxIncome']:.2f} → {right['maxIncome']:.2f} 元。")
+        if new>=old*.98 and left['tail']-right['tail']>=(unit[0]-unit[1])*.5:
+            lead='上周的大额订单抬高了对照基数。这次普通订单的收入中位数基本稳定或更高，不能据此认定全店卖便宜了。'
+            plan='将大单单列，回查团餐与多人餐来源。常规套餐先维持，下一轮看普通订单中位数和大单回流。'
+            proof.append('以每笔超过 60 元的部分做敏感性核算，其单均差额超过日报单均降幅的一半。')
+        elif new<old*.9:
+            lead+='订单收入中位数也在下降，普通订单同样受影响。'
+            common=left['dishes'].keys() & right['dishes'].keys()
+            if common:
+                dish=max(sorted(common),key=lambda k:right['dishes'][k]/right['n']-left['dishes'][k]/left['n'])
+                if right['dishes'][dish]/right['n']-left['dishes'][dish]/left['n']>.08:
+                    lead+=f'「{dish}」每百单销量上升，值得优先核对。'
+                    plan=f'把「{dish}」的单点、套餐和用券订单分开核算。若低价单点增加，先测试搭配加购，复查单均实收和毛利。'
+    except (AssertionError,ValueError,TypeError,KeyError,IndexError,ArithmeticError,OSError,AttributeError):
+        proof.append('订单明细核对未通过，仅采用日报。')
+    return lead,plan,proof
+
+
+def assessment(root,rows,a):
+    s,p,d=a['store'],a['platform'],a['day']
+    days=(ix.shift(d,-7),d)
+    left,right=[rows[s,p,x] for x in days]
+    code=a['code']
+    proof=[a['evidence']]
+    role='运营经理'
+    if code=='ticket':
+        role='运营经理、产品经理'
+        lead,plan,details=ticket(root,s,p,days,left,right)
+        proof+=details
+    elif code=='profit':
+        lead='订单毛利为负，继续放量存在扩大亏损的风险。'
+        plan='先核成本模板和退单，再按菜品找负毛利组合。确认后再评估优惠门槛，次日复查订单毛利。'
+    elif code=='review':
+        info=evidence.reviews(root,s,p,d) or ''
+        proof.append(info)
+        lead='顾客反馈集中在'+info.split('。')[-1] if '。' in info and '未匹配' not in info else '同平台多条低分，需逐条核对原评价。'
+        plan='按商品与履约分派，优先处理未回复和食安线索，核对售后结果及次日同类反馈。'
+    else:
+        role='运营经理、推广经理、产品经理'
+        text,_=build(root,rows,dict(scope=s,title=p+' · '+a['title'],signal=code),d)
+        front,detail=text.split(DETAIL,1)
+        parts=front.split('\n\n')[1:]
+        lead=''.join(parts[:-1])
+        plan=parts[-1]+'下一经营日复查同平台下单率和订单差距。'
+        proof.append(detail)
+    return dict(role=role,lead=lead,plan=plan,proof='\n'.join(proof))

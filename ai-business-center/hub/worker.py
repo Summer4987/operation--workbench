@@ -23,8 +23,13 @@ def work(db,force=False):
         db.execute('BEGIN IMMEDIATE')
         reliability.fallback(db,hub,PRODUCTION,stamp)
     reliability.notify(db,hub,lambda text:investigate.send_live(PRODUCTION,text))
+    import dispatch
+    dispatch.process(db,PRODUCTION,stamp)
     board=center.read(db,'board',{})
-    if force or not board or board['updated'][:10]!=stamp[:10] or datetime.fromisoformat(stamp)-datetime.fromisoformat(board['updated'])>=timedelta(minutes=30):
+    pending=(not board.get('issues') and stamp[11:16]>='10:55'
+             and any('analysis' not in a for a in board.get('alerts',[])))
+    if (force or not board or pending or board['updated'][:10]!=stamp[:10]
+            or datetime.fromisoformat(stamp)-datetime.fromisoformat(board['updated'])>=timedelta(minutes=30)):
         try:
             with db:
                 center.refresh(db,PRODUCTION,hub,stamp)

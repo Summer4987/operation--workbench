@@ -1,0 +1,117 @@
+"""Read-only role assignments for recurring signals. No platform writes or owner approvals."""
+import hashlib
+import json
+from datetime import datetime
+
+import center
+import daily_brief
+import intraday
+import promotion
+
+
+def read(root,stamp):
+    at=datetime.fromisoformat(stamp)
+    brief=daily_brief.read(root,stamp[:10])
+    brief['promotion']=promotion.read(root.parent.parent,at)
+    brief['recap']=promotion.recap(root,root.parent.parent,at)
+    folder=root/'outputs/realtime_order_income'
+    brief['changes']=[intraday.scan(folder,at,brief['promotion'],direct) for direct in (False,True)]
+    return brief
+
+
+def sources(b):
+    for g in b['changes']:
+        for a in g['alerts']:
+            if a['risk']:
+                yield (b['today'],'当日波动',a['name'],'双平台','运营经理'),a
+    for k in ('direct','franchise','chat'):
+        for a in b[k].get('rows',[]):
+            yield (b['day'],'客诉' if k=='chat' else '中差评',a['store'],a['platform'],
+                   '运营经理、产品经理' if a['urgent'] or a['food'] else '运营经理'),a
+    recap=b['recap']
+    reports=recap['reports'] if recap else b['promotion']
+    for p,r in reports.items():
+        for a in r.get('rows',[]):
+            if a.get('gap') is None or (abs(a['gap'])<500 and a['label'] in ('正常','接近计划')):
+                continue
+            meal=recap['meal'] if recap else ('lunch' if r['at']<'16:00' else 'dinner')
+            yield ((recap or {}).get('day',b['today']),('午餐' if meal=='lunch' else '晚餐')+'推广',
+                   a['name'],p,'推广经理'),a
+
+
+def identify(key,a):
+    # One active ticket per store, channel and issue. A changed reading replaces its conclusion.
+    identity=key+(a.get('food',''),a.get('topic',''))
+    key_id=hashlib.sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()[:16]
+    facts={k:v for k,v in a.items() if k not in ('at','assignment','response','reply','blocked','stars')}
+    token=hashlib.sha256(json.dumps(facts,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+    return key_id,token
+
+
+def solve(key,a):
+    day,kind,store,p,role=key
+    if kind=='当日波动':
+        verify='下一轮核对该平台能否恢复接单。' if a['zero'] else '下一轮复查订单和收入缺口是否收窄。'
+        return a['reason'],a['action']+verify
+    if kind in ('客诉','中差评'):
+        finding=(a['food']+' · ' if a['food'] else '')+(a['topic'] or '低分评价缺少可分类文字')
+        if a['urgent']:
+            follow='优先留存凭证并核对同批次记录，跟进顾客处理结果。'
+        elif '延误' in finding:
+            follow='分清出餐和配送用时，按超时环节调整高峰交接。'
+        elif '漏送' in finding or '餐具' in finding:
+            follow='在封袋前逐项复点，下一班复核同类反馈。'
+        elif '新鲜度' in finding:
+            follow='对照同批次门店，复查切配时间和报损记录。'
+        else:
+            follow='核实顾客诉求和处理结果，次日回查是否再发生。'
+        return finding,a['check']+'。'+follow
+    label=a['label']
+    if label=='余额耗尽':
+        return '当餐余额耗尽，不能用停花判断出价效果。','核对耗尽时间和余额恢复情况，下餐开场前再检查。'
+    if '封顶' in label:
+        return '已到出价上限，消耗仍落后。','优先查可投时长与曝光机会，避免继续追价。'
+    if '不增' in label:
+        return '连续多轮花费没有增加。','核对计划状态、余额和数据更新时间，恢复后再评估出价。'
+    if '反向' in label:
+        return '餐内多次反向调价。','回看调价后新增消耗，评估是否延长观察时间。'
+    if '缺口扩大' in label:
+        return '加价后消耗差距仍在扩大。','先查有效投放时长和加价后的流量，下一餐对照同段消耗。'
+    if a.get('phase'):
+        return a['phase'],('回查偏慢开始时的出价和投放状态，下餐在同一时点复查。' if a['gap']<0 else '核对是否过早消耗，下一餐在相同时段复查余量。')
+    if a['gap']<0:
+        return '实际花费低于计划。','分段对照开场和后段消耗，确认落后从哪个时段开始再评估开场价。'
+    return '消耗快于计划。','检查是否提前耗尽，评估下餐放缓前段投放，保留高峰预算。'
+
+
+def process(db,root,stamp):
+    brief=read(root,stamp)
+    records=center.read(db,'role-orders',{})
+    changed=False
+    for key,a in sources(brief):
+        ident,token=identify(key,a)
+        old=records.get(ident,{})
+        if old.get('token')==token:
+            continue
+        day,kind,store,platform,role=key
+        finding,plan=solve(key,a)
+        records[ident]=dict(id=ident,token=token,day=day,kind=kind,store=store,platform=platform,
+                            role=role,at=stamp,rev=old.get('rev',0)+1,finding=finding,plan=plan)
+        changed=True
+    if changed:
+        with db:
+            center.write(db,'role-orders',records)
+
+
+def view(db,root,stamp):
+    b=read(root,stamp)
+    records=center.read(db,'role-orders',{})
+    active={}
+    for key,a in sources(b):
+        ident,token=identify(key,a)
+        work=records.get(ident,{})
+        if token==work.get('token'):
+            active[ident]=work
+            a['assignment']=work
+    b['assignments']=list(active.values())
+    return b

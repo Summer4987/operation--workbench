@@ -42,24 +42,19 @@ def refresh(db,root,h,stamp,stores=ix.STORES):
     board,rows=ix.build(root,day,stores)
     board['updated']=stamp
     board['calls']=ix.imports(root,stamp[:10])
+    assign=not board['issues'] and stamp[11:16]>='10:55'
+    if assign:
+        import diagnosis
+        for a in board['alerts']:
+            a['analysis']=diagnosis.assessment(root,rows,a)
     db.execute('BEGIN IMMEDIATE')
     decisions=read(db,'decisions',[])
     assess(decisions,rows,day)
     write(db,'decisions',decisions)
-    write(db,'board',board)
-    # Prevent repeat generation on every scan. Only once all daily reports are present.
-    count=sum(r.get('automatic',False) and r.get('observed')==day for r in h.latest(db))
-    if not board['issues'] and stamp[11:16]>='10:55':
+    if assign:
         for a in board['alerts']:
-            if count>=3:
-                break
-            if a['priority']<2:
-                continue
-            if any(t.get('observed')==day and t.get('signal') and t['scope']==a['store'] and
-                   t['title'].startswith(a['platform']+' · ') for t in h.latest(db)):
-                continue
-            create_alert(db,a,h,True)
-            count=sum(r.get('automatic',False) and r.get('observed')==day for r in h.latest(db))
+            a['task']=create_alert(db,a,h,True)['id']
+    write(db,'board',board)
     if stamp[11:16]>='10:55':
         import manager
         manager.schedule(db,h,board,rows,stamp,root)
