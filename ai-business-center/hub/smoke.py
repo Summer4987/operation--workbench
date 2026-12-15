@@ -66,9 +66,10 @@ print('Verified operating plan, evidence intake, recovery dashboard and skills')
 assert manager['services'] and any(x['title']=='中枢巡检' and x['state']!='未加载' for x in manager['services'])
 print('Production schedule available')
 skills=json.loads(call(route,{'action':'技能中心'}))
-assert len({x['skill'] for x in skills['skills']})==79
+assert len({x['skill'] for x in skills['skills']})==80
 assert all(x['standard'] and x['access'] and x['role'] for x in skills['skills'])
 assert 'skillsPanel' in panel and 'launchSkill' in call('/operation-workbench/ops-skills/index.html')
+assert 'advice-box' in panel and 'hub-top' in panel
 assert '昨日中差评' in panel and '昨日直营客诉线索' in panel
 brief=json.loads(call(route,{'action':'今日经营'}))
 assert '昨日复盘' in panel and '当日异常波动' in panel and len(brief['changes'])==2
@@ -77,4 +78,4 @@ assert set(brief['promotion'])=={'美团','淘宝闪购'}
 print('Sales scope',brief['live'].get('franchiseOnly'),'promotion',[(k,v.get('at'),v.get('count')) for k,v in brief['promotion'].items()])
 assert {'today','day','chat','franchise','direct','live'}<=brief.keys()
 print('Daily brief', brief['day'], 'review coverage', [brief[k].get('count') for k in ('direct','franchise')], 'chat coverage',brief['chat'].get('count'))
-print('Verified 79 owner skill routes and skill catalogue link')
+print('Verified 80 owner skill routes and skill catalogue link')
