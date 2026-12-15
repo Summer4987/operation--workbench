@@ -338,7 +338,13 @@ function edit(action,r={}){
   e.preventDefault();$('save').disabled=true
   try{
    const result=await api({action,id:r.id,rev:r.rev,sha:r.sha,...Object.fromEntries(new FormData(e.target))})
-   $('modal').close();await refresh(result.id,true)
+   $('modal').close()
+   if(action==='验收'){
+    await refresh('',false)
+    $('alert').textContent='已结单：'+scopeOf(result)+' · '+titleOf(result)+'。已留在当前待办列表，如需回看或存经验可筛选「已完成」。'
+   }else{
+    await refresh(result.id,true)
+   }
   }catch(err){$('error').textContent=err.message}finally{$('save').disabled=false}
  }
  $('modal').showModal()
