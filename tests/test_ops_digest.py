@@ -96,8 +96,10 @@ class Digest(unittest.TestCase):
                pospal=dict(status="ok",today=dict(date="2026-12-15",stores=direct)))
         (folder/"2026-12-15.jsonl").write_text(json.dumps(a)+"\n"+json.dumps(b))
         text=d.run(self.root,self.now,"13:15")
-        self.assertIn("6 店当日累计 28 单",text)
-        self.assertIn("1 店净增 5 单",text)
+        self.assertIn("今日累计 · 13:02 · 6 店",text)
+        self.assertIn("订单量  28 单",text)
+        self.assertIn("午餐增量 · 1 店",text)
+        self.assertIn("订单量  +5 单",text)
 
     def test_new_incident(self):
         issue = "【自动值守｜订单毛利统计】\n未恢复"
@@ -113,3 +115,24 @@ class Digest(unittest.TestCase):
         self.assertFalse(self.route(issue))
         self.assertFalse(self.route("结论：熊小小助手的手机端已恢复收消息。"))
         self.assertTrue(self.route(issue))
+
+    def test_mobile_layout(self):
+        promo = ("美团（15店）：花 1757 元 / 计划 1837 元\n"
+                 "• 美团·金融城店：推广已暂停\n• 美团·光谷店：推广已暂停")
+        text = ops_notify.notify_text.clean(d.run(self.root,self.now,"13:15",preview_promo=promo))
+        self.assertIn("新版预览",text)
+        self.assertIn("\n\n▍推广累计",text)
+        self.assertIn("1,757 / 1,837",text)
+        self.assertIn("金融城、光谷",text)
+        self.assertEqual(text.count("已暂停"),1)
+        self.assertFalse(self.folder.exists())
+        live=d.render(self.root,"2026-12-15","13:15",[])
+        self.assertNotIn("预览",live)
+
+    def test_short_findings(self):
+        rows=[dict(group="调查",text=f"2026-12-14 对比上周同日，{name}美团，订单 20 → 21 单，收入变化 {money} 元。")
+              for name,money in [("甲","-2.00"),("乙","-85.00"),("丙","-24.00")]]
+        text=d.render(self.root,"2026-12-15","22:00",rows)
+        self.assertLess(text.index("乙美团"),text.index("丙美团"))
+        self.assertIn("共 3 项",text)
+        self.assertIn("待核算",text)

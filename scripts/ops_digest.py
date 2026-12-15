@@ -166,15 +166,66 @@ def margin(root, day, as_of):
             and all(r.get("status") == "ok" for r in rows)):
         try:
             profit = sum(float(i["profit"]) for i in rows)
-            return f"{day[5:]} 订单毛利 {profit:,.2f} 元，覆盖 {len(set(i['store'] for i in rows))} 家店。"
+            return f"订单毛利  ¥{profit:,.2f}（{len(set(i['store'] for i in rows))} 店）"
         except (ValueError, KeyError, TypeError):
             pass
-    return day[5:] + " 订单毛利尚未完整，待核算。"
+    return "订单毛利  待核算"
 
 
-def render(root, day, slot, events):
+def comparison(doc):
+    orders = (doc.get("metrics") or {}).get("orders") or []
+    if len(orders) < 2 or orders[1] is None or not doc.get("count"):
+        return ""
+    return f"较上周同期  {orders[1]:+,.0f} 单（{doc['count']} 店）"
+
+
+def promotion_lines(promo):
+    spend, issues = [], {}
+    for line in promo.splitlines():
+        hit = re.fullmatch(r"(.+?)（(\d+)店）：花 (\d+) 元 / 计划 (\d+) 元", line)
+        if hit:
+            platform, count, actual, plan = hit.groups()
+            spend.append(f"{platform} {count} 店  {int(actual):,} / {int(plan):,}")
+        hit = re.fullmatch(r"• (.+?)·(.+?)：(.*)", line)
+        if hit:
+            platform, store, reason = hit.groups()
+            label = {"推广已暂停":"已暂停", "出价已到上限仍花不出去":"出价触顶，消耗仍慢"}.get(reason, reason)
+            issues.setdefault((platform,label), []).append(store.removesuffix("店"))
+    notes = []
+    for (platform, label), stores in issues.items():
+        names = "、".join(stores[:3])
+        if len(stores)>3:
+            names += f"等 {len(stores)} 店"
+        notes.append(f"{platform} · {label[:20]}\n{names}")
+    return spend, notes
+
+
+def investigations(events):
+    items = []
+    for row in events:
+        if row["group"] != "调查":
+            continue
+        for line in row["text"].splitlines():
+            match = re.match(r"(\d{4}-\d\d-\d\d) 对比上周同日，(.+?)，订单 (\d+) → (\d+) 单，收入变化 ([+-]?[\d.]+) 元。", line)
+            if match:
+                date, name, before, after, money = match.groups()
+                items.append((date, name, int(after)-int(before), float(money)))
+    return sorted(items, key=lambda x:x[3])
+
+
+def render(root, day, slot, events, *, preview_at=None):
     yesterday = str(datetime.fromisoformat(day).date() - timedelta(days=1))
-    lines = [f"【熊小小{SLOTS[slot]}】{day[5:]} {slot}"]
+    title = f"熊小小{SLOTS[slot]}｜{day[5:7]}月{day[8:]}日"
+    if preview_at:
+        title += " · 新版预览"
+        if preview_at < slot:
+            title += f"\n截至 {preview_at}，非最终数据"
+    blocks = [title]
+
+    def section(heading, *rows):
+        body = [r for r in rows if r]
+        if body:
+            blocks.append("\n".join(["▍"+heading, *body]))
 
     def latest(group):
         return next((r["text"] for r in reversed(events) if r["group"] == group), "")
@@ -182,71 +233,71 @@ def render(root, day, slot, events):
     if slot == "09:45":
         doc = read(root / "business_recap" / (yesterday + "-daily.json"))
         metrics = doc.get("metrics") or {}
+        profit = margin(root, yesterday, day+"T"+slot)
         if doc.get("day") == yesterday and metrics.get("orders") and metrics.get("income"):
-            lines.append(f"昨日 {doc['count']} 店 {metrics['orders'][0]:.0f} 单，营业额 {metrics['income'][0]:,.2f} 元。")
-            lines.append(doc.get("headline", ""))
+            section(f"昨日经营 · {doc['count']} 店",
+                    f"营业额  ¥{metrics['income'][0]:,.2f}",
+                    f"订单量  {metrics['orders'][0]:,.0f} 单", comparison(doc), profit)
             slow = sorted((s for s in doc["stores"] if (s.get("diff") or 0) < 0), key=lambda s:s["diff"])
             if slow:
-                lines.append("今日重点核查订单下滑的门店：" + "、".join(s["store"] for s in slow[:3]))
+                section("订单下滑 · 较上周同日", *(f"{s['store']}  {s['diff']:+.0f} 单" for s in slow[:3]))
         else:
-            lines.append("昨日经营复盘待出。")
-        lines.append(margin(root, yesterday, day+"T"+slot))
+            section("昨日经营", "经营复盘待出", profit)
         report = [s for r in events if "上午运营分类报告" in r["text"] for s in r["text"].splitlines() if s.startswith("总览")]
-        lines.append("上午运营" + (report[-1][2:] if report else "结果待核对。"))
+        stats = re.findall(r"([^，：]+?)\s+(\d+)",report[-1]) if report else []
+        section("上午运营", " · ".join(f"{name} {value} 项" for name,value in stats if int(value)) or "结果待核对")
     elif slot in ("13:15","20:30"):
         lunch = slot == "13:15"
         meal = "午餐" if lunch else "晚餐"
-        end = totals(root, day, "13:00" if lunch else "20:00", slot)
-        start = totals(root, day, "10:30" if lunch else "17:00", "10:59" if lunch else "17:29")
-        if end:
-            if len(end[1]) == 16:
-                lines.append("统计范围为双平台 11 店及银豹直营 5 店。")
-            lines.append(f"截至 {end[0]}，{len(end[1])} 店当日累计 {end[2]} 单，营业额 {end[3]:,.2f} 元。")
-            if start and start[1] != end[1]:
-                start = totals(root, day, "10:30" if lunch else "17:00", "10:59" if lunch else "17:29", False)
-                end = totals(root, day, "13:00" if lunch else "20:00", slot, False)
-            if start and start[1] == end[1]:
-                lines.append(f"{start[0]}–{end[0]} 同口径 {len(end[1])} 店净增 {end[2]-start[2]} 单，营业额变化 {end[3]-start[3]:+,.2f} 元。")
-            else:
-                lines.append("缺少同范围餐初记录，暂不计算餐段增量。")
-        else:
-            lines.append("餐末完整订单和营业额待核对。")
+        finish = ("13:00" if lunch else "20:00", slot)
+        begin = ("10:30","10:59") if lunch else ("17:00","17:29")
+        if preview_at and begin[1] < preview_at < finish[0]:
+            finish = (begin[1], preview_at)
+        end = totals(root, day, *finish)
+        start = totals(root, day, *begin)
         recap = read(root / "business_recap" / (day + ("-13.json" if lunch else "-20.json")))
-        if recap.get("day") == day:
-            lines.append(recap.get("headline", ""))
-        promo = latest(meal)
-        if lunch:
-            note = next((s for s in latest("午餐观察").splitlines() if s.startswith("提前暂停")), "")
-            if note:
-                lines.append(note[:100])
-        if not lunch and latest("预算"):
-            lines.append("晚餐推广预算已设置。")
-        spend = [s for s in promo.splitlines() if "计划" in s and s.startswith(("美团","淘宝","饿了么"))]
-        lines.extend(spend or ["推广消耗汇总待出。"])
-        issues = promo.partition("需要留意")[2].strip().splitlines()
-        lines.extend(issues[:4])
-        checks = [s for r in events if r["group"]=="巡检" and meal in r["text"]
-                  for s in r["text"].splitlines() if "待核实" in s or "待确认" in s or "消耗未增长" in s]
-        if checks:
-            lines.append(f"餐中曾有 {len(checks)} 项待核查，最新状态请看推广看板。")
+        if end:
+            section(f"今日累计 · {end[0]} · {len(end[1])} 店",
+                    f"营业额  ¥{end[3]:,.2f}", f"订单量  {end[2]:,} 单",
+                    comparison(recap) if recap.get("day")==day else "",
+                    "双平台 11 店 + 银豹直营 5 店" if len(end[1])==16 else "")
+            if start and start[1] != end[1]:
+                start = totals(root, day, *begin, False)
+                end = totals(root, day, *finish, False)
+            if start and start[1] == end[1]:
+                section(f"{meal}增量 · {len(end[1])} 店",
+                        f"{start[0]}–{end[0]}",
+                        f"营业额  {end[3]-start[3]:+,.2f} 元",
+                        f"订单量  {end[2]-start[2]:+,} 单")
+            else:
+                section(meal+"增量", "餐初数据待核对")
+        else:
+            section("今日累计","餐末订单和营业额待核对")
+        spend, notes = promotion_lines(latest(meal))
+        section("推广累计 · 已花 / 计划（元）", *(spend or ["消耗汇总待出"]))
+        if notes:
+            section("需要留意", *notes[:3], f"另有 {len(notes)-3} 类提醒见看板" if len(notes)>3 else "")
     else:
-        lines.append(margin(root, day, day+"T"+slot))
-        findings = [r["text"] for r in events if r["group"]=="调查"]
-        lines.append(f"今日收到 {len(findings)} 批经营调查结果。")
-        for text in findings[-2:]:
-            lines.extend(text.splitlines()[1:2])
-        todo = latest("待办").split("请到老板工作台")[0].strip()
-        lines.append("明日跟进：" + (todo[:190] or "在老板工作台核对未结调查和待办。"))
-        incidents = [r for r in events if r["group"] in ("故障","系统","手机")]
-        if incidents:
-            lines.append(f"今日有 {len(incidents)} 条运行提醒已归档，处理进度见运行质量页。")
+        section("今日结算", margin(root, day, day+"T"+(preview_at or slot)))
+        items = investigations(events)
+        if items:
+            section(f"经营调查 · 共 {len(items)} 项",
+                    *(f"{name} · {date[5:]} 较上周同日\n{delta:+} 单   收入 {money:+,.2f} 元"
+                      for date,name,delta,money in items[:2]))
+        elif latest("调查"):
+            section("经营调查","新结果已发布到老板工作台")
+        todo = latest("待办").split("请到老板工作台")[0].splitlines()
+        follow = [s for s in todo if s.startswith(("优先核对","总经理跟进"))]
+        if not follow and items and items[0][3]<0:
+            follow = [f"核对{items[0][1]}的折扣和实收"]
+        section("明日跟进", *(follow or ["查看老板工作台的未结调查和待办"]))
         if latest("周报"):
-            lines.append(latest("周报")[:130])
-    lines.append("详情 " + BOARD)
-    return "\n".join(s for s in lines if s)
+            section("本周回顾", latest("周报")[:130])
+    blocks.append("运营看板\n"+BOARD)
+    return "\n\n".join(blocks)
 
 
-def run(root, now, slot, send=None):
+def run(root, now, slot, send=None, *, preview_promo=None):
     day = str(now.date())
     folder = root / "ops_digest"
     events = list(records(folder / (day + ".jsonl")))
@@ -256,7 +307,11 @@ def run(root, now, slot, send=None):
               for r in records(root / "ops_notify" / (day + ".jsonl"))
               if r.get("delivered") and r.get("text") and r["at"] < cutoff]
     try:
-        text = render(root, day, slot, [r for r in legacy + events if r["at"] <= now.isoformat()])
+        available = [r for r in legacy + events if r["at"] <= now.isoformat()]
+        if send is None and preview_promo and slot in ("13:15", "20:30"):
+            available.append(dict(group="午餐" if slot=="13:15" else "晚餐", text=preview_promo))
+        text = render(root, day, slot, available,
+                      preview_at=now.strftime("%H:%M") if send is None else None)
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         if send is None:
             raise
@@ -290,4 +345,6 @@ if __name__ == "__main__":
             run(root, now, slot, ops_notify.send_cleaned)
     else:
         for slot in ([args.preview] if args.preview else SLOTS):
-            print(run(root, datetime.fromisoformat((args.day or str(datetime.now().date()))+"T"+slot+":59"), slot))
+            now = datetime.now()
+            stamp = datetime.fromisoformat((args.day or str(now.date()))+"T"+slot+":59")
+            print(run(root, min(now,stamp) if stamp.date()==now.date() else stamp, slot))
