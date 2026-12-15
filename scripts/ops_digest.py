@@ -6,12 +6,20 @@ import fcntl
 import json
 import os
 import re
-from contextlib import contextmanager
+import sqlite3
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-SLOTS = {"09:45": "早报", "13:15": "午报", "20:30": "晚报", "22:00": "日结"}
+SLOTS = {
+    "09:45": "早报",
+    "10:20": "推广余额提醒",
+    "13:15": "午报",
+    "21:30": "日结",
+}
 BOARD = "https://139.155.148.169/operation-workbench/"
+EXHAUSTED = re.compile(r"余额(?:已用尽|耗尽|为零)")
+LOW_ONLY = re.compile(r"余额(?:不足|偏低|[\d.]+元，计划还需)")
 LOW = re.compile(r"余额(?:已用尽|不足|偏低|耗尽|为零|[\d.]+元，计划还需)")
 ACTION = re.compile(
     r"验证码|扫码登录|未登录|滑块|掉线|登录(?:失效|到期|过期|异常|问题|失败)|重新登录|安全验证|人工验证|掉登录|"
@@ -19,13 +27,25 @@ ACTION = re.compile(
     r"(?:预算|推广设置).{0,15}(?:失败[ ]*[1-9]|失败(?![ 0])|未提交|未读回|提交异常|跳过。|未成功|未通过)|"
     r"未恢复|未完全恢复|未确认恢复|仍没恢复|无法恢复|需人工处理|需要人工处理")
 CLOCK = re.compile(r"\d{4}-\d\d-\d\d[ T]|\d{1,2}:\d\d(?::\d\d)?")
+HUB_DB = Path.home() / "Library/Application Support/xiong-operation/hub-private/hub.sqlite"
 
 
-def classify(text):
+def _in_balance_hold_window(now: datetime | None) -> bool:
+    if now is None:
+        return False
+    minute = now.hour * 60 + now.minute
+    return 585 <= minute < 620  # 09:45–10:19 consolidated into 10:20 digest
+
+
+def classify(text, now: datetime | None = None):
     """Return section, immediate message and incident identity. Unknown alerts pass through."""
     head = text.splitlines()[0]
     if head.startswith("【推广巡检】"):
-        urgent = [s for s in text.splitlines()[1:] if LOW.search(s) or ACTION.search(s)]
+        hold_low = _in_balance_hold_window(now)
+        urgent = [
+            s for s in text.splitlines()[1:]
+            if ACTION.search(s) or EXHAUSTED.search(s) or (not hold_low and LOW_ONLY.search(s))
+        ]
         if not urgent:
             return "巡检", "", ""
         key = head + "|".join(re.sub(r"[\d.]+元", "元", s) for s in sorted(urgent))
@@ -95,7 +115,7 @@ def locked(folder):
 
 
 def enqueue(folder, text, now):
-    group, immediate, key = classify(text)
+    group, immediate, key = classify(text, now)
     path = folder / f"{now:%F}.jsonl"
     with locked(folder):
         prior = list(records(path))
@@ -126,6 +146,94 @@ def read(path):
         return {}
 
 
+def _clean_store(name: str) -> str:
+    return str(name or "").strip().removesuffix("店")
+
+
+def _norm_platform(name: str) -> str:
+    s = str(name or "").strip()
+    if s in ("饿了么", "淘宝", "淘宝闪购"):
+        return "淘宝闪购"
+    if s == "美团":
+        return "美团"
+    return s
+
+
+def _memory_matches_day(text: str, day: str) -> bool:
+    if day in text:
+        return True
+    try:
+        target = datetime.fromisoformat(day).date()
+    except ValueError:
+        return False
+    y, m, d = target.year, target.month, target.day
+    # Range like 12月15日至16日 / 12月15日-16日 / 12月15日–16日
+    for ym, mm, d1, d2 in re.findall(r"(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日?[至\-–~—]+(?:(?:\d{1,2})月)?(\d{1,2})日?", text):
+        if (not ym or int(ym) == y) and int(mm) == m and int(d1) <= d <= int(d2):
+            return True
+    # List like 2026年12月15日、16日 or 12月15、16日
+    for ym, mm, tail in re.findall(r"(?:(\d{4})年)?(\d{1,2})月((?:\d{1,2}日?[、,，和及]?)+)", text):
+        if (not ym or int(ym) == y) and int(mm) == m:
+            days = {int(x) for x in re.findall(r"\d{1,2}", tail)}
+            if d in days:
+                return True
+    return False
+
+
+def _parse_closure_memory(scope: str, text: str, day: str) -> set[tuple[str, str]]:
+    if "停业" not in text:
+        return set()
+    if not _memory_matches_day(text, day):
+        return set()
+    store = _clean_store(scope)
+    if not store:
+        return set()
+    if "仅限美团" in text or ("美团" in text and "淘宝" not in text and "饿了么" not in text):
+        platforms = {"美团"}
+    elif "仅限淘宝" in text or "仅限饿了么" in text or (("淘宝" in text or "饿了么" in text) and "美团" not in text):
+        platforms = {"淘宝闪购"}
+    else:
+        platforms = {"美团", "淘宝闪购"}
+    return {(store, p) for p in platforms}
+
+
+def closed_platforms(root: Path, day: str, hub_db: Path | None = None) -> set[tuple[str, str]]:
+    """Read known store-platform closures for `day` from local file or hub memories (read-only)."""
+    result: set[tuple[str, str]] = set()
+    local = read(root / "ops_digest/closures.json")
+    for item in (local.get("items") or [] if isinstance(local, dict) else []):
+        if item.get("day") == day or day in (item.get("days") or []):
+            store = _clean_store(item.get("store", ""))
+            plat = _norm_platform(item.get("platform", ""))
+            if store and plat:
+                result.add((store, plat))
+    db_path = hub_db if hub_db is not None else HUB_DB
+    if db_path and db_path.is_file():
+        try:
+            with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
+                rows = conn.execute(
+                    "select body from versions where (id,rev) in (select id,max(rev) from versions group by id)"
+                ).fetchall()
+            for (body,) in rows:
+                try:
+                    doc = json.loads(body)
+                except ValueError:
+                    continue
+                if doc.get("kind") == "memory" and doc.get("status") != "作废":
+                    content = f"{doc.get('title', '')} {doc.get('content', '')}"
+                    result |= _parse_closure_memory(doc.get("scope", ""), content, day)
+        except sqlite3.Error:
+            pass
+    return result
+
+
+def _closure_note(closed: set[tuple[str, str]]) -> str:
+    if not closed:
+        return ""
+    labels = [f"{s}{p}" for s, p in sorted(closed)]
+    return f"（已排除停业的{'、'.join(labels)}）"
+
+
 def snapshot(root, day, start, end):
     valid = []
     for row in records(root / "realtime_order_income" / (day + ".jsonl")):
@@ -136,7 +244,7 @@ def snapshot(root, day, start, end):
                 and targets and s.get("store_count") == len(targets)
                 and s.get("platform_store_count") == 2 * len(targets)
                 and all(s.get(k) == 0 for k in ("missing_count", "income_missing_count", "account_out_count"))
-                and all(isinstance(s.get(k), (int, float)) for k in ("total_orders","total_income"))):
+                and all(isinstance(s.get(k), (int, float)) for k in ("total_orders", "total_income"))):
             valid.append(row)
     if not valid:
         return None
@@ -146,14 +254,14 @@ def snapshot(root, day, start, end):
 def totals(row):
     day = row["generated_at"][:10]
     s = row["summary"]
-    stores = {i.removesuffix("店") for i in row["target_stores"]}
+    stores = {_clean_store(i) for i in row["target_stores"]}
     orders, income = s["total_orders"], s["total_income"]
     pos = row.get("pospal") or {}
     today = pos.get("today") or {}
     direct = today.get("stores") or []
-    names = {i.get("store", "").removesuffix("店") for i in direct}
+    names = {_clean_store(i.get("store", "")) for i in direct}
     if (pos.get("status") == "ok" and today.get("date") == day and len(names) == len(direct) == 5
-            and names == {"保利中心","朝阳门","金融城","万象城","银泰城"}
+            and names == {"保利中心", "朝阳门", "金融城", "万象城", "银泰城"}
             and not names & stores and all(isinstance(i.get(k), (int, float))
             for i in direct for k in ("orders", "income"))):
         stores |= names
@@ -162,7 +270,7 @@ def totals(row):
     return row["generated_at"][11:16], stores, orders, income
 
 
-def margin(root, day, as_of):
+def margin_info(root, day, as_of):
     doc = read(root / "order_margin/days" / (day + ".json"))
     rows = doc.get("rows") or []
     if (doc.get("date") == day and doc.get("status") == "complete" and rows
@@ -170,190 +278,740 @@ def margin(root, day, as_of):
             and all(r.get("status") == "ok" for r in rows)):
         try:
             profit = sum(float(i["profit"]) for i in rows)
-            return f"订单毛利为{profit:,.2f}元，覆盖{len(set(i['store'] for i in rows))}家店"
+            return profit, len({i["store"] for i in rows})
         except (ValueError, KeyError, TypeError):
             pass
+    return None, 0
+
+
+def margin(root, day, as_of):
+    profit, count = margin_info(root, day, as_of)
+    if profit is not None:
+        return f"订单毛利为{profit:,.2f}元，覆盖{count}家店"
     return "订单毛利  待核算"
 
 
 def change(value, unit):
     if not value:
         return "持平"
-    amount = f"{abs(value):,.0f}" if unit=="单" or float(value).is_integer() else f"{abs(value):,.2f}"
-    return ("多" if value>0 else "少")+amount+unit
+    amount = f"{abs(value):,.0f}" if unit == "单" or float(value).is_integer() else f"{abs(value):,.2f}"
+    return ("多" if value > 0 else "少") + amount + unit
+
+
+def signed(value, unit, *, decimals=0):
+    if value is None:
+        return "待核对"
+    if round(float(value), decimals) == 0:
+        return f"0{unit}"
+    sign = "+" if value > 0 else "-"
+    fmt = f"{{:,.{decimals}f}}"
+    return f"{sign}{fmt.format(abs(float(value)))}{unit}"
 
 
 def movement(orders, income):
-    return f"订单{change(orders,'单')}，营业额{change(round(income,2),'元')}"
+    return f"订单{change(orders, '单')}，营业额{change(round(income, 2), '元')}"
 
 
-def morning(doc, events, profit):
-    blocks = []
+def _day_label(day: str) -> str:
+    return f"{int(day[5:7])}月{int(day[8:10])}日"
+
+
+def _parse_morning_ops(events) -> tuple[str, bool]:
+    report = next((r["text"] for r in reversed(events) if "上午运营分类报告" in r.get("text", "")), "")
+    if not report:
+        return "上午运营分类报告尚未收到，请核对看板。", False
+    time_match = re.search(r"结果更新时间：\d{4}-\d\d-\d\d\s+(\d\d:\d\d)", report)
+    hhmm = time_match.group(1) if time_match else ""
+    overview = next((s for s in report.splitlines() if s.startswith("总览")), "")
+    stats = dict((k.strip(), int(v)) for k, v in re.findall(r"([^，：]+?)\s+(\d+)", overview))
+    ok_count = stats.get("成功", 0)
+    problems = [(k, v) for k, v in stats.items() if k != "成功" and v > 0]
+    if not problems and ok_count > 0:
+        when = f"{hhmm}完成：" if hhmm else ""
+        return f"{ok_count}项全部成功（{when}登录、评价、日报、客服、余额巡检、午餐预算、看板发布）。", ("客服消息" in report and "完整" in report)
+    if problems:
+        summary = "、".join(f"{k}{v}项" for k, v in problems)
+        bad_lines = [
+            s.lstrip("• ").strip() for s in report.splitlines()
+            if s.startswith("• ") and "：成功" not in s
+        ]
+        head = f"存在异常：{summary}（成功{ok_count}项）。"
+        if bad_lines:
+            head += "\n" + "\n".join(f"• {item}" for item in bad_lines[:5])
+        return head, ("客服消息" in report and "完整" in report)
+    return "上午运营结果待核对。", False
+
+
+def _review_status_line(root: Path, *, is_morning: bool, cs_complete: bool = False) -> str:
+    doc = read(root / "review_action_status/latest.json")
+    prefix = "昨日" if is_morning else "今日"
+    msg = str(doc.get("message") or "").strip()
+    if doc.get("status") == "ok" and ("未发现待处理差评" in msg or "0" in msg):
+        if is_morning and cs_complete:
+            return "昨日无待处理差评，直营客服消息采集完整。"
+        return f"{prefix}无待处理差评。"
+    if msg:
+        return msg
+    return f"{prefix}评价与客诉状态待核对。"
+
+
+def morning(doc, events, profit_tuple, root: Path | None = None, yesterday: str = "", closed: set[tuple[str, str]] | None = None):
+    closed = closed or set()
+    ops_text, cs_complete = _parse_morning_ops(events)
+    blocks = [f"【上午运营】\n{ops_text}"]
+
     metrics = doc.get("metrics") or {}
     n = doc.get("count")
     orders, income = metrics.get("orders"), metrics.get("income")
-    if n and orders and income and orders[2]==income[2]==2*n:
-        lead = f"昨天{n}家店合计{orders[0]:,.0f}单，营业额{income[0]:,.2f}元。\n比上周同日{movement(orders[1],income[1])}。"
+    profit_val, profit_stores = profit_tuple if isinstance(profit_tuple, tuple) else (None, 0)
+    y_head = f"【昨日经营｜{_day_label(yesterday)}】" if yesterday else "【昨日经营】"
+
+    if n and orders and income and orders[2] == income[2] == 2 * n:
+        lines = [
+            y_head,
+            f"{n}家店合计 {orders[0]:,.0f}单，营业额 {income[0]:,.0f}元",
+        ]
         platforms = doc.get("platforms") or {}
-        if platforms and sum(platforms.values())==orders[1]:
-            lead += "其中"+"，".join(f"{k}{change(v,'单')}" for k,v in platforms.items())+"。"
-        blocks.extend([lead, profit])
+        plat_text = ""
+        if platforms and sum(platforms.values()) == orders[1]:
+            ordered = sorted(platforms.items(), key=lambda kv: abs(kv[1]), reverse=True)
+            plat_text = "（" + "，".join(f"{k} {signed(v, '单')}" for k, v in ordered) + "）"
+        lines.append(f"较上周同日：{signed(orders[1], '单')} / {signed(income[1], '元')}{plat_text}")
+        if profit_val is not None:
+            p_metric = metrics.get("profit") or []
+            p_diff = ""
+            if len(p_metric) >= 2 and isinstance(p_metric[1], (int, float)):
+                p_diff = f"，较上周同日 {signed(p_metric[1], '元')}"
+            lines.append(f"订单毛利：{profit_val:,.0f}元（覆盖{profit_stores}店{p_diff}；非净利润）")
+        elif isinstance(profit_tuple, str):
+            lines.append(profit_tuple)
+        else:
+            lines.append("订单毛利：待核算（非净利润）")
+        blocks.append("\n".join(lines))
+
+        # Focus stores: flag genuine significant drops only; never fabricate causes.
         losses = []
-        for store in doc.get("stores",[]):
-            parts = store.get("parts",[])
-            if len(parts)!=2 or store.get("diff") is None:
+        for store in doc.get("stores", []):
+            name = _clean_store(store.get("store", ""))
+            parts = store.get("parts", [])
+            if len(parts) != 2 or store.get("diff") is None:
                 continue
-            if not all(isinstance(p[side].get("income"),(float,int)) for p in parts for side in ("now","base")):
+            if not all(isinstance(p[side].get("income"), (float, int)) for p in parts for side in ("now", "base")):
                 continue
-            amounts = [sum(p[side]["income"] for p in parts) for side in ("now","base")]
-            if amounts[0]<amounts[1]:
-                losses.append((amounts[0]-amounts[1],store["store"],store,amounts))
-        if losses:
-            gap,name,store,amounts = min(losses,key=lambda r:r[0])
-            text = f"今天先看{name}。营业额比上周同日少{-gap:,.2f}元，是减少最多的一家。"
-            current = store.get("orders")
-            if current and current>0 and current>store["diff"]:
-                before, after = amounts[1]/(current-store["diff"]), amounts[0]/current
-                if round(before,2)>round(after,2):
-                    text += f"单均收入从{before:.2f}元降到{after:.2f}元，先核对折扣和订单明细。"
-                else:
-                    text += f"订单{change(store['diff'],'单')}，先看哪个平台掉单。"
-            blocks.append(text)
+            # Exclude known closed store-platform pairs from drop calculation
+            open_parts = []
+            for idx, p in enumerate(parts):
+                plat = _norm_platform(p.get("platform") or p.get("name") or ("美团" if idx == 0 else "淘宝闪购"))
+                if (name, plat) not in closed:
+                    open_parts.append((plat, p))
+            if not open_parts:
+                continue
+            now_inc = sum(p["now"]["income"] for _, p in open_parts)
+            base_inc = sum(p["base"]["income"] for _, p in open_parts)
+            inc_diff = now_inc - base_inc
+            ord_diff = store["diff"] if len(open_parts) == 2 else sum(
+                (p["now"].get("orders", 0) - p["base"].get("orders", 0)) for _, p in open_parts
+                if isinstance(p["now"].get("orders"), (int, float)) and isinstance(p["base"].get("orders"), (int, float))
+            )
+            if inc_diff < 0:
+                losses.append((inc_diff, ord_diff, name, base_inc))
+        losses.sort(key=lambda r: r[0])
+        significant = [r for r in losses if r[0] <= -500 or r[1] <= -10]
+        if significant:
+            items = [
+                f"• {name}：{signed(od, '单')} / {signed(idiff, '元')}（以工作台核查结论为准）"
+                for idiff, od, name, _ in significant[:2]
+            ]
+            blocks.append("【重点门店】\n" + "\n".join(items))
+        elif losses:
+            idiff, od, name, _ = losses[0]
+            ord_part = f"少{-od:.0f}单 / " if od < 0 else ""
+            blocks.append(f"【重点门店】\n整体平稳，无显著异常门店（降幅最大的{name}仅{ord_part}{-idiff:,.0f}元）。")
+        else:
+            blocks.append("【重点门店】\n整体平稳，各店营业额均持平或高于上周同日。")
     else:
-        blocks.extend(["昨天的同店经营数据还不完整，暂不比较。",profit])
-    reports = [s for r in events if "上午运营分类报告" in r["text"]
-               for s in r["text"].splitlines() if s.startswith("总览")]
-    if reports:
-        stats = re.findall(r"([^，：]+?)\s+(\d+)",reports[-1])
-        problems = [f"{key}{num}项" for key,num in stats if int(num) and key!="成功"]
-        if problems:
-            blocks.insert(0,"上午运营"+"、".join(problems)+"，请先核对未完成项目。")
-    else:
-        blocks.append("上午运营结果待核对。")
+        m_line = (f"订单毛利：{profit_val:,.0f}元（覆盖{profit_stores}店；非净利润）"
+                  if profit_val is not None else "订单毛利：待核算（非净利润）")
+        blocks.append(f"{y_head}\n昨日同店经营数据尚不完整，暂不比较。\n{m_line}")
+        blocks.append("【重点门店】\n待昨日经营数据补齐后核对。")
+
+    if root is not None:
+        blocks.append(f"【差评与客诉】\n{_review_status_line(root, is_morning=True, cs_complete=cs_complete)}")
     return blocks
 
 
-def store_counts(row):
+def balance_brief(root: Path, day: str, events, closed: set[tuple[str, str]], *, as_of: str = "10:20") -> list[str]:
+    doc = read(root / "bid_funds" / f"{day}-lunch.json")
+    rows = doc.get("rows") if isinstance(doc, dict) else None
+    short_lines: list[str] = []
+    unverified_lines: list[str] = []
+    stamp_hhmm = ""
+
+    if isinstance(rows, dict) and rows:
+        at_ms = doc.get("at")
+        if isinstance(at_ms, (int, float)) and at_ms > 0:
+            stamp_hhmm = datetime.fromtimestamp(at_ms / 1000).strftime("%H:%M")
+        sortable = []
+        for key, row in rows.items():
+            if not isinstance(row, dict) or row.get("autoFunded"):
+                continue
+            platform = "美团" if str(key).startswith("mt:") else "淘宝闪购"
+            store = _clean_store(row.get("name", ""))
+            if not store or (store, platform) in closed:
+                continue
+            status = row.get("status") or ""
+            need = row.get("need") or 0
+            val = row.get("value")
+            if need <= 0:
+                continue
+            if status == "已用尽":
+                sortable.append((0, -need, f"• {platform}·{store}：余额已用尽 / 计划还需 {need/100:.2f}元"))
+            elif status == "偏低" and isinstance(val, (int, float)):
+                sortable.append((1, val - need, f"• {platform}·{store}：余额 {val/100:.2f}元 / 计划还需 {need/100:.2f}元"))
+            elif status == "待核实":
+                unverified_lines.append(f"• {platform}·{store}：余额待核实（计划还需 {need/100:.2f}元）")
+        sortable.sort()
+        short_lines = [line for _, _, line in sortable]
+    else:
+        # Fallback to queued 09:45–10:20 推广巡检 events when bid_funds snapshot is unavailable
+        seen = set()
+        for row in reversed(events):
+            if row.get("group") != "巡检":
+                continue
+            at = str(row.get("at", ""))[11:16]
+            if at and not ("09:45" <= at <= as_of):
+                continue
+            if not stamp_hhmm and at:
+                stamp_hhmm = at
+            for line in row.get("text", "").splitlines()[1:]:
+                if not (EXHAUSTED.search(line) or LOW_ONLY.search(line)):
+                    continue
+                m = re.match(r"^(美团|淘宝闪购|淘宝|饿了么)(.+?)\s+(.+)$", line.strip())
+                if not m:
+                    continue
+                platform = _norm_platform(m.group(1))
+                store = _clean_store(m.group(2))
+                if (store, platform) in closed or (store, platform) in seen:
+                    continue
+                seen.add((store, platform))
+                detail = m.group(3).replace("，计划还需", " / 计划还需")
+                short_lines.append(f"• {platform}·{store}：{detail}")
+
+    tail = f"数据截至 {stamp_hhmm or as_of}，已排除自动充值店及已知停业店"
+    if not rows and not short_lines:
+        return ["实时推广余额数据待核对，请查看看板确认各店余额。"]
+    if short_lines or unverified_lines:
+        parts = []
+        if short_lines:
+            parts.append("以下门店余额不足当天午餐计划，请午高峰前补充\n" + "\n".join(short_lines))
+        if unverified_lines:
+            parts.append("以下门店余额读数待核实\n" + "\n".join(unverified_lines))
+        parts.append(f"其余门店余额充足（{tail}）。")
+        return parts
+    return ["双平台推广余额充足，无需补充。", f"{tail}。"]
+
+
+def _store_platform_metrics(row) -> dict[tuple[str, str], tuple[int, float]]:
     result = {}
-    for store in row.get("stores",[]):
-        platforms = store.get("platforms",{})
-        if not all(type(platforms.get(p,{}).get("orders")) is int for p in ("美团","饿了么")):
+    for store in row.get("stores", []):
+        name = _clean_store(store.get("store", ""))
+        platforms = store.get("platforms", {})
+        if not all(type(platforms.get(p, {}).get("orders")) is int for p in ("美团", "饿了么")):
             return {}
-        counts = [platforms[p]["orders"] for p in ("美团","饿了么")]
-        if sum(counts)!=store.get("orders"):
+        if sum(platforms[p]["orders"] for p in ("美团", "饿了么")) != store.get("orders"):
             return {}
-        result[store["store"]] = counts
-    if set(result)!=set(row["target_stores"]) or sum(map(sum,result.values()))!=row["summary"]["total_orders"]:
+        for raw_p, norm_p in (("美团", "美团"), ("饿了么", "淘宝闪购")):
+            p_obj = platforms[raw_p]
+            inc = p_obj.get("income")
+            result[(name, norm_p)] = (p_obj["orders"], float(inc) if isinstance(inc, (int, float)) else 0.0)
+    expected = {_clean_store(s) for s in row.get("target_stores", [])}
+    if {s for s, _ in result} != expected:
         return {}
     return result
 
 
-def focus(now, prior, start=None, prior_start=None):
-    current, base = store_counts(now), store_counts(prior)
-    if not current or current.keys()!=base.keys():
+def store_counts(row):
+    result = {}
+    for store in row.get("stores", []):
+        platforms = store.get("platforms", {})
+        if not all(type(platforms.get(p, {}).get("orders")) is int for p in ("美团", "饿了么")):
+            return {}
+        counts = [platforms[p]["orders"] for p in ("美团", "饿了么")]
+        if sum(counts) != store.get("orders"):
+            return {}
+        result[store["store"]] = counts
+    if set(result) != set(row["target_stores"]) or sum(map(sum, result.values())) != row["summary"]["total_orders"]:
+        return {}
+    return result
+
+
+def _comparable_breakdown(end, prior, start=None, prior_start=None, closed: set[tuple[str, str]] | None = None):
+    closed = closed or set()
+    ea, eb = _store_platform_metrics(end), _store_platform_metrics(prior)
+    if not ea or ea.keys() != eb.keys():
+        return None
+    sa = _store_platform_metrics(start) if start else {}
+    sb = _store_platform_metrics(prior_start) if prior_start else {}
+    use_win = bool(start and prior_start and sa.keys() == ea.keys() and sb.keys() == eb.keys())
+
+    plat_totals = {"美团": [0, 0.0], "淘宝闪购": [0, 0.0]}
+    per_store: dict[str, dict] = {}
+    for (store, plat), (o1, i1) in ea.items():
+        o0, i0 = eb[(store, plat)]
+        if use_win:
+            o1 -= sa[(store, plat)][0]
+            i1 -= sa[(store, plat)][1]
+            o0 -= sb[(store, plat)][0]
+            i0 -= sb[(store, plat)][1]
+        do, di = o1 - o0, i1 - i0
+        plat_totals[plat][0] += do
+        plat_totals[plat][1] += di
+        entry = per_store.setdefault(store, {"do": 0, "di": 0.0, "platforms": {}})
+        if (store, plat) not in closed:
+            entry["do"] += do
+            entry["di"] += di
+            entry["platforms"][plat] = (o0, o1, do)
+    return {
+        "orders": sum(v[0] for v in plat_totals.values()),
+        "income": sum(v[1] for v in plat_totals.values()),
+        "platforms": plat_totals,
+        "stores": per_store,
+    }
+
+
+def _platform_delta_str(plat_totals: dict[str, list]) -> str:
+    ordered = sorted(plat_totals.items(), key=lambda kv: abs(kv[1][0]), reverse=True)
+    return "（" + "，".join(f"{p} {signed(v[0], '单')}" for p, v in ordered) + "）"
+
+
+def _parse_promo_summary(promo: str, closed: set[tuple[str, str]]) -> dict:
+    if not promo:
+        return {}
+    platforms = []
+    store_rows = []
+    paused = []
+    capped: set[tuple[str, str]] = set()
+    other_notes = []
+    current_plat = ""
+    in_notes = False
+
+    for raw in promo.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line == "需要留意":
+            in_notes = True
+            continue
+        m_plat = re.match(r"^(美团|淘宝闪购|饿了么)（(\d+)店）：花\s*(\d+)\s*元\s*/\s*计划\s*(\d+)\s*元", line)
+        if m_plat:
+            in_notes = False
+            current_plat = _norm_platform(m_plat.group(1))
+            platforms.append((current_plat, int(m_plat.group(2)), int(m_plat.group(3)), int(m_plat.group(4))))
+            continue
+        if in_notes and line.startswith("• "):
+            m_note = re.match(r"^•\s*(美团|淘宝闪购|饿了么)·(.+?)：(.+)$", line)
+            if m_note:
+                plat = _norm_platform(m_note.group(1))
+                store = _clean_store(m_note.group(2))
+                reason = m_note.group(3).strip()
+                if (store, plat) in closed:
+                    continue
+                if "已暂停" in reason:
+                    paused.append((plat, store))
+                elif "出价已到上限" in reason:
+                    capped.add((plat, store))
+                else:
+                    other_notes.append(f"{plat}·{store}{reason}")
+            continue
+        if current_plat and line.startswith("• "):
+            m_row = re.match(r"^•\s*(.+?)：(\d+)/(\d+)\s+(快|慢|持平)(\d*)", line)
+            if m_row:
+                store = _clean_store(m_row.group(1))
+                actual, plan = int(m_row.group(2)), int(m_row.group(3))
+                direction = m_row.group(4)
+                gap = int(m_row.group(5)) if m_row.group(5) else 0
+                if (store, current_plat) in closed:
+                    continue
+                store_rows.append((current_plat, store, actual, plan, direction, gap))
+
+    return dict(platforms=platforms, rows=store_rows, paused=paused, capped=capped, other=other_notes)
+
+
+def _group_by_platform(items: list[tuple[str, str]]) -> str:
+    if not items:
         return ""
-    name = min(current,key=lambda k:sum(current[k])-sum(base[k]))
-    gap = sum(base[name])-sum(current[name])
-    if gap<=0:
+    order = []
+    grouped: dict[str, list[str]] = {}
+    for plat, text in items:
+        if plat not in grouped:
+            order.append(plat)
+            grouped[plat] = []
+        grouped[plat].append(text)
+    return "；".join(f"{p}·{'、'.join(grouped[p])}" for p in order)
+
+
+def _promo_balance_events(events, start_hhmm: str, end_hhmm: str, closed: set[tuple[str, str]]) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]]]:
+    exhausted: list[tuple[str, str, str]] = []
+    low: list[tuple[str, str, str]] = []
+    seen_ex, seen_low = set(), set()
+    for row in events:
+        if row.get("group") != "巡检":
+            continue
+        hhmm = str(row.get("at", ""))[11:16]
+        if hhmm and not (start_hhmm <= hhmm <= end_hhmm):
+            continue
+        for line in row.get("text", "").splitlines()[1:]:
+            m = re.match(r"^(美团|淘宝闪购|淘宝|饿了么)(.+?)\s+(.+)$", line.strip())
+            if not m:
+                continue
+            plat = _norm_platform(m.group(1))
+            store = _clean_store(m.group(2))
+            detail = m.group(3).strip()
+            if (store, plat) in closed:
+                continue
+            if EXHAUSTED.search(detail) and (plat, store) not in seen_ex:
+                seen_ex.add((plat, store))
+                exhausted.append((plat, store, hhmm))
+            elif LOW_ONLY.search(detail) and (plat, store) not in seen_low:
+                seen_low.add((plat, store))
+                low.append((plat, store, f"{hhmm}{detail.replace('，计划还需', '不足计划，还需') if '计划还需' in detail else detail}"))
+    return exhausted, low
+
+
+def _render_promo_block(promo: str, events, closed: set[tuple[str, str]], *, is_lunch: bool, budget_text: str = "") -> str:
+    title = "【午餐推广｜截至13:00】" if is_lunch else "【全天推广｜截至20:10】"
+    parsed = _parse_promo_summary(promo, closed)
+    if not parsed or not parsed["platforms"]:
+        return f"{title}\n推广消耗数据待核对。"
+
+    lines = [title, "整体速度" if is_lunch else "整体进度"]
+    for plat, count, actual, plan in parsed["platforms"]:
+        pct = round(actual * 100 / plan) if plan else 0
+        speed = ""
+        if is_lunch:
+            speed = "，偏快" if pct >= 105 else ("，偏慢" if pct <= 85 else "，正常")
+        lines.append(f"• {plat}（{count}店）：{actual:,} / {plan:,}元（{pct}%{speed}）")
+
+    if not is_lunch:
+        if budget_text:
+            mt = re.search(r"美团：成功；成功\s*(\d+/\d+)", budget_text)
+            tb = re.search(r"(?:饿了么|淘宝闪购)：成功；成功\s*(\d+/\d+)", budget_text)
+            if "成功" in budget_text.splitlines()[0] and mt and tb:
+                lines.append(f"晚餐预算设置：全部成功（美团 {mt.group(1)}，淘宝闪购 {tb.group(1)}）")
+            elif "成功" in budget_text.splitlines()[0]:
+                lines.append("晚餐预算设置：全部成功")
+            else:
+                lines.append("晚餐预算设置：存在未成功项，请核对看板")
+        else:
+            lines.append("晚餐预算设置：状态待核对")
+
+    paused_set = set(parsed["paused"])
+    capped_set = parsed["capped"]
+    fast_min = 8
+    lag_min = 15 if is_lunch else 10
+
+    fast_rows = [
+        (gap, plat, f"{store}（{actual}/{plan}，快{gap}）")
+        for plat, store, actual, plan, direction, gap in parsed["rows"]
+        if direction == "快" and gap >= fast_min and (plat, store) not in paused_set
+    ]
+    fast_rows.sort(reverse=True)
+    lines.append("消耗过快：" + (_group_by_platform([(p, t) for _, p, t in fast_rows[:4]]) if fast_rows else "无"))
+
+    lag_rows = []
+    for plat, store, actual, plan, direction, gap in parsed["rows"]:
+        if (plat, store) in paused_set:
+            continue
+        is_capped = (plat, store) in capped_set
+        if is_capped or (direction == "慢" and gap >= lag_min):
+            tag = "，出价到顶仍花不动" if is_capped else ""
+            lag_rows.append((1 if is_capped else 0, gap, plat, f"{store}（{actual}/{plan}，慢{gap}{tag}）"))
+    lag_rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
+    lines.append("消耗掉队：" + (_group_by_platform([(p, t) for _, _, p, t in lag_rows[:4]]) if lag_rows else "无"))
+
+    row_map = {(plat, store): (actual, plan) for plat, store, actual, plan, _, _ in parsed["rows"]}
+    if is_lunch:
+        ex_list, low_list = _promo_balance_events(events, "10:21", "13:15", closed)
+        bal_parts = [f"{p}·{s} {t}已用尽（需立即充值）" for p, s, t in ex_list]
+        for p, s, desc in low_list:
+            if (p, s) not in {(x[0], x[1]) for x in ex_list}:
+                bal_parts.append(f"{p}·{s} {desc}")
+        lines.append("缺余额：" + ("；".join(bal_parts[:4]) if bal_parts else "无"))
+
+        pause_parts = []
+        if parsed["paused"]:
+            grouped_p = {}
+            for p, s in parsed["paused"]:
+                grouped_p.setdefault(p, []).append(s)
+            pause_parts.append("、".join(f"{p}·{'/'.join(ss)}" for p, ss in grouped_p.items()) + " 已暂停")
+        pause_parts.extend(parsed["other"][:2])
+        note = _closure_note(closed)
+        if pause_parts:
+            lines.append("推广异常/暂停：" + "；".join(pause_parts) + note)
+        else:
+            lines.append("推广异常/暂停：无" + note)
+    else:
+        ex_list, _ = _promo_balance_events(events, "09:45", "21:30", closed)
+        bal_pause = []
+        for p, s, t in ex_list[:3]:
+            period = "午间" if t < "15:00" else "晚间"
+            ap = row_map.get((p, s))
+            rec = "（晚间已花满）" if ap and ap[1] > 0 and ap[0] >= ap[1] else "（请核对余额）"
+            bal_pause.append(f"{period}{p}·{s}曾用尽{rec}")
+        if parsed["paused"]:
+            grouped_p = {}
+            for p, s in parsed["paused"]:
+                grouped_p.setdefault(p, []).append(s)
+            bal_pause.append("、".join(f"{p}·{'/'.join(ss)}" for p, ss in grouped_p.items()) + " 已暂停")
+        bal_pause.extend(parsed["other"][:2])
+        if bal_pause:
+            lines.append("余额与暂停：" + "；".join(bal_pause))
+        else:
+            lines.append("余额与暂停：全天无余额耗尽及异常暂停。")
+
+    return "\n".join(lines)
+
+
+def _match_snap(a, b):
+    return (a and b and a["generated_at"][11:16] == b["generated_at"][11:16]
+            and set(a["target_stores"]) == set(b["target_stores"]))
+
+
+def lunch_brief(root: Path, day: str, events, promo: str, closed: set[tuple[str, str]], preview_at=None) -> list[str]:
+    finish = ("13:00", "13:15")
+    begin = ("10:30", "10:59")
+    if preview_at:
+        finish = (begin[1] if preview_at < finish[0] else finish[0], min("13:15", preview_at))
+    end = snapshot(root, day, *finish)
+    biz_lines = ["【午餐经营】"]
+    if not end:
+        biz_lines.append("餐末订单和营业额待核对，暂不判断涨跌。")
+    else:
+        stamp, shops, count, money = totals(end)
+        week = str(datetime.fromisoformat(day).date() - timedelta(days=7))
+        prior = snapshot(root, week, *finish)
+        start = snapshot(root, day, *begin)
+        prior_start = snapshot(root, week, *begin)
+        if not _match_snap(start, prior_start):
+            a, b = (snapshot(root, dt, "11:00", "11:09") for dt in (day, week))
+            if _match_snap(a, b) and a["generated_at"][11:16] < stamp:
+                start, prior_start = a, b
+        comparable = _match_snap(end, prior)
+        same_window = comparable and _match_snap(start, prior_start) and set(start["target_stores"]) == set(end["target_stores"])
+        n = len(end["target_stores"])
+        if comparable:
+            bd = _comparable_breakdown(end, prior, start if same_window else None, prior_start if same_window else None, closed)
+            if bd:
+                span = f"{start['generated_at'][11:16]}–{stamp}" if same_window else f"截至{stamp}累计"
+                biz_lines.append(
+                    f"{n}家可比店（{span}）：较上周同期 {signed(bd['orders'], '单')} / {signed(bd['income'], '元')}{_platform_delta_str(bd['platforms'])}"
+                )
+            else:
+                diff_o = end["summary"]["total_orders"] - prior["summary"]["total_orders"]
+                diff_i = end["summary"]["total_income"] - prior["summary"]["total_income"]
+                if same_window:
+                    diff_o -= start["summary"]["total_orders"] - prior_start["summary"]["total_orders"]
+                    diff_i -= start["summary"]["total_income"] - prior_start["summary"]["total_income"]
+                span = f"{start['generated_at'][11:16]}–{stamp}" if same_window else f"截至{stamp}累计"
+                biz_lines.append(f"{n}家可比店（{span}）：较上周同期 {signed(diff_o, '单')} / {signed(diff_i, '元')}")
+            biz_lines.append(f"{len(shops)}家店全盘累计（截至{stamp}）：{count:,}单，营业额 {money:,.0f}元")
+
+            if bd:
+                drops = []
+                for st, info in bd["stores"].items():
+                    plat_drops = [(p, vals) for p, vals in info["platforms"].items() if vals[2] <= -10]
+                    if info["do"] <= -8:
+                        worst_p, (o0, o1, _) = min(info["platforms"].items(), key=lambda kv: kv[1][2])
+                        drops.append((info["do"], f"{st} {signed(info['do'], '单')}（{worst_p} {o0}→{o1}单）"))
+                    elif plat_drops:
+                        worst_p, (o0, o1, d_p) = min(plat_drops, key=lambda kv: kv[1][2])
+                        other = [(p, vals[2]) for p, vals in info["platforms"].items() if p != worst_p and vals[2] > 0]
+                        offset = f"（{other[0][0]} {signed(other[0][1], '单')}部分抵消）" if other else ""
+                        drops.append((d_p, f"{st}{worst_p} {o0}→{o1}单{offset}"))
+                drops.sort(key=lambda r: r[0])
+                note = _closure_note(closed)
+                if drops:
+                    biz_lines.append("午间掉单：" + "；".join(t for _, t in drops[:2]) + f"；其余正常{note}。")
+                else:
+                    biz_lines.append(f"午间掉单：无明显掉单，各店整体正常{note}。")
+        else:
+            extra = "（上周记录时间或门店不同，暂不比较）" if prior else ""
+            biz_lines.append(f"{len(shops)}家店全盘累计（截至{stamp}）：{count:,}单，营业额 {money:,.0f}元{extra}")
+
+    promo_block = _render_promo_block(promo, events, closed, is_lunch=True)
+    return ["\n".join(biz_lines), promo_block]
+
+
+def _unrecovered_gaps(events) -> list[str]:
+    """Return active unrecovered system/data gaps from today's event stream."""
+    active: dict[str, tuple[str, str]] = {}
+    last_collect_ok = ""
+    for row in events:
+        group = row.get("group", "")
+        at = str(row.get("at", ""))[11:16]
+        text = row.get("text", "")
+        key = row.get("key", "")
+        if group == "采集":
+            last_collect_ok = at
+            for k in list(active):
+                if "实时单量" in k:
+                    active.pop(k, None)
+        elif group == "恢复" and key:
+            active.pop(key, None)
+        elif group in ("值守", "手机") and key:
+            head = text.splitlines()[0].replace("【技术值守】", "").replace("【自动值守｜", "").replace("】", "").strip().rstrip("。")
+            reason = next((s.replace("原因：", "").strip() for s in text.splitlines()[1:] if s.startswith("原因：")), "")
+            impact = next((s.replace("影响：", "").strip() for s in text.splitlines()[1:] if s.startswith("影响：")), "")
+            detail = "，".join(x for x in (reason.rstrip("。"), impact.rstrip("。")) if x)
+            summary = f"{head}（{at} {detail}）" if detail else f"{head}（{at}）"
+            active[key] = (at, summary)
+        elif group == "故障" and "实时单量和营业额采集｜失败" in text:
+            active["值守实时单量和营业额采集"] = (at, f"实时单量和营业额采集失败（{at}）")
+    if last_collect_ok:
+        for k in list(active):
+            if "实时单量" in k and active[k][0] < last_collect_ok:
+                active.pop(k, None)
+    return [summary for _, summary in active.values()]
+
+
+def daily_wrap(root: Path, day: str, slot: str, events, closed: set[tuple[str, str]], preview_at=None) -> list[str]:
+    def latest(group):
+        return next((r["text"] for r in reversed(events) if r["group"] == group), "")
+
+    # 1. 全天经营
+    end = snapshot(root, day, "20:00", min("20:30", preview_at) if preview_at and preview_at < "20:30" else "20:30")
+    biz_lines = ["【全天经营】"]
+    if not end:
+        biz_lines.append("晚间20:00经营快照待核对。")
+    else:
+        stamp, shops, count, money = totals(end)
+        biz_lines.append(f"{len(shops)}家店全盘（截至{stamp}）：{count:,}单，营业额 {money:,.0f}元")
+        week = str(datetime.fromisoformat(day).date() - timedelta(days=7))
+        prior = snapshot(root, week, "20:00", "20:30")
+        start = snapshot(root, day, "17:00", "17:29")
+        prior_start = snapshot(root, week, "17:00", "17:29")
+        if _match_snap(end, prior):
+            n = len(end["target_stores"])
+            full_bd = _comparable_breakdown(end, prior, None, None, closed)
+            same_win = _match_snap(start, prior_start) and set(start["target_stores"]) == set(end["target_stores"])
+            win_bd = _comparable_breakdown(end, prior, start, prior_start, closed) if same_win else None
+            if full_bd:
+                biz_lines.append(f"{n}家可比店同比")
+                biz_lines.append(
+                    f"• 全天：{signed(full_bd['orders'], '单')} / {signed(full_bd['income'], '元')}{_platform_delta_str(full_bd['platforms'])}"
+                )
+                if win_bd:
+                    span = f"{start['generated_at'][11:16]}–{stamp}"
+                    biz_lines.append(
+                        f"• 晚高峰（{span}）：{signed(win_bd['orders'], '单')} / {signed(win_bd['income'], '元')}{_platform_delta_str(win_bd['platforms'])}"
+                    )
+                gainers = sorted(
+                    [(info["do"], st) for st, info in full_bd["stores"].items() if info["do"] >= 10],
+                    reverse=True,
+                )[:3]
+                drops = []
+                for st, info in full_bd["stores"].items():
+                    if info["do"] <= -5:
+                        wp, (o0, o1, _) = min(info["platforms"].items(), key=lambda kv: kv[1][2])
+                        drops.append((info["do"], f"{st}({signed(info['do'], '单')}，{wp} {o0}→{o1}单)"))
+                drops.sort(key=lambda r: r[0])
+                note = _closure_note(closed)
+                perf = []
+                if gainers:
+                    perf.append("增长居前 " + "、".join(f"{st}({signed(do, '单')})" for do, st in gainers))
+                if drops:
+                    perf.append("下滑留意 " + "、".join(t for _, t in drops[:2]))
+                else:
+                    perf.append("无明显下滑门店")
+                biz_lines.append(f"门店表现{note}：{'；'.join(perf)}；其余平稳。")
+        elif prior:
+            biz_lines.append("上周同日时间或门店不同，暂不比较。")
+
+    profit_val, profit_stores = margin_info(root, day, day + "T" + (preview_at or slot))
+    if profit_val is not None:
+        biz_lines.append(f"今日订单毛利：{profit_val:,.0f}元（覆盖{profit_stores}店，非净利润）")
+    else:
+        biz_lines.append("今日订单毛利：核算中，明早早报补齐（非净利润）")
+
+    # 2. 全天推广
+    promo_block = _render_promo_block(latest("晚餐"), events, closed, is_lunch=False, budget_text=latest("预算"))
+
+    # 3. 待你决策与确认
+    dec_lines = ["【待你决策与确认】"]
+    wb_text = latest("待办")
+    if wb_text:
+        m_cnt = re.search(r"(\d+)\s*项等你确认，(\d+)\s*项已超时", wb_text)
+        prio = next((s.strip().rstrip("。") for s in wb_text.splitlines() if s.startswith("优先核对")), "")
+        if m_cnt:
+            wait_n, late_n = int(m_cnt.group(1)), int(m_cnt.group(2))
+            if wait_n == 0:
+                dec_lines.append("经营工作台：暂无待你确认事项。")
+            else:
+                late_s = f"（{late_n}项已超时）" if late_n else ""
+                prio_s = f"，{prio}" if prio else ""
+                dec_lines.append(f"经营工作台：{wait_n}项待确认{late_s}{prio_s}。")
+        elif prio:
+            dec_lines.append(f"经营工作台：{prio}。")
+        else:
+            dec_lines.append("经营工作台：请查看看板确认当日待办。")
+    else:
+        dec_lines.append("经营工作台：暂无待你确认事项。")
+
+    uaq = read(root / "user_action_queue/latest.json")
+    uaq_sum = uaq.get("summary") or {}
+    uaq_n = int(uaq_sum.get("action_count") or uaq_sum.get("count") or 0)
+    if uaq_n > 0:
+        titles = [str(i.get("title", "")).strip() for i in (uaq.get("items") or []) if i.get("title")][:3]
+        detail = f"（{'、'.join(titles)}）" if titles else ""
+        dec_lines.append(f"系统待办：{uaq_n}项需本人处理{detail}。")
+    else:
+        dec_lines.append("系统待办：暂无待本人处理项。")
+
+    # 4. 差评与客诉
+    review_block = f"【差评与客诉】\n{_review_status_line(root, is_morning=False)}"
+
+    # 5. 数据缺口与系统
+    gaps = _unrecovered_gaps(events)
+    if gaps:
+        gap_block = f"【数据缺口与系统】\n{len(gaps)}项未恢复：{'；'.join(gaps[:3])}；其余链路正常。"
+    else:
+        gap_block = "【数据缺口与系统】\n全天数据与系统链路正常，无未恢复缺口。"
+
+    return ["\n".join(biz_lines), promo_block, "\n".join(dec_lines), review_block, gap_block, "经营看板：" + BOARD]
+
+
+def focus(now, prior, start=None, prior_start=None):
+    """Kept for backward compatibility with direct unit tests."""
+    current, base = store_counts(now), store_counts(prior)
+    if not current or current.keys() != base.keys():
+        return ""
+    name = min(current, key=lambda k: sum(current[k]) - sum(base[k]))
+    gap = sum(base[name]) - sum(current[name])
+    if gap <= 0:
         return ""
     text = f"重点看{name}。今天两平台累计比上周同期少{gap}单"
-    platform = max(range(2),key=lambda i:base[name][i]-current[name][i])
-    label = ("美团","淘宝闪购")[platform]
+    platform = max(range(2), key=lambda i: base[name][i] - current[name][i])
+    label = ("美团", "淘宝闪购")[platform]
     text += f"，其中{label}从{base[name][platform]}单降到{current[name][platform]}单。"
     if start and prior_start:
-        a,b = store_counts(start),store_counts(prior_start)
+        a, b = store_counts(start), store_counts(prior_start)
         if name in a and name in b:
-            now_count = sum(current[name])-sum(a[name])
-            last_count = sum(base[name])-sum(b[name])
-            if min(now_count,last_count)>=0:
+            now_count = sum(current[name]) - sum(a[name])
+            last_count = sum(base[name]) - sum(b[name])
+            if min(now_count, last_count) >= 0:
                 text += f"两平台晚餐合计{now_count}单，上周同期{last_count}单。"
-    if current[name][platform]==0:
+    if current[name][platform] == 0:
         text += f"\n先确认{name}{label}是否正常接单。"
     return text
 
 
-def promotion(promo):
-    plans = []
-    for platform,count,actual,plan in re.findall(r"^(美团|淘宝闪购|饿了么)（(\d+)店）：花 (\d+) 元 / 计划 (\d+) 元",promo,re.M):
-        if int(plan)>0:
-            plans.append((int(plan)-int(actual),platform,int(actual),int(plan)))
-    if not plans:
-        return "推广消耗待核对。"
-    gap,platform,actual,plan = max(plans,key=lambda r:abs(r[0]))
-    if not gap:
-        return "推广花费与计划持平。"
-    text = f"{platform}推广累计花了{actual:,}元，比计划{change(-gap,'元')}。"
-    paused = re.findall(r"^• "+platform+r"·(.+?)：推广已暂停",promo,re.M)
-    if paused and gap>0:
-        text += "、".join(s.removesuffix("店") for s in paused[:3])+"的推广已暂停。"
-    return text
-
-
-def meal_brief(root, day, slot, promo, preview_at):
-    lunch = slot=="13:15"
-    finish = ("13:00" if lunch else "20:00", slot)
-    begin = ("10:30","10:59") if lunch else ("17:00","17:29")
-    if preview_at:
-        finish = (begin[1] if preview_at<finish[0] else finish[0],min(slot,preview_at))
-    end = snapshot(root,day,*finish)
-    if not end:
-        return ["餐末订单和营业额待核对，暂不判断涨跌。",promotion(promo)]
-    stamp,shops,count,money = totals(end)
-    total = f"截至{stamp}，{len(shops)}家店今天共{count:,}单，营业额{money:,.2f}元。"
-    week = str(datetime.fromisoformat(day).date()-timedelta(days=7))
-    prior = snapshot(root,week,*finish)
-    start = snapshot(root,day,*begin)
-    prior_start = snapshot(root,week,*begin)
-    def match(a,b):
-        return (a and b and a["generated_at"][11:16]==b["generated_at"][11:16]
-                and set(a["target_stores"])==set(b["target_stores"]))
-    if lunch and not match(start,prior_start):
-        # A delayed 10:30 run cannot stand in for the same window last week.
-        a,b = (snapshot(root,dt,"11:00","11:09") for dt in (day,week))
-        if match(a,b) and a["generated_at"][11:16]<stamp:
-            start,prior_start = a,b
-    blocks = []
-    comparable = match(end,prior)
-    same_window = comparable and match(start,prior_start) and set(start["target_stores"])==set(end["target_stores"])
-    if comparable:
-        n = len(end["target_stores"])
-        diff = [end["summary"][k]-prior["summary"][k] for k in ("total_orders","total_income")]
-        if same_window:
-            for i,k in enumerate(("total_orders","total_income")):
-                diff[i] -= start["summary"][k]-prior_start["summary"][k]
-            period = "午餐" if lunch else "晚餐"
-            blocks.append(f"{period} {start['generated_at'][11:16]}–{stamp}，{n}家可比店较上周同期{movement(*diff)}。")
-        else:
-            blocks.append(f"截至{stamp}，{n}家可比店今天累计比上周同期{movement(*diff)}。")
-        detail = focus(end,prior,start if same_window and not lunch else None,prior_start)
-        if detail:
-            blocks.append(detail)
-    if start and not comparable and start["generated_at"] < end["generated_at"]:
-        t,scope,orders,income = totals(start)
-        if shops==scope:
-            total += f"其中{t}以来新增{count-orders:,}单，营业额增加{money-income:,.2f}元。"
-    if not comparable and prior:
-        total += "上周记录的时间或门店不同，暂不比较。"
-    blocks.extend([total,promotion(promo)])
-    return blocks
-
-
-def investigations(events):
-    items = []
-    for row in events:
-        if row["group"] != "调查":
-            continue
-        for line in row["text"].splitlines():
-            match = re.match(r"(\d{4}-\d\d-\d\d) 对比上周同日，(.+?)，订单 (\d+) → (\d+) 单，收入变化 ([+-]?[\d.]+) 元。", line)
-            if match:
-                date, name, before, after, money = match.groups()
-                items.append((date, name, int(after)-int(before), float(money)))
-    return sorted(items, key=lambda x:x[3])
-
-
-def render(root, day, slot, events, *, preview_at=None):
+def render(root, day, slot, events, *, preview_at=None, hub_db=None):
     yesterday = str(datetime.fromisoformat(day).date() - timedelta(days=1))
-    title = f"熊小小{SLOTS[slot]}｜{day[5:7]}月{day[8:]}日"
+    day_str = _day_label(day)
+    if slot == "10:20":
+        title = f"熊小小{SLOTS[slot]}｜{day_str} 10:20"
+    else:
+        title = f"熊小小{SLOTS[slot]}｜{day_str}"
     if preview_at:
         title += " · 新版预览"
         if preview_at < slot:
@@ -365,49 +1023,46 @@ def render(root, day, slot, events, *, preview_at=None):
 
     if slot == "09:45":
         doc = read(root / "business_recap" / (yesterday + "-daily.json"))
-        blocks.extend(morning(doc if doc.get("day")==yesterday else {},events,margin(root,yesterday,day+"T"+slot)))
-    elif slot in ("13:15","20:30"):
-        blocks.extend(meal_brief(root,day,slot,latest("午餐" if slot=="13:15" else "晚餐"),preview_at))
+        closed = closed_platforms(root, yesterday, hub_db=hub_db)
+        blocks.extend(morning(
+            doc if doc.get("day") == yesterday else {},
+            events,
+            margin_info(root, yesterday, day + "T" + slot),
+            root=root,
+            yesterday=yesterday,
+            closed=closed,
+        ))
+    elif slot == "10:20":
+        closed = closed_platforms(root, day, hub_db=hub_db)
+        blocks.extend(balance_brief(root, day, events, closed, as_of=preview_at or slot))
+    elif slot == "13:15":
+        closed = closed_platforms(root, day, hub_db=hub_db)
+        blocks.extend(lunch_brief(root, day, events, latest("午餐"), closed, preview_at=preview_at))
     else:
-        profit = margin(root,day,day+"T"+(preview_at or slot))
-        items = investigations(events)
-        if "待核算" in profit:
-            blocks.append("今天的订单毛利待核算，明早再看完整结果。")
-        else:
-            blocks.append("今天的"+profit+"。")
-        if items and items[0][3]<0:
-            date,name,delta,money = items[0]
-            blocks.append(f"明天先查{name}。{int(date[5:7])}月{int(date[8:])}日比上周同日订单{change(delta,'单')}，收入少{-money:,.2f}元。")
-            if delta>=0:
-                blocks.append("先对比两天的单均实收，再查低价套餐占比和商家承担的优惠。")
-            else:
-                blocks.append("先核对两天的接单记录和进店下单率。")
-        else:
-            todo = next((s for s in latest("待办").splitlines() if s.startswith("优先核对")), "")
-            if todo:
-                blocks.append(todo[:140])
-        if latest("周报"):
-            blocks.append(latest("周报")[:130])
-    if slot=="22:00":
-        blocks.append("查看经营看板\n"+BOARD)
+        closed = closed_platforms(root, day, hub_db=hub_db)
+        blocks.extend(daily_wrap(root, day, slot, events, closed, preview_at=preview_at))
+
     return "\n\n".join(blocks)
 
 
-def run(root, now, slot, send=None, *, preview_promo=None):
+def run(root, now, slot, send=None, *, preview_promo=None, hub_db=None):
     day = str(now.date())
     folder = root / "ops_digest"
     events = list(records(folder / (day + ".jsonl")))
     # Include pre-install reports on the rollout day, without sending old alerts.
     cutoff = events[0]["at"] if events else now.isoformat()
-    legacy = [dict(group=classify(r["text"])[0], text=r["text"], at=r["at"])
-              for r in records(root / "ops_notify" / (day + ".jsonl"))
-              if r.get("delivered") and r.get("text") and r["at"] < cutoff]
+    legacy = []
+    for r in records(root / "ops_notify" / (day + ".jsonl")):
+        if r.get("delivered") and r.get("text") and r["at"] < cutoff:
+            grp, _, k = classify(r["text"])
+            legacy.append(dict(group=grp, text=r["text"], at=r["at"], key=k))
     try:
         available = [r for r in legacy + events if r["at"] <= now.isoformat()]
-        if send is None and preview_promo and slot in ("13:15", "20:30"):
-            available.append(dict(group="午餐" if slot=="13:15" else "晚餐", text=preview_promo))
+        if send is None and preview_promo and slot in ("13:15", "21:30"):
+            available.append(dict(group="午餐" if slot == "13:15" else "晚餐", text=preview_promo))
         text = render(root, day, slot, available,
-                      preview_at=now.strftime("%H:%M") if send is None else None)
+                      preview_at=now.strftime("%H:%M") if send is None else None,
+                      hub_db=hub_db)
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         if send is None:
             raise
@@ -437,10 +1092,10 @@ if __name__ == "__main__":
         now = datetime.now()
         slot = now.strftime("%H:%M")
         if (not args.day and not args.preview and slot in SLOTS
-                and (root/"ops_digest/enabled").exists()):
+                and (root / "ops_digest/enabled").exists()):
             run(root, now, slot, ops_notify.send_cleaned)
     else:
         for slot in ([args.preview] if args.preview else SLOTS):
             now = datetime.now()
-            stamp = datetime.fromisoformat((args.day or str(now.date()))+"T"+slot+":59")
-            print(run(root, min(now,stamp) if stamp.date()==now.date() else stamp, slot))
+            stamp = datetime.fromisoformat((args.day or str(now.date())) + "T" + slot + ":59")
+            print(run(root, min(now, stamp) if stamp.date() == now.date() else stamp, slot))

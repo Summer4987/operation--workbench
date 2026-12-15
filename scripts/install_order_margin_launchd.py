@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the daily 21:30 order-margin job from verified GitHub main."""
+"""Install the daily 21:15 order-margin job from verified GitHub main."""
 from datetime import datetime
 import os
 from pathlib import Path
@@ -65,7 +65,7 @@ def main():
     temporary = target.with_suffix(".tmp")
     temporary.write_bytes(plistlib.dumps(dict(
         Label=LABEL, ProgramArguments=["/bin/zsh", "-fc", '"$@"; exit $?', LABEL, str(python), str(SOURCE / "scripts/daily_order_margin.py")],
-        WorkingDirectory=str(RUNTIME), StartCalendarInterval=dict(Hour=21, Minute=30),
+        WorkingDirectory=str(RUNTIME), StartCalendarInterval=dict(Hour=21, Minute=15),
         EnvironmentVariables=dict(TZ="Asia/Shanghai", PYTHONUNBUFFERED="1", PYTHONNOUSERSITE="1",
                                   PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"),
         StandardOutPath=str(logs / "order-margin.out.log"), StandardErrorPath=str(logs / "order-margin.err.log"),
