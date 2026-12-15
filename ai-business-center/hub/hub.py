@@ -125,6 +125,15 @@ def change(db, b, owner=False, extra=None):
             else:
                 note = field(b,'note')
                 r.update(status='已失效')
+        elif action=='更正补答':
+            require(not owner and actor=='Codex·经营复核' and status=='待验收' and r.get('signal')
+                    and r.get('feedback') and r['actor']=='经营调查员' and r['action']=='提交'
+                    and r['delivery'].endswith('以上为双平台日报对比，未显示的指标没有完整可比数据。变化原因需另行核实。')
+                    and b.get('sha')==r['sha']==digest(r['delivery'])
+                    and extra and set(extra)=={'delivery'} and '【分岗核查依据】' in extra['delivery'],
+                    '仅限内部复核仍待验收的旧版自动补答')
+            extra=dict(delivery=field(extra,'delivery',30000))
+            r.update(sha=digest(extra['delivery']))
         elif action == '领取':
             require(status in ('待领取','待修改','待接手'), '当前状态不能领取')
             r.update(status='进行中', holder=actor)

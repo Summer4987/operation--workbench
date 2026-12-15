@@ -81,9 +81,11 @@ def summary(t):
                     f'再对比 {mismatch[1]}的库存、起送价、优惠和结算页。只查看，不改店铺设置。')
     if not t.get('signal') or t['status'] not in ('待验收','已验收'):
         return ''
+    body=t.get('delivery','')
+    if '\n\n【分岗核查依据】\n' in body:
+        return body.split('\n\n【分岗核查依据】\n',1)[0]
     if t.get('feedback'):
         return ''
-    body=t.get('delivery','')
     date=re.search(r'｜(\d{4}-\d\d-\d\d) 对比 (\d{4}-\d\d-\d\d)',body)
     if not date:
         return ''

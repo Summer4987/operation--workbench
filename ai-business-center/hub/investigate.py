@@ -62,12 +62,21 @@ def report(rows,t):
     return dict(lines=lines,facts=facts,check=check,summary=summary)
 
 
-def model_checks(db,h,items,ai,provider='Codex'):
+ROLE_CHECKS={
+    '运营经理':['核对新客首单优惠可见性','复查老客常点入口和复购优惠','对照两类顾客进店占比','核对曝光到进店的流失'],
+    '推广经理':['复查推广每次进店成本','对照推广与全店进店变化','先复查进店后成交，暂不建议加投'],
+    '产品经理':['复查重点主餐的可售时段','对照同款在两平台的展示和优惠','复查是否改点了其他主餐'],
+    '总经理':['优先处理进店后成交','先核对推广进店效率','先复查主餐结构和到手价','先核对流量来源和客群占比']}
+
+
+def model_checks(db,h,items,ai,provider='Codex',roles=False):
     jobs=center.read(db,'jobs',[])
     today=h.now()[:10]
     if not ai or sum(j['day']==today for j in jobs)>=6:
         return {}
     key=('巡检 · ' if provider=='Codex' else '团队复核 · ')+','.join(t['id'] for t,_ in items)
+    if roles:
+        key='分岗补查 · '+items[0][0]['id']+'-'+str(items[0][0]['rev'])+' '+provider
     if any(j['ref']==key for j in jobs):
         return {}
     job=dict(id=items[0][0]['id']+'-'+str(items[0][0]['rev'])+provider,ref=key,day=today,provider=provider,
@@ -75,7 +84,7 @@ def model_checks(db,h,items,ai,provider='Codex'):
     with db:
         db.execute('BEGIN IMMEDIATE')
         jobs=center.read(db,'jobs',[])
-        if sum(j['day']==today for j in jobs)>=6:
+        if sum(j['day']==today for j in jobs)>=6 or any(j['ref']==key for j in jobs):
             return {}
         center.write(db,'jobs',[job]+jobs)
     ai.usage_sink=[]
@@ -85,13 +94,27 @@ def model_checks(db,h,items,ai,provider='Codex'):
                 '数值数组为上周同日、昨日，three_days为同期三日，peers_pct是其他店订单百分比变化。缺数据不能当零。'
                 '方向编号'+json.dumps(dict(enumerate(CHECKS)),ensure_ascii=False)+'。样本'+
                 json.dumps({i:dict(code=t['signal'],**res['facts']) for i,(t,res) in enumerate(items)},allow_nan=False))
+        if roles:
+            prompt=('分岗只读复核，禁止用工具。每岗独立判断应先验证的原因，总经理权衡反例后排序。'
+                    '只返回一个JSON对象，每个岗位名对应下列数组的一个整数下标，从0开始。'
+                    '数值按上周同日、目标日排列。contribution_pp依次为新客、老客转化和进店结构对整体下单率的百分点贡献。'
+                    'dish_change为可比主餐样本变化。缺失不算零，不将相关当因果。'
+                    +json.dumps(ROLE_CHECKS,ensure_ascii=False)+json.dumps(items[0][1]['facts'],allow_nan=False))
         decoded=json.loads(ai.invoke(provider,prompt,timeout=60))
-        for i,(t,_) in enumerate(items):
-            v=decoded[str(i)]
-            if type(v) is not int or not 0<=v<len(CHECKS):
-                raise ValueError()
-            choices[t['id']]=v
-        job.update(status='已返回',reply='；'.join(t['scope']+' '+t['title'].split(' · ')[0]+'：'+CHECKS[choices[t['id']]] for t,_ in items))
+        if roles:
+            for role,options in ROLE_CHECKS.items():
+                v=decoded[role]
+                if type(v) is not int or not 0<=v<len(options):
+                    raise ValueError()
+                choices[role]=options[v]
+            job.update(status='已返回',reply='；'.join(k+'建议'+v for k,v in choices.items()))
+        else:
+            for i,(t,_) in enumerate(items):
+                v=decoded[str(i)]
+                if type(v) is not int or not 0<=v<len(CHECKS):
+                    raise ValueError()
+                choices[t['id']]=v
+            job.update(status='已返回',reply='；'.join(t['scope']+' '+t['title'].split(' · ')[0]+'：'+CHECKS[choices[t['id']]] for t,_ in items))
     except Exception:
         choices={}
         job.update(status='未成功',reply='模型没有返回完整有效建议，已按本机数据独立分析。')
@@ -119,11 +142,32 @@ def claim(db,h):
     return found
 
 
-def respond(db,h,t,root):
+def review_roles(db,h,t,ai,metrics):
+    for provider in ('Codex','Antigravity'):
+        roles=model_checks(db,h,[(t,dict(facts=metrics))],ai,provider,roles=True)
+        if roles:
+            return [provider+' 分岗复核建议']+[role+'　'+msg for role,msg in roles.items()]
+    return []
+
+
+def correct(db,h,root,key,rev,ai=None):
+    import followup
+    t=h.history(db,key)[0]
+    h.require(t['rev']==rev and t['status']=='待验收' and t['action']=='提交','原单有新进展')
+    result,reason=followup.answer(root,t,h.now()[:10],lambda facts:review_roles(db,h,t,ai,facts))
+    h.require(result,reason)
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        return h.change(db,dict(action='更正补答',actor='Codex·经营复核',id=key,rev=rev,sha=t['sha']),
+                        extra=dict(delivery=result))
+
+
+def respond(db,h,t,root,ai=None):
     import followup
     try:
         feedback_day=t.get('feedbackDay') or next(r['time'][:10] for r in h.history(db,t['id']) if r['action']=='退回')
-        result,reason=followup.answer(root,dict(t,feedbackDay=feedback_day),h.now()[:10])
+        result,reason=followup.answer(root,dict(t,feedbackDay=feedback_day),h.now()[:10],
+                                      lambda facts:review_roles(db,h,t,ai,facts))
     except (OSError,ValueError,KeyError,TypeError,StopIteration):
         result,reason=None,'本次未能读取可比日报，需核对数据后续办。'
     with db:
@@ -143,13 +187,16 @@ def finish(db,h,tasks,root,ai):
     items=[]
     for t in tasks:
         if t.get('feedback'):
-            respond(db,h,t,root)
+            respond(db,h,t,root,ai)
             continue
         try:
             d=t['observed']
             if d not in cache:
                 cache[d]=ix.read(root,d)[0]
-            items.append((t,report(cache[d],t)))
+            res=report(cache[d],t)
+            import diagnosis
+            res['analysis']=diagnosis.build(root,cache[d],t,d)[0]
+            items.append((t,res))
         except (OSError,ValueError,KeyError):
             with db:
                 db.execute('BEGIN IMMEDIATE')
@@ -180,6 +227,8 @@ def finish(db,h,tasks,root,ai):
             checks=evidence.investigate(root,t['scope'],case['platform'],t['observed'],cache[t['observed']],center.read(db,'materials',{}))
             lines+=['岗位核验 · '+t['observed']+' 与上周同日']+[j['title']+' · '+j['status']+' · '+j['detail'] for j in checks]
             lines+=['联合调查 · '+case['focus']]+[x['role']+' · '+x['status']+' · '+x['detail'] for x in case['steps']]+[case['plan']]
+            if res.get('analysis'):
+                lines.insert(0,res['analysis'])
             r=h.change(db,dict(action='提交',id=t['id'],rev=t['rev'],actor=dialogue.ACTOR,delivery='\n'.join(lines)))
             team.save(db,r,case)
             batch.append(dict(id=r['id'],summary=res['summary'],check=advice,day=t['observed']))

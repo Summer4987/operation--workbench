@@ -107,7 +107,60 @@ class Daily(unittest.TestCase):
                 for p in ['淘宝闪购','美团']:
                     self.assertIn(p,t['delivery'])
                 self.assertEqual(t['feedback'],note)
-                self.assertFalse(hub.tv.summary(t))
+                self.assertTrue(hub.tv.summary(t))
+                self.assertNotIn('分岗核查依据',hub.tv.summary(t))
+
+    def test_segment_attribution(self):
+        import diagnosis as dx
+        def row(new,old):
+            return dict(orders=new+old,income=500,new_customer_orders=new,old_customer_orders=old,
+                        new_customer_order_conversion=new/100,old_customer_order_conversion=old/100,
+                        order_conversion=(new+old)/200)
+        a=row(20,50)
+        for b,i in [(row(10,49),0),(row(19,40),1)]:
+            r=dx.conversion(a,b)
+            self.assertEqual(r['group'],i)
+            self.assertAlmostEqual(sum(r['effects']),-5.5)
+        self.assertIsNone(dx.conversion(a,dict(b,order_conversion=.1))['effects'])
+        self.assertIsNone(dx.visitors(1,.001))
+        t=dict(scope='滨江',title='美团 · 分析',feedback='新客还是老客转化率下滑')
+        rows={('滨江','美团','2026-01-01'):a,('滨江','美团','2026-01-08'):b}
+        ans,_=dx.build(self.root,rows,t,'2026-01-08')
+        self.assertIn('老客下单率影响',ans.split(dx.DETAIL)[0])
+        del b['old_customer_order_conversion']
+        self.assertIsNone(dx.build(self.root,rows,t,'2026-01-08')[0])
+
+    def test_review_roles(self):
+        prompts=[]
+        class Model:
+            @staticmethod
+            def invoke(provider,prompt,timeout):
+                prompts.append(prompt)
+                return json.dumps({k:0 for k in investigate.ROLE_CHECKS})
+        t=dict(id='T0000000000',rev=4,scope='银泰城',feedback='私人追问',signal='orders')
+        args=(self.db,hub,t,Model,{'orders':[100,90]})
+        self.assertEqual(len(investigate.review_roles(*args)),5)
+        self.assertNotIn(t['scope'],prompts[0])
+        self.assertNotIn(t['feedback'],prompts[0])
+        self.assertNotIn(t['id'],prompts[0])
+
+    def test_correct_once(self):
+        with self.db:
+            t=hub.change(self.db,dict(action='建单',actor='测试',scope='滨江',title='美团 · 分析',goal='核算'),
+                         extra=dict(signal='orders',feedback='分析',observed='2026-01-01'))
+            args=dict(id=t['id'],actor='经营调查员')
+            hub.change(self.db,dict(args,action='领取',rev=1))
+            old=hub.change(self.db,dict(args,action='提交',rev=2,delivery='以上为双平台日报对比，未显示的指标没有完整可比数据。变化原因需另行核实。'))
+        with self.assertRaises(ValueError):
+            hub.run(dict(args,actor='Codex·经营复核',action='更正补答',rev=3,sha=old['sha']),self.root)
+        with patch('followup.answer',return_value=('结论\n\n【分岗核查依据】\n证据',None)):
+            new=investigate.correct(self.db,hub,self.root,t['id'],3)
+            self.assertEqual(new['status'],'待验收')
+            self.assertEqual(new['sha'],hub.digest(new['delivery']))
+            self.assertEqual(hub.history(self.db,t['id'])[1],old)
+            for rev in (3,4):
+                with self.assertRaises(ValueError):
+                    investigate.correct(self.db,hub,self.root,t['id'],rev)
 
     def test_feedback_day(self):
         import followup

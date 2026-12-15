@@ -593,7 +593,7 @@ function investigationDetails(card,r){
  const c=teamData.cases?.find(x=>x.id===r.id)
  const p=director.plans?.[r.id]
  const w=teamData.assignments?.find(x=>x.id===r.id)
- if(w)sub(card,plain(w.result||w.reason||'')+' · 原定 '+w.due+' 复查')
+ if(w&&!r.feedback)sub(card,plain(w.result||w.reason||'')+' · 原定 '+w.due+' 复查')
  if(p){
   const pending=p.jobs.filter(x=>x.status!=='通过')
   const passed=p.jobs.filter(x=>x.status==='通过')
