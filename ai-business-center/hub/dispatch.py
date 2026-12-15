@@ -19,8 +19,10 @@ def read(root,stamp):
     return brief
 
 
-def sources(b):
+def sources(b,*,display=False):
     for g in b['changes']:
+        if g.get('reviewOnly') and not display:
+            continue
         for a in g['alerts']:
             if a['risk']:
                 yield (b['today'],'当日波动',a['name'],'双平台','运营经理'),a
@@ -114,7 +116,7 @@ def view(db,root,stamp):
     b=read(root,stamp)
     records=center.read(db,'role-orders',{})
     active={}
-    for key,a in sources(b):
+    for key,a in sources(b,display=True):
         ident,token=identify(key,a)
         work=records.get(ident,{})
         if token==work.get('token'):

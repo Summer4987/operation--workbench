@@ -63,6 +63,11 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
       draw()
     }''')
     assert '差距扩大' in page.inner_text('#business')
+    page.evaluate('''()=>{Object.assign(briefData.changes[0],{closing:true,closed:true,at:"20:01",base:"12-08 20:01"})
+      briefData.changes.push({direct:true,closing:true,at:"19:31",stale:true,alerts:[]})
+      draw()}''')
+    content=page.inner_text('#business')
+    assert '已收店 · 全天累计截至 20:01' in content and '20 点收店数据尚未到齐' in content and '先不判断' not in content
     page.get_by_text('查看判断依据',exact=True).click()
     assert '本段新增 2 单' in page.inner_text('#business')
     assert '加盟店 · 今天订单' in page.inner_text('#business')

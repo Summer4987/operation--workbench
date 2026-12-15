@@ -367,12 +367,16 @@ function changesHome(b,groups){
  const all=[]
  for(const g of groups){
   const scope=g.direct?'直营店 · 银豹收银':'加盟店 · 美团和淘宝闪购'
+  if(g.closing&&!g.closed){
+   node(box,'p',scope+'　20 点收店数据尚未到齐'+(g.at?'，最新数据截至 '+g.at:''),g.stale?'neg':'muted')
+   continue
+  }
   if(!g.at||!g.base||g.stale){
    node(box,'p',scope+'　'+(!g.at?'数据还没到齐':g.stale?g.at+' 之后没有新数据，先不判断':'没有同一时间的数据可以对比'),'neg')
    continue
   }
-  sub(box,scope+'　'+g.at+' 和'+(g.days===7?'上周同一天 ':'昨天 ')+g.base+' 比'+(g.since?'　最近一段从 '+g.since+' 开始':''))
-  for(const a of g.alerts)all.push({...a,scope:g.direct?'直营':'加盟',base:g.days===7?'上周':'昨天'})
+  sub(box,scope+(g.closed?'　已收店 · 全天累计截至 ':'　')+g.at+' 和'+(g.days===7?'上周同一天 ':'昨天 ')+g.base+' 比'+(g.since?'　最近一段从 '+g.since+' 开始':''))
+  for(const a of g.alerts)all.push({...a,closed:g.closed,scope:g.direct?'直营':'加盟',base:g.days===7?'上周':'昨天'})
  }
  const down=all.filter(a=>a.risk).sort((a,b)=>Number(b.zero)-Number(a.zero)||Number(a.trend==='正在追回')-Number(b.trend==='正在追回')||a.income-b.income)
  const up=all.filter(a=>!a.risk).sort((a,b)=>b.income-a.income)
@@ -386,7 +390,10 @@ function changesHome(b,groups){
   node(name,'small',a.scope+' · 和'+a.base+'同一时间比')
   node(name,'span',a.zero?'平台没有订单':a.trend||(a.risk?'需要看一下':'变好了'),'tag '+(severe?'danger':a.risk?'gold':'ok'))
   node(row,'strong',signed(a.orders)+' 单　'+(a.income>0?'+':'')+fmt(a.income,2)+' 元','delta-val '+(a.income<0?'neg':'pos'))
-  if(a.assignment)nextAction(item,a.assignment)
+  if(a.closed){
+   node(item,'div',plain(a.reason),'finding-lead')
+   if(a.risk)sub(item,'收店后可用次日完整日报复核')
+  }else if(a.assignment)nextAction(item,a.assignment)
   else{
    node(item,'div',plain(a.reason),'finding-lead')
    if(a.risk)sub(item,'AI 正在分析原因，稍后自动显示')
@@ -394,7 +401,7 @@ function changesHome(b,groups){
   }
   if(a.evidence)sub(fold(item,'查看判断依据'),a.evidence)
  }
- if(groups.some(g=>g.base&&!g.stale)){
+ if(groups.some(g=>g.base&&!g.stale&&(!g.closing||g.closed))){
   node(box,'h3',down.length?'先处理这 '+down.length+' 家':'暂时没有明显下滑的店')
   down.slice(0,3).forEach(a=>card(box,a))
   if(down.length>3){

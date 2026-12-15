@@ -174,7 +174,7 @@ def explain(name,a,b,prior,promo,at,peers=()):
 
 def scan(folder,now,promo,direct):
     now=now.replace(tzinfo=None)
-    result=dict(direct=direct,alerts=[],rows=[])
+    result=dict(direct=direct,alerts=[],rows=[],closing=now.hour>=20)
     try:
         at,rows=frame(json.loads((folder/'latest.json').read_text()),direct)
         if at.date()!=now.date() or at>now+timedelta(minutes=2):
@@ -183,7 +183,10 @@ def scan(folder,now,promo,direct):
         return result
     result.update(at=at.strftime('%H:%M'),orders=sum(x['total'][0] for x in rows.values()),
                   income=sum(x['total'][1] for x in rows.values())/100)
-    result['stale']=(now-at).total_seconds()>(75 if 13<=at.hour<17 else 45)*60
+    result['closed']=at.hour>=20
+    expired=(now-at).total_seconds()>(75 if 13<=at.hour<17 else 45)*60
+    result['stale']=not result['closed'] and expired
+    result['reviewOnly']=result['closed'] and expired
     for days in ((7,1) if direct else (7,)):
         shift=timedelta(days=days)
         history=snapshots(folder,at.date()-shift,direct)

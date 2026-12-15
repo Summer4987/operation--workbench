@@ -48,6 +48,27 @@ class Watch(unittest.TestCase):
             (folder/'2026-12-08.jsonl').write_text(doc('2026-12-08','12:32',30))
             self.assertEqual(it.scan(folder,now,{},True)['days'],7)
 
+    def test_close(self):
+        import dispatch
+        from unittest.mock import patch
+        now=datetime(2026,12,15,23,59)
+        with TemporaryDirectory() as d, patch.object(it,'frame') as frame, patch.object(it,'snapshots') as history:
+            folder=Path(d)
+            (folder/'latest.json').write_text('{}')
+            for direct in (True,False):
+                at=now.replace(hour=20,minute=1)
+                history.return_value={at.replace(day=8):{'甲':row(50,50)}}
+                frame.return_value=at,{'甲':row(20,20)}
+                g=it.scan(folder,now,{},direct)
+                self.assertTrue(g['closed'] and not g['stale'] and g['alerts'])
+                b=dict(today='today',day='day',changes=[g],direct={},franchise={},chat={},recap=None,promotion={})
+                self.assertFalse(list(dispatch.sources(b)))
+                self.assertTrue(list(dispatch.sources(b,display=True)))
+                self.assertNotIn('at',it.scan(folder,now.replace(day=16,hour=0),{},direct))
+                frame.return_value=at.replace(hour=19,minute=31),{'甲':row(20,20)}
+                g=it.scan(folder,now,{},direct)
+                self.assertTrue(g['closing'] and g['stale'] and not g['closed'])
+
 class Checks(unittest.TestCase):
     def test_evidence(self):
         import fieldcheck
