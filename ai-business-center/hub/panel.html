@@ -735,7 +735,7 @@ function signal(b,a){
  finding(x,a)
  const r=line(x)
  if(!storeView)button(r,'看这家店的数据',()=>profile(a.store))
- if(task)button(r,'查看任务',()=>tasks('',task.id),'primary')
+ if(task)button(r,task.status==='已验收'?'回看已结单记录':'去处理待办',()=>tasks('',task.id),task.status==='已验收'?'':'primary')
  else button(r,'添加排查任务',()=>flow('添加排查任务',plain(a.evidence)+' 只安排调查，不改店铺设置。',{action:'追踪异常',alert:a},[],t=>tasks('',t.id)),'primary')
  if(!storeView)modelButtons(r,{alert:a})
 }

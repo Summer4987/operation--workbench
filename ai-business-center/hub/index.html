@@ -226,7 +226,7 @@ const titleOf=r=>{
 }
 const statusOf=r=>r.signal&&r.status==='待领取'?'等待 AI 调查':r.displayStatus||say(r.status)
 const scopeOf=r=>r.scope==='熊小小 AI 经营中枢'?(r.systemWork?'系统':'全品牌'):r.scope
-const options={task:['今日有进展','未完成','待领取','进行中','待接手','待验收','待修改','已验收','系统记录'],memory:['有效','已失效',...categories]}
+const options={task:['未完成','今日有进展','待领取','进行中','待接手','待验收','待修改','已验收','系统记录'],memory:['有效','已失效',...categories]}
 let all=[],kind='task',selected='',seq=0
 function switchTo(k,f='',id=''){
  kind=k;selected=id;$('query').value=''
@@ -251,7 +251,14 @@ function render(){
  const f=$('filter').value,q=$('query').value.trim().toLowerCase()
  $('new').hidden=kind!=='task'
  $('memo').hidden=kind!=='memory'
- $('taskHelp').textContent=kind==='memory'?'把以后要遵守的做法写在这里。AI 做事时会参考这些要求，不会自动改动店铺。':f==='系统记录'?'这里是后台自动运行的维护记录，不用你处理。':'点「查一家店」让 AI 帮你查报表；点「记一件事」只是记到待办里，要有人接手才会开始做。'
+ const helpEl=$('taskHelp');helpEl.replaceChildren()
+ if(kind==='memory')helpEl.textContent='把以后要遵守的做法写在这里。AI 做事时会参考这些要求，不会自动改动店铺。'
+ else if(f==='系统记录')helpEl.textContent='这里是后台自动运行的维护记录，不用你处理。'
+ else if(f==='已验收'){
+  helpEl.append(document.createTextNode('当前正在查看「已完成」历史记录（刷新页面会回到未完成待办）。'))
+  const back=button(helpEl,'回到未完成待办',()=>{$('filter').value='未完成';render()},'link')
+  back.style.marginLeft='8px'
+ }else helpEl.textContent='点「查一家店」让 AI 帮你查报表；点「记一件事」只是记到待办里，要有人接手才会开始做。'
  $('tasks').className=kind==='task'?'active':''
  $('memories').className=kind==='memory'?'active':''
  const rows=all.filter(x=>x.kind===kind&&(x.systemWork?f==='系统记录':(f==='今日有进展'&&x.time.slice(0,10)===board.today&&x.status!=='已验收'||f==='未完成'&&x.status!=='已验收'||x.status===f||(x.status==='有效'&&x.category===f)))&&Object.values(x).join(' ').toLowerCase().includes(q))

@@ -120,11 +120,14 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     assert page.locator('#filter').input_value()!='已验收'
     page.locator('#filter').select_option('已验收')
     page.wait_for_selector('#detail:has-text("已完成")')
+    page.wait_for_selector('#taskHelp:has-text("回到未完成待办")')
     page.get_by_text('复制给其他 AI 或下载结果').click()
     with page.expect_download() as file:
         click('下载正文')
     assert '第二稿' in file.value.path().read_text()
     click('复制交接记录')
+    click('回到未完成待办')
+    assert page.locator('#filter').input_value()=='未完成'
     click('给 AI 的要求')
     click('＋ 添加要求')
     fill(scope='测试',title='时段',content='午间',source='模拟')
