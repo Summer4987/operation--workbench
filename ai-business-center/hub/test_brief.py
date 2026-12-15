@@ -20,6 +20,11 @@ class Brief(unittest.TestCase):
         self.assertNotIn('隐私内容',str(result))
         self.assertEqual(brief.complaints(data,'2026-12-15'),{})
 
+    def test_platform_cards(self):
+        self.assertFalse(brief.classify('订单号 1 后处理超时')['topic'])
+        self.assertTrue(brief.classify('配送超时')['topic'])
+        self.assertNotIn('不适',brief.classify('没熟')['topic'])
+
     def test_review(self):
         day='2026-12-14'
         row=dict(date=day,rating=1,content='牛油果发黑',review_id='x',replied=False)

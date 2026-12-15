@@ -112,6 +112,7 @@ function dailyHome(b){
  const reviews=[...(direct.rows||[]),...(franchise.rows||[])].sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(a.reply)-Number(b.reply)||a.stars-b.stars)
  const chats=c.rows||[],pending=reviews.filter(x=>x.reply===false).length
  const covered=(direct.count||0)+(franchise.count||0)
+ const groupCount=[...new Set(chats.map(x=>x.store))].map(name=>[name,chats.filter(x=>x.store===name).length]).filter(x=>x[1]>1)
  const old=l.previous,stats=node(b,'div','','money')
  function stat(title,value,desc,cls=''){
   const card=panel(stats,'');if(cls)card.classList.add(cls)
@@ -127,6 +128,12 @@ function dailyHome(b){
   const box=panel(b,'优先核实 · '+day.slice(5)+' 顾客反馈')
   box.classList.add('risk')
   for(const x of urgent)node(box,'p',x.store+' · '+x.platform+'　'+x.topic+'。'+x.check+'。')
+ }
+ if(old){
+  const changed=Object.keys(l.stores).map(name=>({name,n:l.stores[name],prev:old.stores[name]})).sort((a,b)=>(a.n-a.prev)-(b.n-b.prev))
+  const loss=changed[0],gain=changed[changed.length-1]
+  const text=[loss.n<loss.prev?'掉单最多的'+loss.name+'从 '+loss.prev+' 单降至 '+loss.n+' 单':'',gain.n>gain.prev?'增长最多的'+gain.name+'从 '+gain.prev+' 单升至 '+gain.n+' 单':''].filter(Boolean).join('，')
+  if(text)node(b,'p','与上周同一时段相比，'+text+'。')
  }
  const patterns=new Map()
  for(const x of reviews){
@@ -153,6 +160,7 @@ function dailyHome(b){
   node(block,'div',[x.food,x.topic||'需查看原评价或附图'].filter(Boolean).join(' · '))
   if(!x.urgent&&x.topic)sub(block,x.check)
  }
+ for(const [name,count] of groupCount)node(left,'strong',name+'有 '+count+' 组反馈，建议一起复查。')
  for(const x of chats)entry(left,x,x.response)
  if(!chats.length)sub(left,c.count?'已核对范围内未命中常见客诉词。':'昨日客服记录待更新。')
  for(const x of reviews)entry(right,x,(x.reply===false?'未回复':x.reply?'已回复':'回复未知')+(x.blocked?' · 已拦截评分':''))
