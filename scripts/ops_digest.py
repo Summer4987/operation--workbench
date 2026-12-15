@@ -126,7 +126,7 @@ def read(path):
         return {}
 
 
-def totals(root, day, start, end):
+def totals(root, day, start, end, include_direct=True):
     valid = []
     for row in records(root / "realtime_order_income" / (day + ".jsonl")):
         stamp = row.get("generated_at", "")
@@ -148,7 +148,7 @@ def totals(root, day, start, end):
     today = pos.get("today") or {}
     direct = today.get("stores") or []
     names = {i.get("store", "").removesuffix("店") for i in direct}
-    if (pos.get("status") == "ok" and today.get("date") == day and len(names) == len(direct) == 5
+    if (include_direct and pos.get("status") == "ok" and today.get("date") == day and len(names) == len(direct) == 5
             and names == {"保利中心","朝阳门","金融城","万象城","银泰城"}
             and not names & stores and all(isinstance(i.get(k), (int, float))
             for i in direct for k in ("orders", "income"))):
@@ -202,8 +202,13 @@ def render(root, day, slot, events):
             if len(end[1]) == 16:
                 lines.append("统计范围为双平台 11 店及银豹直营 5 店。")
             lines.append(f"截至 {end[0]}，{len(end[1])} 店当日累计 {end[2]} 单，营业额 {end[3]:,.2f} 元。")
+            if start and start[1] != end[1]:
+                start = totals(root, day, "10:30" if lunch else "17:00", "10:59" if lunch else "17:29", False)
+                end = totals(root, day, "13:00" if lunch else "20:00", slot, False)
             if start and start[1] == end[1]:
-                lines.append(f"{start[0]}–{end[0]} 净增 {end[2]-start[2]} 单，营业额变化 {end[3]-start[3]:+,.2f} 元。")
+                lines.append(f"{start[0]}–{end[0]} 同口径 {len(end[1])} 店净增 {end[2]-start[2]} 单，营业额变化 {end[3]-start[3]:+,.2f} 元。")
+            else:
+                lines.append("缺少同范围餐初记录，暂不计算餐段增量。")
         else:
             lines.append("餐末完整订单和营业额待核对。")
         recap = read(root / "business_recap" / (day + ("-13.json" if lunch else "-20.json")))

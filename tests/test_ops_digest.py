@@ -84,3 +84,24 @@ class Digest(unittest.TestCase):
         self.assertNotIn("51 单",d.run(self.root,self.now,"13:15"))
         for slot in d.SLOTS:
             self.assertIn(d.SLOTS[slot],d.run(self.root,self.now,slot))
+
+    def test_same_store_delta(self):
+        folder = self.root/"realtime_order_income"
+        folder.mkdir()
+        a=dict(target_stores=["甲"],generated_at="2026-12-15 10:55:00",status="ok",
+               summary=dict(store_count=1,platform_store_count=2,missing_count=0,
+                            income_missing_count=0,account_out_count=0,total_orders=3,total_income=10))
+        direct=[dict(store=name,orders=4,income=40) for name in ("金融城","朝阳门","保利中心","银泰城","万象城")]
+        b=dict(a, generated_at="2026-12-15 13:02:00",summary=dict(a["summary"],total_orders=8,total_income=80),
+               pospal=dict(status="ok",today=dict(date="2026-12-15",stores=direct)))
+        (folder/"2026-12-15.jsonl").write_text(json.dumps(a)+"\n"+json.dumps(b))
+        text=d.run(self.root,self.now,"13:15")
+        self.assertIn("6 店当日累计 28 单",text)
+        self.assertIn("1 店净增 5 单",text)
+
+    def test_new_incident(self):
+        issue = "【自动值守｜订单毛利统计】\n未恢复"
+        self.assertTrue(self.route(issue))
+        self.assertFalse(self.route(issue))
+        self.assertFalse(self.route(issue.replace("未恢复","已恢复")))
+        self.assertTrue(self.route(issue))
