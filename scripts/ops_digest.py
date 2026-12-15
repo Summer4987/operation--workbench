@@ -170,7 +170,7 @@ def margin(root, day, as_of):
             and all(r.get("status") == "ok" for r in rows)):
         try:
             profit = sum(float(i["profit"]) for i in rows)
-            return f"订单毛利  ¥{profit:,.2f}（{len(set(i['store'] for i in rows))} 店）"
+            return f"订单毛利为{profit:,.2f}元，覆盖{len(set(i['store'] for i in rows))}家店"
         except (ValueError, KeyError, TypeError):
             pass
     return "订单毛利  待核算"
@@ -193,11 +193,11 @@ def morning(doc, events, profit):
     n = doc.get("count")
     orders, income = metrics.get("orders"), metrics.get("income")
     if n and orders and income and orders[2]==income[2]==2*n:
-        lead = f"昨天{n}家店比上周同日{movement(orders[1],income[1])}。"
+        lead = f"昨天{n}家店合计{orders[0]:,.0f}单，营业额{income[0]:,.2f}元。\n比上周同日{movement(orders[1],income[1])}。"
         platforms = doc.get("platforms") or {}
         if platforms and sum(platforms.values())==orders[1]:
             lead += "其中"+"，".join(f"{k}{change(v,'单')}" for k,v in platforms.items())+"。"
-        blocks.extend([lead, f"昨日共{orders[0]:,.0f}单，营业额{income[0]:,.2f}元。\n{profit}"])
+        blocks.extend([lead, profit])
         losses = []
         for store in doc.get("stores",[]):
             parts = store.get("parts",[])
@@ -210,7 +210,7 @@ def morning(doc, events, profit):
                 losses.append((amounts[0]-amounts[1],store["store"],store,amounts))
         if losses:
             gap,name,store,amounts = min(losses,key=lambda r:r[0])
-            text = f"今天先看{name}。这家店营业额减少最多，比上周同日少{-gap:,.2f}元。"
+            text = f"今天先看{name}。营业额比上周同日少{-gap:,.2f}元，是减少最多的一家。"
             current = store.get("orders")
             if current and current>0 and current>store["diff"]:
                 before, after = amounts[1]/(current-store["diff"]), amounts[0]/current
@@ -256,19 +256,19 @@ def focus(now, prior, start=None, prior_start=None):
     gap = sum(base[name])-sum(current[name])
     if gap<=0:
         return ""
-    text = f"{name}今天累计比上周同期少{gap}单"
+    text = f"重点看{name}。今天两平台累计比上周同期少{gap}单"
     platform = max(range(2),key=lambda i:base[name][i]-current[name][i])
     label = ("美团","淘宝闪购")[platform]
-    text += f"，{label}从{base[name][platform]}单降到{current[name][platform]}单。"
+    text += f"，其中{label}从{base[name][platform]}单降到{current[name][platform]}单。"
     if start and prior_start:
         a,b = store_counts(start),store_counts(prior_start)
         if name in a and name in b:
             now_count = sum(current[name])-sum(a[name])
             last_count = sum(base[name])-sum(b[name])
             if min(now_count,last_count)>=0:
-                text += f"晚餐接了{now_count}单，上周同期{last_count}单。"
+                text += f"两平台晚餐合计{now_count}单，上周同期{last_count}单。"
     if current[name][platform]==0:
-        text += f"先确认{label}是否正常接单。"
+        text += f"\n先确认{name}{label}是否正常接单。"
     return text
 
 

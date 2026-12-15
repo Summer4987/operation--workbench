@@ -169,6 +169,6 @@ class Digest(unittest.TestCase):
                 dict(store="甲",orders=a+b,platforms={"美团":{"orders":a},"饿了么":{"orders":b}})])
         text=d.focus(counts(0,32),counts(17,33),counts(0,25),counts(11,25))
         self.assertIn("少18单",text)
-        self.assertIn("晚餐接了7单",text)
+        self.assertIn("两平台晚餐合计7单",text)
         self.assertIn("美团从17单降到0单",text)
         self.assertNotIn("停业",text)
