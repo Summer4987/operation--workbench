@@ -128,7 +128,7 @@ async function skillsPanel(host){
   if(!box.isConnected)return
   const find=k=>d.skills.find(x=>x.skill===k)
   const top=panel(box,'你想做什么？')
-  sub(top,'这里使用已有报表和你填写的资料。不会登录平台、改价、充值或发布商品。')
+  sub(top,'用这里的小工具查门店数据或生成草稿，只用已有报表和你填的资料，不会登录平台、改价、充值或上架商品。')
   const filters=line(top),q=node(filters,'input','');filters.classList.add('skill-filters');q.placeholder='搜索工作内容，如新品上架';q.type='search'
   const role=choose(filters,'岗位',['全部岗位',...new Set(d.skills.map(x=>x.role))],'全部岗位',filter)
   const group=choose(filters,'按业务筛选',['全部业务',...new Set(d.skills.map(x=>x.group))],'全部业务',filter)
@@ -151,7 +151,7 @@ async function skillsPanel(host){
    skillChoice=x.skill
    node(form,'h2',toolName(x))
    const draft=x.level===4
-   sub(form,x.role+' · '+(draft?'先生成草稿。要交给别人检查，请在结果下创建任务。':x.level===2?'只检查准备情况，不会直接执行操作。':x.level===3?'只查历史记录，不改变出价或预算。':x.level===5?'只核对数字，不会记账。':'按已有资料分析。缺少资料时会告诉你缺什么。'))
+   sub(form,x.role+' · '+(draft?'先生成一份草稿，不会直接发到平台。想交给别人检查，在结果下面建个任务就行。':x.level===2?'只帮你检查准备得全不全，不会直接操作店铺。':x.level===3?'只看历史记录，不会改出价或预算。':x.level===5?'只帮你核对数字，不会改动账本。':'按已有资料帮你查，缺什么资料会直接告诉你。'))
    sub(fold(form,'怎么检查？'),plain(x.standard))
    const scope=line(form)
    function field(p,text){const el=node(p,'label','');node(el,'span',text);return el}
@@ -159,7 +159,7 @@ async function skillsPanel(host){
    const p=choose(field(scope,'平台'),'技能平台',d.platforms,skillScope.platform||d.platforms[0],v=>skillScope.platform=v)
    const date=node(field(scope,'要查哪一天'),'input','');date.type='date';date.max=d.today;date.value=x.skill==='sales-now'?d.today:skillScope.day||(['login-health','platform-access','budget-retry'].includes(x.skill)?d.today:board.day||d.today);date.disabled=x.skill==='sales-now';date.onchange=()=>skillScope.day=date.value
    const params=inputs(form,x.example,find,d.stores)
-   if(Object.keys(x.example).length)sub(form,'灰字为格式示例，不会代填。请勿输入顾客信息、凭证或验证码。')
+   if(Object.keys(x.example).length)sub(form,'输入框里的灰字只是示例，不会自动帮你填。请不要填顾客隐私、密码或验证码。')
    const msg=sub(form,''),controls=line(form)
    const run=button(controls,draft?'生成草稿':'查看结果',async()=>{
     run.disabled=true;msg.textContent='正在核对…';result.hidden=true
@@ -187,7 +187,7 @@ async function skillsPanel(host){
    if(r.task)button(parent,'打开跟进任务',async()=>{await refresh();tasks('',r.task)})
    if(!r.id||r.decision)return
    if(r.version!==x.version){sub(parent,'检查方法已更新，请重新查看结果后再评价。');return}
-   sub(parent,'评价只记录一次，不会执行建议。')
+   sub(parent,'只记下你的评价，不会自动照建议去改店铺。')
    const actions=line(parent),msg=sub(parent,'')
    for(const decision of r.ready?(x.level===4?['确认交接','退回']:['有用','退回']):['退回']){
     button(actions,decision==='确认交接'?'请人检查这份草稿':decision==='有用'?'标为有帮助':'标为不采用',async()=>{
@@ -212,7 +212,7 @@ async function skillsPanel(host){
    sub(hist,'最近 '+d.history.length+' 次，有帮助或已安排检查 '+d.history.filter(r=>['有用','确认交接'].includes(r.decision)).length+' 次，不采用 '+d.history.filter(r=>r.decision==='退回').length+' 次')
    list(hist,d.history)
   }
-  sub(auto,'每次会重新检查已有资料。连续三次缺资料时会显示谁负责跟进。')
+  sub(auto,'系统会定期重新检查已有资料；如果连续 3 次缺资料，会显示由谁负责跟进。')
   list(auto,d.automatic);historyList()
   choices.onchange=renderSkill;q.oninput=filter;filter()
  }catch(e){sub(box,e.message)}

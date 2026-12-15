@@ -59,7 +59,7 @@ assert '推广学习报告' in call('/operation-workbench/ops-skills/index.html'
 print('Verified promotion learning panel and skill')
 
 manager=json.loads(call(route,{'action':'总经理'}))
-assert all(label in panel for label in ['总经理','自动任务有没有出错？','补充核查材料','结算差异'])
+assert all(label in panel for label in ['总经理','自动任务有没有出错？','补充资料','平台打款对不对'])
 assert len(manager['skills'])>=79 and not manager['error']
 assert '单平台主餐' in call('/operation-workbench/ops-skills/index.html')
 print('Verified operating plan, evidence intake, recovery dashboard and skills')
@@ -70,10 +70,10 @@ assert len({x['skill'] for x in skills['skills']})==80
 assert all(x['standard'] and x['access'] and x['role'] for x in skills['skills'])
 assert 'skillsPanel' in panel and 'launchSkill' in call('/operation-workbench/ops-skills/index.html')
 assert 'advice-box' in panel and 'hub-top' in panel
-assert '昨日中差评' in panel and '昨日直营客诉线索' in panel
+assert '昨日中差评' in panel and '昨日直营店顾客投诉' in panel
 brief=json.loads(call(route,{'action':'今日经营'}))
-assert '昨日复盘' in panel and '当日异常波动' in panel and len(brief['changes'])==2
-assert '实时推广' in panel and '不含 5 家直营店' in panel
+assert '昨日复盘' in panel and '今天订单变化明显的店' in panel and len(brief['changes'])==2
+assert '今天的推广花费' in panel and '不含 5 家直营店' in panel
 assert set(brief['promotion'])=={'美团','淘宝闪购'}
 print('Sales scope',brief['live'].get('franchiseOnly'),'promotion',[(k,v.get('at'),v.get('count')) for k,v in brief['promotion'].items()])
 assert {'today','day','chat','franchise','direct','live'}<=brief.keys()

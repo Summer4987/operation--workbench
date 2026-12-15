@@ -164,6 +164,27 @@ const plain=text=>String(text??'')
  .replaceAll('报表对齐前保留各自口径','两份报表对上之前，数据分开看')
  .replaceAll('确认原因后仅试一项改动，以订单和订单毛利复查，未确认前维持现状','查明原因后一次只改一项，再看订单和毛利有没有改善')
  .replaceAll('按相同餐段复核消耗与进店流量，先排查转化环节，不据此自动改价','比较同一餐段的推广费和进店人数，再看有多少人下单。不会自动改价')
+ .replaceAll('连续三天低于上周同期','连续三天比上周同一时间少')
+ .replaceAll('对照上周同日核查可售时段、商品位置和券后价','对比上周同一天，查一下营业时间、商品排在哪里、用券后的价格')
+ .replaceAll('下一经营日复查同平台下单率和订单差距','明天再看这个平台的下单率和订单有没有回升')
+ .replaceAll('未取得同平台两天可对照的主餐变化，不用双平台销量代替','还没有这个平台两天的主餐销量，暂时看不出哪道菜少卖了')
+ .replaceAll('按上周客单折算，单量影响','按上周平均每单价格算，订单变化带来的收入影响')
+ .replaceAll('归因数据缺失或花费为零','这天没有推广花费，或推广数据还没收到')
+ .replaceAll('缺完整唯一的当日毛利明细','当天毛利明细还没收齐')
+ .replaceAll('缺可核实订单当时的记录，不按零算','当天订单明细还没收到，先不算成 0')
+ .replaceAll('缺完整客服当时的记录，三方群聊可跳过','当天客服记录还没收齐（三方群聊不强求）')
+ .replaceAll('缺同日评价和客服样本','当天的评价和客服记录还没收到')
+ .replaceAll('未匹配指定日的唯一平台评分','还没拿到这一天的平台评分')
+ .replaceAll('请在经营资料补完整菜单','请先在「补资料和对账」里补全菜单')
+ .replaceAll('未接到已确认的本地门店账本','还没收到门店账本记录')
+ .replaceAll('先比对版本和独立改动，再做离线测试，禁止直接覆盖。','先核对版本和改动，测试通过后再更新，不要直接覆盖。')
+ .replaceAll('尚无可用调用回执，未额外调用模型。','还没有使用记录，也没有额外调用 AI。')
+ .replaceAll('没有可读的运行事件，不能判定零失败。','暂时没有运行记录，无法判断有没有出错。')
+ .replaceAll('核对可售时段','查一下营业时间')
+ .replaceAll('已核查','已查')
+ .replaceAll('已分析','已查完')
+ .replaceAll('下轮重查','稍后再查')
+ .replaceAll('待核对','待检查')
 const titleOf=r=>{
  const title=r.displayTitle||r.title
  if(!r.signal&&!r.parent)return title
@@ -196,7 +217,7 @@ function render(){
  const f=$('filter').value,q=$('query').value.trim().toLowerCase()
  $('new').hidden=kind!=='task'
  $('memo').hidden=kind!=='memory'
- $('taskHelp').textContent=kind==='memory'?'把以后要遵守的做法写在这里。AI 可以参考这些要求，不会自动操作店铺。':f==='系统记录'?'这里是系统维护记录，不需要你确认。':'「查一家店」会让 AI 对比报表。「记一件事」只加入列表，要有人接手才会开始。'
+ $('taskHelp').textContent=kind==='memory'?'把以后要遵守的做法写在这里。AI 做事时会参考这些要求，不会自动改动店铺。':f==='系统记录'?'这里是后台自动运行的维护记录，不用你处理。':'点「查一家店」让 AI 帮你查报表；点「记一件事」只是记到待办里，要有人接手才会开始做。'
  $('tasks').className=kind==='task'?'active':''
  $('memories').className=kind==='memory'?'active':''
  const rows=all.filter(x=>x.kind===kind&&(x.systemWork?f==='系统记录':(f==='今日有进展'&&x.time.slice(0,10)===board.today&&x.status!=='已验收'||f==='未完成'&&x.status!=='已验收'||x.status===f||(x.status==='有效'&&x.category===f)))&&Object.values(x).join(' ').toLowerCase().includes(q))
@@ -230,8 +251,8 @@ function show({history,packet,brief}){
  const followUp=r.signal&&r.feedback
  if(followUp){
   node(d,'h3','你的追问');node(d,'pre',r.feedback)
-  if(r.status==='待修改')node(d,'p','已收到，等待后台接单。每分钟检查一次，补查结果会在这里自动显示。','pos')
-  if(r.status==='进行中'&&r.holder==='经营调查员')node(d,'p','正在核对两平台的日报，结果会自动显示。','pos')
+  if(r.status==='待修改')node(d,'p','已收到追问，AI 每分钟检查一次，查完会自动显示在这里。','pos')
+  if(r.status==='进行中'&&r.holder==='经营调查员')node(d,'p','AI 正在查美团和淘宝闪购的日报，查完会自动显示。','pos')
   if(r.status==='待接手'){node(d,'h3','补查进展');node(d,'pre',r.progress)}
   if(['待验收','已验收'].includes(r.status))node(d,'h3','补充答复')
  }
@@ -264,7 +285,7 @@ function show({history,packet,brief}){
  })
  const log=fold(d,'编号和操作记录')
  sub(log,r.id+' · 第 '+r.rev+' 版')
- if(r.sha)sub(log,'校验值 '+r.sha)
+ if(r.sha)sub(log,'内容校验码 '+r.sha)
  for(const x of history){
   const item=node(log,'details','')
   node(item,'summary',x.time.slice(0,16).replace('T',' ')+'　'+x.actor+' · '+say(x.action)+' · 第 '+x.rev+' 版')
