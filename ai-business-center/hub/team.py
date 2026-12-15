@@ -179,9 +179,24 @@ def review(c,rows,day):
         item=dict(days=n,end=end,status='观察中',detail=f'与前 {base} 天的同星期日期配对')
         if end<=day:
             lines=[]
+            changes={}
             for k,label in [('orders','订单'),('profit','订单毛利')]:
                 vals=[ix.total(rows.get((c['scope'],c['platform'],ix.shift(c['start'],i-offset)),{}).get(k) for i in range(n)) for offset in (base,0)]
                 lines.append(label+' '+num(vals[0])+' → '+num(vals[1]))
+                if None not in vals:
+                    changes[k]=vals[1]-vals[0]
+            if len(changes)==2:
+                n,g=changes['orders'],changes['profit']
+                if n>0 and g<=0:
+                    item['finding']='多卖了却没有多赚。先核对低毛利商品和优惠承担，暂缓扩大。'
+                elif n<0 and g>=0:
+                    item['finding']='单量回落但毛利守住了。先查低毛利订单流失和复购，再决定是否补量。'
+                elif n>=0 and g>0:
+                    item['finding']='订单没有下滑，毛利也有改善。复核同期活动与对照门店后再判断是否推广。'
+                elif g<0:
+                    item['finding']='毛利减少。先核对成本和售卖组合，再看订单是否同步回落。'
+                else:
+                    item['finding']='单量和毛利都持平，继续观察下一周期。'
             item.update(detail='，'.join(lines)+f'。前移 {base} 天对比，不代表因果。',status='缺数据' if any('缺数据' in x for x in lines) else '待复盘')
         checks.append(item)
     c['checks']=checks

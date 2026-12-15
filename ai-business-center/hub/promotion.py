@@ -106,6 +106,9 @@ def closing(folder,platform,day,meal,now):
             return {}
         for s in doc['stores']:
             key=('mt:' if mt else 'el:')+str(s['id' if mt else 'shopId'])
+            if mt and (s.get('paused') or s.get('status')=='inspection_paused'):
+                rows[key]=dict(name=s['name'],paused=True,lastSnapshot=[None,None,None])
+                continue
             ms=(s.get('dataUpdatedAt') or s.get('snapshotAt')) if mt else doc['generatedAt']
             if not number(ms) or ms>now.timestamp()*1000+60000:
                 continue

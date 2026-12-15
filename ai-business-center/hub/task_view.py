@@ -89,14 +89,27 @@ def summary(t):
     date=re.search(r'｜(\d{4}-\d\d-\d\d) 对比 (\d{4}-\d\d-\d\d)',body)
     if not date:
         return ''
-    lines=[f'{date[1][5:]} 和上周同一天（{date[2][5:]}）相比']
-    for k,unit in [('订单','单'),('收入','元'),('下单率','%'),('订单毛利','元'),('推广花费','元')]:
-        row=re.search(r'^'+k+r' ([\d,.]+)%? → ([\d,.]+)%?$',body,re.M)
+    def direction(k):
+        row=re.search(r'^'+k+r' ([-\d,.]+)%? → ([-\d,.]+)%?$',body,re.M)
         if row:
-            lines.append(f'{k}从 {row[1]}{unit} 变为 {row[2]}{unit}')
-    if '建议核对下单页库存、起送门槛和活动叠加' in body:
-        lines.append('\n建议先查有没有缺货、起送价是否变了、优惠能否一起用。原因还没确定。')
-    return '\n'.join(lines) if len(lines)>2 else ''
+            try:
+                return float(row[2].replace(',',''))-float(row[1].replace(',',''))
+            except ValueError:
+                return None
+    orders,income,rate=map(direction,('订单','收入','下单率'))
+    if None in (orders,income):
+        return ''
+    if orders>0 and income<=0:
+        return '新增订单没带来收入增长。先拆开单点和套餐，看顾客实付与商家收入的差距，再评估优惠。'
+    if orders<0 and income>=0:
+        return '客单提高抵消了订单减少。先复查流失发生在哪个客群，避免用全面降价换单。'
+    if orders<0 and rate is not None and rate<0:
+        return '订单和进店后的成交率一起下降。先按新老客复查可售、券后价和起送条件，再评估是否加投。'
+    if orders<0:
+        return '订单和收入一起下滑。对比同平台其他门店，先定位曝光、进店或下单哪个环节流失。'
+    if orders>0:
+        return '订单和收入一起增长。对照订单毛利和推广费，验证增量能否持续。'
+    return '订单持平。核对客单与毛利变化，判断商品组合是否值得保留。'
 
 
 def plain(text):

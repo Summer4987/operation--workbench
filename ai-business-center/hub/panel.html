@@ -113,10 +113,11 @@ const openPromo=new Set()
 function finding(p,a){
  const report=a.analysis
  if(!report){sub(p,'等待完整日报和岗位核查。'+a.check);return}
- node(p,'div',report.lead)
+ const sentences=report.lead.split('。').filter(Boolean)
+ node(p,'div',sentences.length>4?[sentences[0],...sentences.filter(v=>/贡献|主要受|主餐是|中位数|每百单|差距已经收窄/.test(v))].filter((v,i,t)=>t.indexOf(v)===i).join('。')+'。':report.lead)
  node(p,'strong','建议　'+report.plan)
  sub(p,report.role+' · 已核算，待验证处理效果')
- node(fold(p,'展开依据和口径'),'pre',report.proof)
+ node(fold(p,'展开依据和口径'),'pre',(sentences.length>4?report.lead+'\n':'')+report.proof)
 }
 function nextAction(p,w){
  node(p,'div',w.finding)
@@ -141,7 +142,7 @@ function promotionReview(b,r){
    node(box,'div',(x.spend<x.plan?'少花 ':x.spend>x.plan?'多花 ':'与计划一致')+(x.spend===x.plan?'':yuan(Math.abs(x.spend-x.plan))+' 元'))
    if(!low.length&&!high.length)sub(box,'可比门店花费均接近计划。')
    for(const [list,label] of [[low,'未达计划'],[high,'超计划']])if(list.length){
-    node(box,'strong',label+' · '+list.map(a=>a.name).join('、'),'neg')
+    node(box,'strong',label+' · '+list.slice(0,3).map(a=>a.name).join('、')+(list.length>3?'等 '+list.length+' 店':''),'neg')
     const a=list[0]
     node(box,'div',a.name+'偏差最大。'+(a.assignment?a.assignment.finding+a.assignment.plan:promoAction(a)))
    }
@@ -665,7 +666,8 @@ function trackResult(track,c){
    sub(track,c.decision?'从 '+c.start+' 开始对比':'按调查后的第 3、7、14 天对比。')
    for(const x of c.checks){
     node(track,'p',x.end.slice(5)+' · 第 '+x.days+' 天 · '+(x.status==='待复盘'?'可以写总结了':x.status))
-    if(x.status!=='观察中')sub(track,plain(x.detail))
+    if(x.finding)node(track,'strong',x.finding)
+    if(x.status!=='观察中')sub(x.finding?fold(track,'查看对比依据'):track,plain(x.detail))
     if(x.note)sub(track,x.note)
     if(x.status==='待复盘'&&['待验收','已验收'].includes(c.status))button(track,'写下第 '+x.days+' 天的结果',()=>flow('记录效果','只保存结论，不改设置。',{action:'确认节点',id:c.id,rev:c.version,check:x},[['note','结果怎么样，下一步做什么','area']],()=>go('决策追踪')))
    }
