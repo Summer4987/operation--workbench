@@ -35,6 +35,23 @@ def notify(text: str) -> bool:
 
 def notify_with_result(text: str) -> tuple[bool, str]:
     text = notify_text.clean(text)
+    folder = SEND_LOG_DIR.parent / "ops_digest"
+    if (folder / "enabled").is_file():
+        try:
+            from ops_digest import enqueue
+            immediate = enqueue(folder, text, datetime.now())
+        except Exception:
+            # Never lose an urgent alert if the local queue cannot be written.
+            print("通知归档异常，保留原通知", file=sys.stderr)
+        else:
+            if not immediate:
+                return True, "已归档，未单独推送"
+            text = immediate
+    return send_cleaned(text)
+
+
+def send_cleaned(text: str) -> tuple[bool, str]:
+    text = notify_text.clean(text)
     config = load_config()
     channel = str(os.environ.get("OPS_NOTIFY_CHANNEL") or config.get("channel") or "webhook").strip().lower()
     if channel == "assistant":

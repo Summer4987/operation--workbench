@@ -1,0 +1,288 @@
+"""Notification assistant. Read existing snapshots only, never call a platform."""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import re
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+
+SLOTS = {"09:45": "早报", "13:15": "午报", "20:30": "晚报", "22:00": "日结"}
+BOARD = "https://139.155.148.169/operation-workbench/"
+LOW = re.compile(r"余额(?:已用尽|不足|偏低|耗尽|为零|[\d.]+元，计划还需)")
+ACTION = re.compile(
+    r"验证码|扫码登录|未登录|滑块|掉线|登录(?:失效|到期|过期|异常|问题|失败)|重新登录|安全验证|人工验证|掉登录|"
+    r"库存(?:预警|不足)|缺货|订货异常|严重异常|严重下滑|大幅下降|订单骤降|营业额骤降|"
+    r"(?:预算|推广设置).{0,15}(?:失败[ ]*[1-9]|失败(?![ 0])|未提交|未读回|提交异常|跳过。|未成功|未通过)|"
+    r"未恢复|未完全恢复|未确认恢复|仍没恢复|无法恢复|需人工处理|需要人工处理")
+CLOCK = re.compile(r"\d{4}-\d\d-\d\d[ T]|\d{1,2}:\d\d(?::\d\d)?")
+
+
+def classify(text):
+    """Return section, immediate message and incident identity. Unknown alerts pass through."""
+    head = text.splitlines()[0]
+    if head.startswith("【推广巡检】"):
+        urgent = [s for s in text.splitlines()[1:] if LOW.search(s) or ACTION.search(s)]
+        if not urgent:
+            return "巡检", "", ""
+        key = head + "|".join(re.sub(r"[\d.]+元", "元", s) for s in sorted(urgent))
+        return "巡检", "\n".join([head, *urgent, "请核对相关门店的推广账户和投放状态。"]), key
+    if head.startswith(("【自动值守", "【技术值守")):
+        task = re.split("尚未|未恢复|未确认|。|，", head.replace("【技术值守】", "").replace("【自动值守｜", "").split("】")[0])[0]
+        if re.search("已恢复|已修复|恢复正常|已完成补跑", text) and not re.search("未恢复|未完全恢复|未确认恢复|仍需人工|仍未|仍有|未解决|仍需处理", text):
+            return "恢复", "", "值守" + task
+        return "值守", text, "值守" + task
+    if "手机端" in head and "熊小小助手" in head:
+        if re.search("仍没恢复|未恢复|仍未|无法|没有(?:正常)?恢复", text):
+            return "手机", text, "手机离线"
+        if re.search("已恢复|自动恢复了|已自动唤醒", text):
+            return "恢复", "", "手机离线"
+    if head.startswith("【Mac mini 内存守护】"):
+        return "系统", text, "内存红灯" if "红灯" in text else "内存黄灯"
+    if head.startswith("【实时数据采集成功】"):
+        return "采集", "", ""
+    if "请到老板工作台核对调查结论和待办" in text:
+        return "待办", "", ""
+    if head.startswith(("【内核每周", "【内核每日")):
+        return "周报", "", ""
+    if head.startswith("【上午运营分类报告") and (ACTION.search(text) or LOW.search(text)):
+        action = [s for s in text.splitlines() if ACTION.search(s) or LOW.search(s)]
+        alert = "【上午运营需处理】\n" + "\n".join(action)
+        return "上午", alert, CLOCK.sub("", alert)
+    if ACTION.search(text) or LOW.search(text):
+        return "紧急", text, CLOCK.sub("", text)[:260]
+    if head.startswith(("【实时单量", "【龙虾店长｜门店读取/运行故障", "【淘宝闪购调价｜待核对")):
+        return "故障", "", ""
+    for prefix, group in (
+        ("【上午运营分类报告", "上午"), ("• ", "上午"),
+        ("【晚间运营｜推广设置成功", "预算"), ("【经营复盘", "复盘"),
+        ("【经营调查", "调查"), ("【龙虾店长 ·", "观察"),
+        ("【推广午餐汇总", "午餐"), ("【推广晚餐汇总", "晚餐"),
+        ("【美团午餐", "午餐观察"),
+        ("【Codex 额度提醒", "系统")):
+        if head.startswith(prefix):
+            return group, "", ""
+    if "毛利分析任务完成" in head:
+        return "毛利", "", ""
+    if re.search("采集成功|任务完成|已自动恢复|已恢复正常|同步成功|｜成功】", head):
+        return "完成", "", ""
+    return "其他", text, CLOCK.sub("", text)
+
+
+def records(path):
+    try:
+        with path.open() as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                    if isinstance(row, dict):
+                        yield row
+                except ValueError:
+                    continue
+    except FileNotFoundError:
+        return
+
+
+@contextmanager
+def locked(folder):
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (folder / "lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def enqueue(folder, text, now):
+    group, immediate, key = classify(text)
+    path = folder / f"{now:%F}.jsonl"
+    with locked(folder):
+        prior = list(records(path))
+        if key == "内存黄灯" and not any(r["key"] == key for r in prior):
+            immediate = ""
+        if immediate:
+            for row in reversed(prior):
+                if row.get("key") != key:
+                    continue
+                if row["group"] == "恢复":
+                    break
+                if row["forward"]:
+                    immediate = ""
+                    break
+        row = dict(at=now.isoformat(timespec="seconds"), group=group, text=text,
+                   key=key, forward=bool(immediate))
+        with path.open("a") as stream:
+            stream.write(json.dumps(row, ensure_ascii=False) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+    return immediate
+
+
+def read(path):
+    try:
+        return json.loads(path.read_text())
+    except (ValueError, OSError):
+        return {}
+
+
+def totals(root, day, start, end):
+    valid = []
+    for row in records(root / "realtime_order_income" / (day + ".jsonl")):
+        stamp = row.get("generated_at", "")
+        s = row.get("summary") or {}
+        targets = row.get("target_stores") or []
+        if (stamp[:10] == day and start <= stamp[11:16] <= end and row.get("status") == "ok"
+                and targets and s.get("store_count") == len(targets)
+                and s.get("platform_store_count") == 2 * len(targets)
+                and all(s.get(k) == 0 for k in ("missing_count", "income_missing_count", "account_out_count"))
+                and all(isinstance(s.get(k), (int, float)) for k in ("total_orders","total_income"))):
+            valid.append(row)
+    if not valid:
+        return None
+    row = max(valid, key=lambda r: r["generated_at"])
+    s = row["summary"]
+    stores = {i.removesuffix("店") for i in row["target_stores"]}
+    orders, income = s["total_orders"], s["total_income"]
+    pos = row.get("pospal") or {}
+    today = pos.get("today") or {}
+    direct = today.get("stores") or []
+    names = {i.get("store", "").removesuffix("店") for i in direct}
+    if (pos.get("status") == "ok" and today.get("date") == day and len(names) == len(direct) == 5
+            and names == {"保利中心","朝阳门","金融城","万象城","银泰城"}
+            and not names & stores and all(isinstance(i.get(k), (int, float))
+            for i in direct for k in ("orders", "income"))):
+        stores |= names
+        orders += sum(i["orders"] for i in direct)
+        income += sum(i["income"] for i in direct)
+    return row["generated_at"][11:16], stores, orders, income
+
+
+def margin(root, day, as_of):
+    doc = read(root / "order_margin/days" / (day + ".json"))
+    rows = doc.get("rows") or []
+    if (doc.get("date") == day and doc.get("status") == "complete" and rows
+            and str(doc.get("generated_at", ""))[:16] <= as_of
+            and all(r.get("status") == "ok" for r in rows)):
+        try:
+            profit = sum(float(i["profit"]) for i in rows)
+            return f"{day[5:]} 订单毛利 {profit:,.2f} 元，覆盖 {len(set(i['store'] for i in rows))} 家店。"
+        except (ValueError, KeyError, TypeError):
+            pass
+    return day[5:] + " 订单毛利尚未完整，待核算。"
+
+
+def render(root, day, slot, events):
+    yesterday = str(datetime.fromisoformat(day).date() - timedelta(days=1))
+    lines = [f"【熊小小{SLOTS[slot]}】{day[5:]} {slot}"]
+
+    def latest(group):
+        return next((r["text"] for r in reversed(events) if r["group"] == group), "")
+
+    if slot == "09:45":
+        doc = read(root / "business_recap" / (yesterday + "-daily.json"))
+        metrics = doc.get("metrics") or {}
+        if doc.get("day") == yesterday and metrics.get("orders") and metrics.get("income"):
+            lines.append(f"昨日 {doc['count']} 店 {metrics['orders'][0]:.0f} 单，营业额 {metrics['income'][0]:,.2f} 元。")
+            lines.append(doc.get("headline", ""))
+            slow = sorted((s for s in doc["stores"] if (s.get("diff") or 0) < 0), key=lambda s:s["diff"])
+            if slow:
+                lines.append("今日重点核查订单下滑的门店：" + "、".join(s["store"] for s in slow[:3]))
+        else:
+            lines.append("昨日经营复盘待出。")
+        lines.append(margin(root, yesterday, day+"T"+slot))
+        report = [s for r in events if "上午运营分类报告" in r["text"] for s in r["text"].splitlines() if s.startswith("总览")]
+        lines.append("上午运营" + (report[-1][2:] if report else "结果待核对。"))
+    elif slot in ("13:15","20:30"):
+        lunch = slot == "13:15"
+        meal = "午餐" if lunch else "晚餐"
+        end = totals(root, day, "13:00" if lunch else "20:00", slot)
+        start = totals(root, day, "10:30" if lunch else "17:00", "10:59" if lunch else "17:29")
+        if end:
+            if len(end[1]) == 16:
+                lines.append("统计范围为双平台 11 店及银豹直营 5 店。")
+            lines.append(f"截至 {end[0]}，{len(end[1])} 店当日累计 {end[2]} 单，营业额 {end[3]:,.2f} 元。")
+            if start and start[1] == end[1]:
+                lines.append(f"{start[0]}–{end[0]} 净增 {end[2]-start[2]} 单，营业额变化 {end[3]-start[3]:+,.2f} 元。")
+        else:
+            lines.append("餐末完整订单和营业额待核对。")
+        recap = read(root / "business_recap" / (day + ("-13.json" if lunch else "-20.json")))
+        if recap.get("day") == day:
+            lines.append(recap.get("headline", ""))
+        promo = latest(meal)
+        if lunch:
+            note = next((s for s in latest("午餐观察").splitlines() if s.startswith("提前暂停")), "")
+            if note:
+                lines.append(note[:100])
+        if not lunch and latest("预算"):
+            lines.append("晚餐推广预算已设置。")
+        spend = [s for s in promo.splitlines() if "计划" in s and s.startswith(("美团","淘宝","饿了么"))]
+        lines.extend(spend or ["推广消耗汇总待出。"])
+        issues = promo.partition("需要留意")[2].strip().splitlines()
+        lines.extend(issues[:4])
+        checks = [s for r in events if r["group"]=="巡检" and meal in r["text"]
+                  for s in r["text"].splitlines() if "待核实" in s or "待确认" in s or "消耗未增长" in s]
+        if checks:
+            lines.append(f"餐中曾有 {len(checks)} 项待核查，最新状态请看推广看板。")
+    else:
+        lines.append(margin(root, day, day+"T"+slot))
+        findings = [r["text"] for r in events if r["group"]=="调查"]
+        lines.append(f"今日收到 {len(findings)} 批经营调查结果。")
+        for text in findings[-2:]:
+            lines.extend(text.splitlines()[1:2])
+        todo = latest("待办").split("请到老板工作台")[0].strip()
+        lines.append("明日跟进：" + (todo[:190] or "在老板工作台核对未结调查和待办。"))
+        incidents = [r for r in events if r["group"] in ("故障","系统","手机")]
+        if incidents:
+            lines.append(f"今日有 {len(incidents)} 条运行提醒已归档，处理进度见运行质量页。")
+        if latest("周报"):
+            lines.append(latest("周报")[:130])
+    lines.append("详情 " + BOARD)
+    return "\n".join(s for s in lines if s)
+
+
+def run(root, now, slot, send=None):
+    day = str(now.date())
+    folder = root / "ops_digest"
+    events = list(records(folder / (day + ".jsonl")))
+    # Include pre-install reports on the rollout day, without sending old alerts.
+    cutoff = events[0]["at"] if events else now.isoformat()
+    legacy = [dict(group=classify(r["text"])[0], text=r["text"], at=r["at"])
+              for r in records(root / "ops_notify" / (day + ".jsonl"))
+              if r.get("delivered") and r.get("text") and r["at"] < cutoff]
+    try:
+        text = render(root, day, slot, [r for r in legacy + events if r["at"] <= now.isoformat()])
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        if send is None:
+            raise
+        text = f"【熊小小{SLOTS[slot]}】{day} {slot}\n本轮报表字段不完整，请核对看板。\n" + BOARD
+    if send is None:
+        return text
+    marker = folder / (day + "-" + slot.replace(":", "") + ".status")
+    with locked(folder):
+        if marker.exists():
+            return
+        marker.write_text("回执待核实")
+    ok, result = send(text)
+    marker.write_text("已送达" if ok else "未确认送达")
+    if not ok:
+        raise RuntimeError("汇总发送未确认，请查通知记录，禁止盲目重发")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scheduled", action="store_true")
+    parser.add_argument("--preview", choices=SLOTS)
+    parser.add_argument("--day")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1] / "outputs"
+    if args.scheduled:
+        import ops_notify
+        now = datetime.now()
+        slot = now.strftime("%H:%M")
+        if (not args.day and not args.preview and slot in SLOTS
+                and (root/"ops_digest/enabled").exists()):
+            run(root, now, slot, ops_notify.send_cleaned)
+    else:
+        for slot in ([args.preview] if args.preview else SLOTS):
+            print(run(root, datetime.fromisoformat((args.day or str(datetime.now().date()))+"T"+slot+":59"), slot))

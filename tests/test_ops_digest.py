@@ -1,0 +1,86 @@
+import json
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+import ops_digest as d
+import ops_notify
+
+
+class Digest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.folder = self.root / "ops_digest"
+        self.now = datetime(2026,12,15,13,15)
+
+    def route(self, text):
+        return d.enqueue(self.folder, text, self.now)
+
+    def test_queue(self):
+        self.folder.mkdir()
+        (self.folder/"enabled").touch()
+        with patch.object(ops_notify,"SEND_LOG_DIR",self.root/"ops_notify"), patch.object(
+                ops_notify,"send_cleaned",return_value=(True,"ok")) as send:
+            self.assertTrue(ops_notify.notify("【实时数据采集成功】"))
+            send.assert_not_called()
+            self.assertTrue(ops_notify.notify("【登录失效】 /Users/a/secret"))
+            self.assertNotIn("secret",send.call_args.args[0])
+            self.assertFalse((self.root/"ops_notify").exists())
+
+    def test_cases(self):
+        for text in ["【实时数据采集成功】","【推广巡检】午餐需留意\n安贞余额待核实",
+                     "【经营调查】3 项调查有了结果","【自动值守｜订单毛利统计】已恢复",
+                     "【晚间运营｜推广设置成功】","【龙虾店长｜门店读取/运行故障】等待下一轮",
+                     "【上午运营分类报告】\n美团预算提交：成功，失败 0","请到老板工作台核对调查结论和待办"]:
+            self.assertFalse(self.route(text),text)
+        for text in ["验证码","人工验证","库存不足","订货异常","【晚间运营｜推广设置失败，需处理】",
+                     "【技术值守】采集尚未确认恢复。","【自动值守｜订单毛利统计】未完全恢复",
+                     "【龙虾店长｜门店读取/运行故障】登录失效","营业额严重异常","新类型未知警报"]:
+            self.assertTrue(self.route(text),text)
+            self.assertFalse(self.route(text),text)
+
+    def test_combined(self):
+        msg = "【推广巡检】午餐需留意\n甲店 余额待核实\n乙店 余额3.12元，计划还需15.00元"
+        self.assertNotIn("甲店",self.route(msg))
+        self.assertFalse(self.route(msg.replace("3.12","2.50")))
+        self.assertTrue(self.route(msg.replace("3.12元，计划还需15.00元","已用尽")))
+        self.assertTrue(self.route(msg.replace("午餐","晚餐")))
+
+    def test_concurrent(self):
+        with ThreadPoolExecutor(6) as pool:
+            self.assertEqual(sum(map(bool,pool.map(self.route,["【技术值守】订单毛利未恢复"]*12))),1)
+            calls=[]
+            def dispatch(_):
+                d.run(self.root,self.now,"13:15",lambda text:(calls.append(text) is None,"ok"))
+            list(pool.map(dispatch,range(8)))
+            self.assertEqual(len(calls),1)
+
+    def test_no_retry_on_unknown_receipt(self):
+        def fail(_):
+            raise TimeoutError()
+        with self.assertRaises(TimeoutError):
+            d.run(self.root,self.now,"13:15",fail)
+        d.run(self.root,self.now,"13:15",fail)
+        self.assertIn("待核对",d.run(self.root,self.now,"13:15"))
+
+    def test_totals(self):
+        folder = self.root/"realtime_order_income"
+        folder.mkdir()
+        row=dict(target_stores=["甲"],generated_at="2026-12-15 13:02:00",status="ok",
+                 summary=dict(store_count=1,platform_store_count=2,missing_count=0,
+                              income_missing_count=0,account_out_count=0,total_orders=51,total_income=800))
+        path=folder/"2026-12-15.jsonl"
+        path.write_text(json.dumps(row))
+        self.assertIn("51 单",d.run(self.root,self.now,"13:15"))
+        row["summary"]["missing_count"]=1
+        path.write_text(json.dumps(row))
+        self.assertNotIn("51 单",d.run(self.root,self.now,"13:15"))
+        for slot in d.SLOTS:
+            self.assertIn(d.SLOTS[slot],d.run(self.root,self.now,slot))

@@ -1,0 +1,4 @@
+interface:
+  display_name: "熊小小 · 企微通知核查"
+  short_description: "平台基础 · 只读｜区分实际送达、汇总归档和重复提醒"
+  default_prompt: "使用 $notify-audit，今天企微发了哪些消息，哪些提醒重复了？"
