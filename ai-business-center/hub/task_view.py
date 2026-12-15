@@ -4,6 +4,7 @@ import re
 SCOPE = '熊小小 AI 经营中枢'
 # Reviewed pre-classification titles only. New tasks always carry an explicit flag.
 LEGACY = {
+    '经营报表覆盖和财务口径补齐':'已暂缓 · 财务系统建设',
     '第一期交付与验收':'搭建任务中心',
     '第二期 · 门店档案和经营决策':'记录各店情况和经营决定',
     '第三期 · 主动诊断和经验沉淀':'自动发现异常并记录处理办法',
@@ -29,7 +30,13 @@ def system(t):
             and t.get('systemWork', t.get('title') in LEGACY) is True)
 
 
+def deferred(t):
+    return system(t) and t['title']=='经营报表覆盖和财务口径补齐'
+
+
 def label(t):
+    if deferred(t):
+        return '已暂缓'
     if system(t):
         return {'待验收':'等待系统验证','待领取':'尚未开始','已验收':'已完成'}.get(t['status'],WORDS.get(t['status'],t['status']))
     return WORDS.get(t['status'],t['status'])

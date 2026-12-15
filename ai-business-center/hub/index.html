@@ -105,20 +105,20 @@ const titleOf=r=>{
 }
 const statusOf=r=>r.signal&&r.status==='待领取'?'等待 AI 调查':r.displayStatus||say(r.status)
 const scopeOf=r=>r.scope==='熊小小 AI 经营中枢'?(r.systemWork?'系统':'全品牌'):r.scope
-const options={task:['未完成','待领取','进行中','待接手','待验收','待修改','已验收','系统记录'],memory:['有效','已失效',...categories]}
+const options={task:['今日有进展','未完成','待领取','进行中','待接手','待验收','待修改','已验收','系统记录'],memory:['有效','已失效',...categories]}
 let all=[],kind='task',selected='',seq=0
 function switchTo(k,f='',id=''){
  kind=k;selected=id;$('query').value=''
  $('filter').replaceChildren()
  for(const s of options[k])node($('filter'),'option',s==='待领取'?'还没开始':say(s)).value=s
  const target=id&&all.find(x=>x.id===id)
- $('filter').value=target?.systemWork?'系统记录':['已验收','已失效'].includes(target?.status)?target.status:f||options[k][0]
+ $('filter').value=target?.systemWork?'系统记录':['已验收','已失效'].includes(target?.status)?target.status:f||(target&&k==='task'?'未完成':options[k][0])
  render()
 }
 async function refresh(id=selected,reset=false){
  try{
-  const data=await Promise.all([api({action:'列表'}),api({action:'驾驶舱'}),api({action:'老板工作台'}).catch(()=>({})),api({action:'总经理'}).catch(()=>({}))])
-  ;[all,board,teamData,director]=data
+  const data=await Promise.all([api({action:'列表'}),api({action:'驾驶舱'}),api({action:'老板工作台'}).catch(()=>({})),api({action:'总经理'}).catch(()=>({})),api({action:'今日经营'}).catch(()=>({}))])
+  ;[all,board,teamData,director,briefData]=data
   $('alert').textContent=''
   if(reset)tab='协作'
   if(reset)switchTo(all.find(x=>x.id===id).kind,all.find(x=>x.id===id).status==='已失效'?'已失效':'',id)
@@ -133,8 +133,8 @@ function render(){
  $('taskHelp').textContent=kind==='memory'?'把以后要遵守的做法写在这里。AI 可以参考这些要求，不会自动操作店铺。':f==='系统记录'?'这里是系统维护记录，不需要你确认。':'「查一家店」会让 AI 对比报表。「记一件事」只加入列表，要有人接手才会开始。'
  $('tasks').className=kind==='task'?'active':''
  $('memories').className=kind==='memory'?'active':''
- const rows=all.filter(x=>x.kind===kind&&(x.systemWork?f==='系统记录':(f==='未完成'&&x.status!=='已验收'||x.status===f||(x.status==='有效'&&x.category===f)))&&Object.values(x).join(' ').toLowerCase().includes(q))
- if(f==='未完成')rows.sort((a,b)=>Number(b.status==='待验收')-Number(a.status==='待验收'))
+ const rows=all.filter(x=>x.kind===kind&&(x.systemWork?f==='系统记录':(f==='今日有进展'&&x.time.slice(0,10)===board.today&&x.status!=='已验收'||f==='未完成'&&x.status!=='已验收'||x.status===f||(x.status==='有效'&&x.category===f)))&&Object.values(x).join(' ').toLowerCase().includes(q))
+ if(f==='未完成'||f==='今日有进展')rows.sort((a,b)=>Number(b.status==='待验收')-Number(a.status==='待验收'))
  const list=$('list');list.replaceChildren()
  if(!rows.some(x=>x.id===selected))selected=rows[0]?.id||''
  for(const x of rows){
@@ -147,7 +147,7 @@ function render(){
  const current=++seq,d=$('detail');d.replaceChildren()
  if(!selected){
   node(list,'div','暂无匹配记录','empty')
-  node(d,'div',kind==='task'?'这里暂时没有任务。':'没有找到符合条件的要求。','empty');return
+  node(d,'div',f==='今日有进展'?'今天还没有新的任务进展。选择「未完成」可查以前的任务。':kind==='task'?'这里暂时没有任务。':'没有找到符合条件的要求。','empty');return
  }
  api({action:'查看',id:selected}).then(data=>{if(current===seq)show(data)}).catch(e=>{if(current===seq)d.textContent=e.message})
 }
@@ -223,6 +223,6 @@ function edit(action,r={}){
 $('tasks').onclick=()=>switchTo('task');$('memories').onclick=()=>switchTo('memory')
 $('filter').onchange=render;$('query').oninput=render;$('reload').onclick=()=>refresh()
 $('new').onclick=()=>edit('建单');$('memo').onclick=()=>edit('记忆');$('cancel').onclick=()=>$('modal').close()
-let board={},tab='协作'
+let board={},briefData={},tab='今日'
 switchTo('task')
 </script><!--CENTER--></html>

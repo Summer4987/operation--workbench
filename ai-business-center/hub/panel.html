@@ -53,6 +53,10 @@ label input[type=checkbox]{display:inline;width:auto;margin-right:8px}
 #business .skillbox :is(input,select){min-width:0}
 #original nav{margin:14px 0}
 @media(max-width:720px){#list{max-height:205px}#list button{padding:10px}#business>details{padding:10px}#original nav button{font-size:13px}#original nav input{min-width:100px;flex-basis:48%;order:0}#detail{scroll-margin-top:8px}}
+#business article.risk{background:#fff6ec;border-color:#f4d6b4;border-left:4px solid #bc5316;color:#813711}
+#business .risk p:last-child{margin:0}
+#business .money article{padding:14px}
+@media(max-width:600px){.sections{flex-wrap:wrap}.sections button{font-size:13px}#business .money article{padding:10px}#business .money small{font-size:12px}}
 </style>
 <dialog id="flow"><form id="fedit"><h2 id="ftitle"></h2><p class="sub" id="fhint"></p><div id="fbody"></div><p id="ferror" role="alert"></p><div class="row"><button type="button" id="back">取消</button><button id="confirm" class="primary">确认</button></div></form></dialog>
 <script>
@@ -88,13 +92,97 @@ function grid(p,head,rows){
 }
 function go(name){tab=name;draw();window.scrollTo(0,0)}
 function tasks(filter='',id='',kind='task'){switchTo(kind,filter,id);go('协作')}
-function profile(name){storeView=name;store=name||board.profiles[0].store;go('门店')}
+function profile(name){
+ storeView=board.profiles?.find(x=>x.store===name||x.store===name+'店')?.store||''
+ store=storeView||board.profiles?.[0]?.store
+ go('门店')
+}
 function ledger(name){
  if(board.profiles.some(x=>x.store===name)){store=name;storeView=name}
  ledgerOpen=true;go('门店')
  $('ledger').scrollIntoView()
 }
-const navItems=[['协作','待办和任务'],['门店','看门店'],['决策追踪','看效果'],['技能中心','运营工具']]
+function dailyHome(b){
+ const {today,day,live:l={},chat:c={},direct={},franchise={}}=briefData
+ if(!today){node(b,'p','经营数据暂时无法读取，请刷新。','neg');return}
+ const dateTime=s=>s?.slice(5,16).replace('T',' ')||'未更新'
+ const top=line(b,true)
+ node(top,'h2',today.slice(5)+' · 今日经营')
+ sub(top,l.at?'截至 '+l.at.slice(11)+' · '+Object.keys(l.stores).length+' 家门店 · 美团和淘宝闪购':'今天还没有完整的实时数据')
+ const reviews=[...(direct.rows||[]),...(franchise.rows||[])].sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(a.reply)-Number(b.reply)||a.stars-b.stars)
+ const chats=c.rows||[],pending=reviews.filter(x=>x.reply===false).length
+ const covered=(direct.count||0)+(franchise.count||0)
+ const old=l.previous,stats=node(b,'div','','money')
+ function stat(title,value,desc,cls=''){
+  const card=panel(stats,'');if(cls)card.classList.add(cls)
+  node(card,'small',title);node(card,'b',value);node(card,'small',desc)
+ }
+ const compare=k=>old?'上周 '+old.at.slice(11)+'  '+fmt(old[k],k==='orders'?0:2)+'  ·  '+percent(delta(l[k],old[k])):'暂无上周同店同时段对比'
+ stat('今天订单',fmt(l.orders),compare('orders'),'accent')
+ stat('今天收入（元）',fmt(l.income,2),compare('income'))
+ stat('昨日中差评 · 1–3 星',covered?reviews.length+' 条':'待更新',covered?pending+' 条未回复 · '+reviews.filter(x=>x.blocked).length+' 条已拦截评分':'等待评价采集')
+ stat('昨日直营客诉线索',c.count?chats.length+' 组':'待更新',c.count?chats.filter(x=>x.urgent).length+' 组优先核实 · 按会话统计':'等待客服采集')
+ const urgent=[...chats,...reviews].filter(x=>x.urgent)
+ if(urgent.length){
+  const box=panel(b,'优先核实 · '+day.slice(5)+' 顾客反馈')
+  box.classList.add('risk')
+  for(const x of urgent)node(box,'p',x.store+' · '+x.platform+'　'+x.topic+'。'+x.check+'。')
+ }
+ const patterns=new Map()
+ for(const x of reviews){
+  if(!x.topic||!x.food)continue
+  const key=x.food+' · '+x.topic
+  if(!patterns.has(key))patterns.set(key,new Set())
+  patterns.get(key).add(x.store)
+ }
+ for(const [key,names] of patterns)if(names.size>1){
+  const cross=panel(b,'多店出现同类反馈 · '+key)
+  node(cross,'div',[...names].join('、')+'。建议一起核对进货批次和制作记录，确认是否为同一原因。')
+ }
+ const cols=node(b,'div','','cols')
+ const left=panel(cols,'客诉线索 · '+day.slice(5)),right=panel(cols,'中差评 · '+day.slice(5))
+ sub(left,'直营 5 店 · '+(c.count||0)+'/10 份 · '+dateTime(c.at))
+ sub(left,'按顾客单聊关键词筛选，可能漏识别。回复和退单同意均不能证明售后已办结。')
+ sub(right,'直营和加盟 · '+covered+'/32 份 · 直营 '+dateTime(direct.at)+' · 加盟 '+dateTime(franchise.at))
+ if(covered<32||c.count!==10)node(b,'p','顾客反馈尚未收齐，只统计已核实的门店。','neg')
+ function entry(p,x,label){
+  const block=node(p,'div','','entry')
+  const row=line(block,true)
+  node(row,'strong',x.store+' · '+x.platform+(x.stars?' · '+x.stars+' 星':''))
+  node(row,'span',label,x.urgent||x.reply===false?'tag gold':'tag')
+  node(block,'div',[x.food,x.topic||'需查看原评价或附图'].filter(Boolean).join(' · '))
+  if(!x.urgent&&x.topic)sub(block,x.check)
+ }
+ for(const x of chats)entry(left,x,x.response)
+ if(!chats.length)sub(left,c.count?'已核对范围内未命中常见客诉词。':'昨日客服记录待更新。')
+ for(const x of reviews)entry(right,x,(x.reply===false?'未回复':x.reply?'已回复':'回复未知')+(x.blocked?' · 已拦截评分':''))
+ if(!reviews.length)sub(right,covered?'已核对范围内未见中差评。':'昨日评价待更新。')
+ const stores=panel(b,'今天哪家店变化最大')
+ if(l.at){
+  const rows=Object.entries(l.stores).map(([name,n])=>[name,n,old?.stores[name],old?n-old.stores[name]:null]).sort((a,b)=>a[3]-b[3])
+  if(old){
+   const down=rows.filter(x=>x[3]<0),up=rows.filter(x=>x[3]>0).reverse()
+   node(stores,'p',[down.length?'掉单最多　'+down.slice(0,3).map(x=>x[0]+' '+x[3]+' 单').join('，'):'没有门店掉单',up.length?'增长最多　'+up.slice(0,3).map(x=>x[0]+' +'+x[3]+' 单').join('，'):''].filter(Boolean).join('。'))
+  }
+  sub(stores,'只统计下列门店。'+(old?'对比 '+dateTime(old.at)+' 同一批门店。':'上周前后 5 分钟内缺少可比记录。'))
+  grid(stores,['门店','今天','上周','增减'],rows.map(([s,n,o,d])=>[td=>button(td,s,()=>profile(s.replace(/店$/,'')),'link'),n,o,d>0?'+'+d:d]))
+ }else sub(stores,'等待今日双平台数据，不沿用昨天的数字。')
+ const summary=panel(b,day.slice(5)+' · 全部门店经营复盘')
+ const y=board.trend?.find(x=>x.day===day)
+ if(y){
+  const before=board.trend.find(x=>Date.parse(day)-Date.parse(x.day)===7*86400000)
+  node(summary,'p',fmt(y.orders)+' 单　收入 '+fmt(y.income,2)+' 元')
+  if(before)sub(summary,'比上周同日　订单 '+percent(delta(y.orders,before.orders))+'　收入 '+percent(delta(y.income,before.income)))
+  button(summary,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
+  for(const a of board.alerts||[])if(a.day===day){
+   const r=node(summary,'div','','entry')
+   button(r,a.store+' · '+a.platform,()=>profile(a.store),'link')
+   node(r,'div',plain(a.evidence));sub(r,plain(a.check))
+  }
+ }else sub(summary,'昨日报表还未更新。')
+ sub(b,'每天 08:00 起采集昨日评价和客服。今日订单和收入从 10:30 起分时更新，午晚高峰每半小时一次，下午每小时一次，最后一次 20:00。')
+}
+const navItems=[['今日','今日经营'],['协作','待办和任务'],['门店','看门店'],['决策追踪','看效果'],['技能中心','运营工具']]
 function draw(){
  const nav=$('sections')
  nav.replaceChildren()
@@ -104,12 +192,14 @@ function draw(){
  }
  const b=$('business');b.replaceChildren()
  $('original').hidden=tab!=='协作'
+ if(tab==='今日'&&briefData.today){dailyHome(b);return}
  if(!board.profiles?.length){sub(b,'正在读取门店和任务…');return}
+ if(tab==='今日'){dailyHome(b);return}
  if(!store)store=board.profiles[0].store
  if(tab==='协作'){
   const header=line(b,true)
-  const n=all.filter(t=>t.kind==='task'&&!t.systemWork&&t.status==='待验收').length
-  node(header,'h2',n?'有 '+n+' 件事等你确认':'暂时没有需要确认的任务')
+  const n=all.filter(t=>t.kind==='task'&&!t.systemWork&&t.time.slice(0,10)===board.today&&t.status==='待验收').length
+  node(header,'h2',n?'今天有 '+n+' 件新进展等你确认':'今天没有新增的待确认事项')
   button(header,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
   for(const issue of board.issues||[])sub(b,plain(issue))
   if(!teamData.plans)sub(b,'暂时无法读取调查记录，请刷新后再试。')
@@ -680,4 +770,17 @@ function evolutionPanel(b,host=node(b,'section','')){
 }
 
 draw();refresh()
+async function pollHome(){
+ if(tab!=='今日'||document.hidden)return
+ try{
+  const [next,report]=await Promise.all([api({action:'今日经营'}),api({action:'驾驶舱'})])
+  if(tab!=='今日')return
+  $('alert').textContent=''
+  if(JSON.stringify(next)!==JSON.stringify(briefData)||report.updated!==board.updated){
+   briefData=next;board=report;draw()
+  }
+ }catch(e){$('alert').textContent='自动更新失败，以下为上次读取的数据。'}
+}
+setInterval(pollHome,60000)
+document.addEventListener('visibilitychange',pollHome)
 </script>

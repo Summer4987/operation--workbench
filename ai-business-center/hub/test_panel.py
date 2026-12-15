@@ -40,6 +40,10 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
             page.locator('[name='+k+']').fill(v)
         page.locator('#save').click()
         page.locator('#modal').wait_for(state='hidden')
+    page.wait_for_selector('#business :text("昨日中差评")')
+    page.set_viewport_size(dict(width=375,height=810))
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.set_viewport_size(dict(width=1250,height=810))
     click('待办和任务')
     page.select_option('#filter','系统记录')
     page.wait_for_selector('#detail h2:text-is("测试更新")')
@@ -153,7 +157,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     confirm()
     page.wait_for_selector('#detail:has-text("核对午间时段")')
     click('待办和任务')
-    assert page.locator('#sections button').count()==4
+    assert page.locator('#sections button').count()==5
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     click('＋ 查一家店')
     page.locator('select[name=scope]').select_option('清河')
@@ -164,6 +168,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         investigate.process(conn,hub,srv.root.parent/'production',None,lambda _:True)
         team.tick(conn,hub,srv.root.parent/'production',lambda _:True)
     page.reload()
+    click('待办和任务')
     page.wait_for_selector('#detail #actions')
     import director
     with hub.connect(srv.root) as conn:
@@ -209,6 +214,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         item['checks'][0].update(status='待复盘',detail='订单 10 → 12')
         center.write(conn,'team-cases',cases)
     page.reload()
+    click('待办和任务')
     click('查看已做的调整')
     page.get_by_text('第 3、7、14 天的变化').first.click()
     click('写下第 3 天的结果')

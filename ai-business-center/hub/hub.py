@@ -175,6 +175,10 @@ def run(body, root=ROOT, owner=False):
     require(isinstance(body,dict), '需要 JSON 对象')
     with closing(connect(root)) as db:
         action = body.get('action')
+        if action=='今日经营':
+            require(owner,'仅限老板操作')
+            import daily_brief
+            return daily_brief.read(root.parent/'production',now()[:10])
         if action=='工作背景':
             import dialogue
             return dialogue.shared(latest(db),field(body,'query',380))

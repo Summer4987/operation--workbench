@@ -69,4 +69,8 @@ skills=json.loads(call(route,{'action':'技能中心'}))
 assert len({x['skill'] for x in skills['skills']})==79
 assert all(x['standard'] and x['access'] and x['role'] for x in skills['skills'])
 assert 'skillsPanel' in panel and 'launchSkill' in call('/operation-workbench/ops-skills/index.html')
+assert '昨日中差评' in panel and '昨日直营客诉线索' in panel
+brief=json.loads(call(route,{'action':'今日经营'}))
+assert {'today','day','chat','franchise','direct','live'}<=brief.keys()
+print('Daily brief', brief['day'], 'review coverage', [brief[k].get('count') for k in ('direct','franchise')], 'chat coverage',brief['chat'].get('count'))
 print('Verified 79 owner skill routes and skill catalogue link')

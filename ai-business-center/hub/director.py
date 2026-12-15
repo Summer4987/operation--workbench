@@ -167,7 +167,7 @@ def view(db,h):
     data['services']=schedule.services(h.ROOT.parent/'production',h.now()) if db.execute('PRAGMA database_list').fetchone()[2]==str(h.ROOT/'hub.sqlite') else []
     overdue=team.overdue([v for v in records.values() if v['kind']=='task' and not h.tv.system(v)],h.now())
     for v in records.values():
-        if v['kind']!='task' or v['status'] in ('已验收','系统已完成'):
+        if h.tv.deferred(v) or v['kind']!='task' or v['status'] in ('已验收','系统已完成'):
             continue
         system=h.tv.system(v)
         role=v['holder'] or ('技术值守' if system else v.get('role') or ('财务助手' if any(x in v['title'] for x in ('财务','对账','净利')) else '运营经理'))
