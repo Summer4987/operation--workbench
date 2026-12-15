@@ -202,12 +202,38 @@ def scan(folder,now,promo,direct):
                 prior=(history[prev],recent[t])
                 result['since']=t.strftime('%H:%M')
                 break
+    aligned=[(t,nearest(history,t-shift)) for t in sorted(recent) if t<at]
+    aligned=[(t,u) for t,u in aligned if u]+[(at,old)]
     for name,row in rows.items():
         ref=history[old][name]
         pair0=tuple(x[name]['total'][0] for x in prior) if prior else None
         peers=((history[old][k],v) for k,v in rows.items() if k!=name)
         alert=explain(name,ref,row,pair0,promo,at,peers)
         if alert and not result['stale']:
+            if alert['risk']:
+                checks=[]
+                for channel in PLAT:
+                    series=[]
+                    for t,u in aligned:
+                        curr=(rows if t==at else recent[t])[name]['channels'].get(channel)
+                        past=history[u][name]['channels'].get(channel)
+                        if curr and past:
+                            series.append((t,curr[0],past[0]))
+                    if not series or series[-1][0]!=at:
+                        continue
+                    _,n,m=series[-1]
+                    if n>=m:
+                        continue
+                    segments=[((b-a)-(d-c),t,v) for (t,a,c),(v,b,d) in zip(series,series[1:])
+                              if b>=a and d>=c and timedelta(minutes=20)<=v-t<=timedelta(minutes=75)]
+                    if segments and min(segments)[0]<0:
+                        loss,t,v=min(segments)
+                        checks.append(f'{channel}差距扩大最多在 {t:%H:%M}–{v:%H:%M}，该段少 {-loss} 单。')
+                    if channel=='美团':
+                        import fieldcheck
+                        checks+=fieldcheck.facts(folder.parent.parent,name,str(at.date()),str(old.date()),at.hour*60+at.minute)
+                alert['checks']=checks
+                alert['asof']=str(at)
             result['alerts'].append(alert)
         result['rows'].append([name,row['total'][0],ref['total'][0],row['total'][1]/100,ref['total'][1]/100])
     return result

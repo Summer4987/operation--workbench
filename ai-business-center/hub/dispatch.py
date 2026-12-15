@@ -51,6 +51,11 @@ def identify(key,a):
 def solve(key,a):
     day,kind,store,p,role=key
     if kind=='当日波动':
+        checks=a.get('checks',[])
+        if any('未标新客且' in x for x in checks):
+            return a['reason']+' '.join(x for x in checks if '有效订单' in x or '未标新客且' in x), '优先对照其他主餐的复购入口和优惠，暂不据此调整全店价格。下一轮继续核对各平台缺口。'
+        if checks:
+            return a['reason']+checks[0], '下一轮对比同平台新增订单，分辨缺口持续扩大还是已回升。'
         verify='下一轮核对该平台能否恢复接单。' if a['zero'] else '下一轮复查订单和收入缺口是否收窄。'
         return a['reason'],a['action']+verify
     if kind in ('客诉','中差评'):
@@ -98,7 +103,7 @@ def process(db,root,stamp):
         day,kind,store,platform,role=key
         finding,plan=solve(key,a)
         records[ident]=dict(id=ident,token=token,day=day,kind=kind,store=store,platform=platform,
-                            role=role,at=stamp,rev=old.get('rev',0)+1,finding=finding,plan=plan)
+                            role=role,at=stamp,checks=a.get('checks',[]),rev=old.get('rev',0)+1,finding=finding,plan=plan)
         changed=True
     if changed:
         with db:

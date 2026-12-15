@@ -47,3 +47,16 @@ class Watch(unittest.TestCase):
             self.assertFalse(it.scan(folder,now.replace(hour=14),{},True)['alerts'])
             (folder/'2026-12-08.jsonl').write_text(doc('2026-12-08','12:32',30))
             self.assertEqual(it.scan(folder,now,{},True)['days'],7)
+
+class Checks(unittest.TestCase):
+    def test_evidence(self):
+        import fieldcheck
+        x=({'牛肉饭'},False,20,30)
+        y=({'鸡肉饭'},False,32,32)
+        report=''.join(fieldcheck.compare([x]*5+[y]*6,[x]*5))
+        self.assertIn('少了 6 笔',report)
+        self.assertIn('实付中位数',report)
+        self.assertIn('送达的中位数',report)
+        self.assertNotIn('实付中位数',''.join(fieldcheck.compare([x]*5,[({'牛肉饭'},False,None,None)]*5)))
+        with self.assertRaises(ValueError):
+            fieldcheck.sample(dict(store='甲店',platform='美团',date='2026-01-01'),'乙','2026-01-01',660,750)

@@ -122,7 +122,12 @@ function finding(p,a){
 function nextAction(p,w){
  node(p,'div',w.finding)
  node(p,'strong','建议　'+w.plan)
- sub(p,w.role+' · '+w.at.slice(5,16).replace('T',' ')+' 核查')
+ if(w.kind==='当日波动'){
+  const checks=w.checks||[]
+  for(const text of checks)if(!w.finding.includes(text))node(p,'div',text)
+  const missing=['在售','商品实付','送达的中位数'].filter((s,i)=>!checks.some(t=>t.includes(s))).map(s=>s==='在售'?'商品状态':s==='商品实付'?s:'送达时长')
+  sub(p,w.role+' · '+w.at.slice(11,16)+' 更新 · '+(missing.length?'缺可比证据　'+missing.join('、'):'已对照商品、成交和配送记录'))
+ }else sub(p,w.role+' · '+w.at.slice(5,16).replace('T',' ')+' 记录')
 }
 function promotionReview(b,r){
  const lunch=r.meal==='lunch',meal=lunch?'午餐':'晚餐'
@@ -230,7 +235,7 @@ function changesHome(b,groups){
   node(name,'span',a.zero?'平台零单':a.trend||(a.risk?'重点核查':'增长'),'tag '+(a.risk?'gold':''))
   node(row,'strong',signed(a.orders)+' 单　'+(a.income>0?'+':'')+fmt(a.income,2)+' 元',a.income<0?'neg':'pos')
   if(a.assignment)nextAction(item,a.assignment)
-  else{node(item,'div',a.reason);node(item,'strong',a.action)}
+  else{node(item,'div',a.reason);if(a.risk)sub(item,'等待本轮核算');else node(item,'strong',a.action)}
   if(a.evidence)sub(fold(item,'查看判断依据'),a.evidence)
  }
  if(groups.some(g=>g.base&&!g.stale)){
