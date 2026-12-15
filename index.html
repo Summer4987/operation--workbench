@@ -177,6 +177,10 @@
           </div>
         </header>
 
+        <div id="reportLoading" role="status" hidden>
+          <span>正在加载经营报表…</span>
+          <button type="button" hidden>重新加载</button>
+        </div>
         <nav class="subnav-bar" id="subNavBar" aria-label="当前业务中心分页" hidden></nav>
 
         <section class="center-section" id="hub" aria-label="AI 工作台" hidden>
@@ -662,9 +666,11 @@
       </section>
     </main>
     <script src="./account-session.js?v=20261120"></script>
-    <script src="./workbench-data.js?v=20260615-fresh-alerts"></script>
-    <script src="./workbench.js?v=20261214-clear"></script>
-    <script src="./eleme-bidding.js?v=20261212-brand-v14"></script>
+    <template id="reportAssets">
+      <script src="./workbench-data.js?v=20260615-fresh-alerts"></script>
+      <script src="./eleme-bidding.js?v=20261212-brand-v14"></script>
+    </template>
+    <script src="./workbench.js?v=20261215-defer"></script>
     <script src="./order-margin.js?v=20261212-brand-v14"></script>
     <script src="./business-recap.js?v=20261214-clear"></script>
   </body>

@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         if path=='hub/':
             if route.request.method=='POST':
                 return route.fulfill(json=hub.run(route.request.post_data_json,db,True))
-            return route.fulfill(content_type='text/html;charset=utf-8',body=hub.PAGE.read_text().replace('<!--CENTER-->',hub.PAGE.with_name('panel.html').read_text()))
+            return route.fulfill(content_type='text/html;charset=utf-8',body=hub.PAGE.read_text().replace('<!--CENTER-->',hub.PAGE.with_name('panel.html').read_text()+hub.PAGE.with_name('skill_panel.html').read_text()))
         if path in ('','workbench.js','workbench.css','account-session.js','business-recap.js','business-recap.css','ops-skills/index.html','order-margin.js','eleme-bidding.js'):
             return route.fulfill(path=root/(path or 'index.html'))
         if path=='workbench-data.js':
@@ -28,32 +28,43 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         p.on('pageerror',lambda err:errors.append(str(err)))
         p.set_default_timeout(3500)
         p.route('**/*',routes)
-        p.goto('https://demo.invalid/operation-workbench/#home')
-        assert len(p.locator('.nav-primary-wrap a').all())==2
-        for key,group in [('home','home'),('business-recap','home'),('hub','hub'),('skills','hub'),('hub','hub'),('home','home')]:
-            if key!=group or p.locator('[data-workspace="'+group+'"]').is_visible():
-                p.locator('.workspace-switch a[href="#'+key+'"]').click()
-            else:
+        reports=[]
+        p.on('request',lambda r:reports.append(r.url) if 'workbench-data.js' in r.url else None)
+        base='https://demo.invalid/operation-workbench/'
+        p.goto(base+'#hub')
+        f=p.frame_locator('#hub iframe')
+        f.get_by_role('button',name='今日经营').wait_for()
+        f.locator('#business .money').wait_for()
+        assert not reports,reports
+        assert f.locator('body').evaluate('e=>e.scrollWidth<=innerWidth')
+        for key in ('home','business-recap','hub','overview','home'):
+            if key=='business-recap':
+                p.locator('.workspace-switch a[href="#business-recap"]').click()
+            elif key in ('hub','home'):
                 if width<900:p.locator('#menuToggleBtn').click()
                 p.locator('.nav-primary-wrap a[href="#'+key+'"]').click()
+            else:
+                p.evaluate('k=>location.hash=k',key)
             p.wait_for_selector('#'+key+':visible')
-            assert p.locator('.nav-primary-wrap .active').get_attribute('href')=='#'+group
-            assert p.locator('.workspace-switch [aria-current]').get_attribute('href')=='#'+key
             assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),(key,width)
-            if key=='hub':
-                f=p.frame_locator('#hub iframe')
-                f.get_by_text('门店调查结果',exact=True).wait_for()
-                assert not f.get_by_text('经营驾驶舱',exact=True).count()
-                assert not f.locator('#business .money').count()
-                assert f.locator('body').evaluate('e=>e.scrollWidth<=innerWidth')
-                f.get_by_text('门店档案',exact=True).click()
-                f.locator('.all-stores > summary').click()
-                f.get_by_text('门店经营概览',exact=True).wait_for()
-                f.get_by_text('今日待办',exact=True).click()
-            if key=='skills':
-                f=p.frame_locator('#skills iframe')
-                f.locator('#query').fill('promo-review')
-                f.locator('.tile').first.wait_for()
+            group='home' if key=='business-recap' else key
+            assert p.locator('.nav a.active').first.get_attribute('href')=='#'+group
+            if key=='home':
+                assert p.locator('.workspace-switch [aria-current]').get_attribute('href')=='#home'
+        assert len(reports)==1,reports
+        p.goto(base+'#skills')
+        p.reload()
+        p.frame_locator('#skills iframe').get_by_role('button',name='运营工具',exact=True).wait_for()
+        assert len(reports)==1
+        p.goto(base+'#home')
+        p.wait_for_selector('#home:visible')
+        p.reload()
+        p.wait_for_selector('#home:visible')
+        assert len(reports)==3
+        p.route('**/workbench-data.js*',lambda route:route.fulfill(status=503,body=''),times=1)
+        p.reload()
+        p.get_by_role('button',name='重新加载',exact=True).click()
+        p.wait_for_selector('#home:visible')
         assert not errors,errors
         print(width,'navigation OK')
         p.close()

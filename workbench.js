@@ -1,4 +1,4 @@
-const data = window.WORKBENCH_DATA || {};
+let data = window.WORKBENCH_DATA || {};
 const PROMO_BUDGET_OVERRIDES_URL = "/api/promo-budget-overrides";
 let budgetOverridesFetchStarted = false;
 
@@ -16,7 +16,13 @@ const realtimeFilterState = { filter: "all", search: "", sort: "income", view: "
 let homeFocusTab = "top";
 let lastRealtimeRenderArgs = null;
 
-normalizeRealtimeForToday(data);
+const reportAssets = document.getElementById("reportAssets");
+const reportLoading = document.getElementById("reportLoading");
+let reportsReady = false;
+let reportsLoading = false;
+function isWorkspace() {
+  return ["#hub", "#skills"].includes(window.location.hash);
+}
 
 const yuan = (value) =>
   `¥${Number(value || 0).toLocaleString("zh-CN", {
@@ -99,6 +105,7 @@ setInterval(() => {
   const currentDate = localDateText();
   if (currentDate === realtimeRenderDate) return;
   realtimeRenderDate = currentDate;
+  if (!reportsReady) return;
   normalizeRealtimeForToday(data);
   renderDaily();
 }, 60 * 1000);
@@ -2485,6 +2492,14 @@ function activatePage() {
     activeGroup.querySelector(".nav-group-toggle")?.setAttribute("aria-expanded", "true");
   }
 
+  if (reportLoading) reportLoading.hidden = isWorkspace() || reportsReady;
+  if (!isWorkspace() && !reportsReady) {
+    if (homeDashboard) homeDashboard.hidden = true;
+    if (commandBoard) commandBoard.hidden = true;
+    if (overviewAlert) overviewAlert.hidden = true;
+    if (activeSection) activeSection.hidden = true;
+    loadReports();
+  }
   renderSubNavForLink(activeLink, activeHash);
   ensureSectionFramesLoaded(activeSection);
 
@@ -2622,24 +2637,62 @@ function resolveEmbeddedUrl(source) {
   }
 }
 
-text("generatedAt", data.generated_at ? `更新于 ${data.generated_at.slice(5, 16)}` : "等待更新");
+// Keep the AI workspace independent of the large store report and its renderers.
+function loadReports() {
+  if (reportsLoading || reportsReady) return;
+  reportsLoading = true;
+  const sources = reportAssets?.content.querySelectorAll("script");
+  const failed = () => {
+    reportsLoading = false;
+    if (!reportLoading) return;
+    reportLoading.querySelector("span").textContent = "经营报表加载失败，请检查网络或登录状态。";
+    reportLoading.querySelector("button").hidden = false;
+  };
+  const ready = () => {
+    if (sources && !window.WORKBENCH_DATA) return failed();
+    data = window.WORKBENCH_DATA || data;
+    normalizeRealtimeForToday(data);
+    reportsLoading = false;
+    reportsReady = true;
+    if (reportLoading) reportLoading.hidden = true;
+    text("generatedAt", data.generated_at ? `更新于 ${data.generated_at.slice(5, 16)}` : "等待更新");
+    renderDaily();
+    renderDirectDaily();
+    renderPriority();
+    renderReviews();
+    renderDirectReviews();
+    renderBalances();
+    renderBudget();
+    renderBidding();
+    renderOrdering();
+    renderInventory();
+    renderTools();
+    renderHomeDashboard();
+    loadBrandStock();
+    loadDailyOrderPendingSummary();
+    loadPromoRoi();
+    hydrateBidding();
+    if (sources?.[1]) {
+      const bidding = document.createElement("script");
+      bidding.src = sources[1].getAttribute("src");
+      document.body.appendChild(bidding);
+    }
+    if (!isWorkspace()) activatePage();
+  };
+  if (!sources || window.WORKBENCH_DATA) return queueMicrotask(ready);
+  reportLoading.querySelector("button").hidden = true;
+  reportLoading.querySelector("span").textContent = "正在加载经营报表…";
+  const script = document.createElement("script");
+  script.onload = ready;
+  script.onerror = failed;
+  script.src = sources[0].getAttribute("src");
+  document.body.appendChild(script);
+}
+reportLoading?.querySelector("button").addEventListener("click", loadReports);
 bindInteractiveControls();
-renderDaily();
-renderDirectDaily();
-renderPriority();
-renderReviews();
-renderDirectReviews();
-renderBalances();
-renderBudget();
-renderBidding();
-renderOrdering();
-renderInventory();
-renderTools();
-renderHomeDashboard();
 window.addEventListener("hashchange", activatePage);
-loadBrandStock();
 setInterval(() => {
-  if (document.hidden || homeDashboard?.hidden) return;
+  if (!reportsReady || document.hidden || homeDashboard?.hidden) return;
   loadBrandStock();
   loadDailyOrderPendingSummary();
   refreshBrandSnapshot();
@@ -2666,8 +2719,8 @@ async function refreshBrandSnapshot() {
     renderHomeDashboard();
   } catch { /* Keep the last dated snapshot if publication is in progress. */ }
 }
+
 activatePage();
-loadDailyOrderPendingSummary();
 
 // A separate runtime feed keeps hourly dashboard publishing from erasing ROI history.
 let roiHistory = [];
@@ -2808,13 +2861,15 @@ async function loadPromoRoi() {
 }
 for (const id of ["roiPlatform","roiStore","roiDate","roiRange"]) document.getElementById(id)?.addEventListener("change",renderPromoRoi);
 document.getElementById("roiRefresh")?.addEventListener("click", loadPromoRoi);
-loadPromoRoi();
 setInterval(() => { if (window.location.hash === "#promo-roi") loadPromoRoi(); }, 60000);
 
 setInterval(async()=>{const el=document.querySelector('#longxiaSyncStatus');if(!el||!data.budget?.overrides?.longxia)return;try{const response=await fetch(PROMO_BUDGET_OVERRIDES_URL,{cache:'no-store'});if(!response.ok)return;const p=await response.json();el.textContent=longxiaSyncText(data.budget.overrides.longxia,p.longxiaSync);}catch{}},15000);
 
-setTimeout(()=>hydrateBidding(),0);
-setInterval(()=>{renderBidding();if(!document.hidden)hydrateBidding();},15000);
+setInterval(() => {
+  if (!reportsReady || isWorkspace()) return;
+  renderBidding();
+  if (!document.hidden) hydrateBidding();
+}, 15000);
 
 // Recheck freshness even when an open page has received no new data.
-setInterval(() => { renderBalances(); renderPriority(); }, 60000);
+setInterval(() => { if(!reportsReady)return;renderBalances(); renderPriority(); }, 60000);
