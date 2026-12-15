@@ -270,3 +270,10 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def private_todo(text, folder):
+    """Personal reminders must never enter a group, digest or shared receipt queue."""
+    from ops_wechat import submit
+    body = notify_text.clean(text)
+    return bool(body) and submit(folder, body, ASSISTANT_TOKEN)

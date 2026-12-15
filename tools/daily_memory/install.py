@@ -53,3 +53,23 @@ if __name__=="__main__":
         print("hook installed")
     else:
         print("archive reader only")
+    if SCANNER.exists() and "--sync" in __import__("sys").argv:
+        put(ROOT/"sync.py",Path(__file__).with_name("sync.py").read_bytes(),0o600)
+        for path,anchor,mode in [
+            (SCANNER,ANCHOR,'"upload"'),
+            (SCANNER.with_name("auto_daily_todo.py"),'    wn_cmd = [sys.executable, WRITE_NOTE_SCRIPT, "--input", summary_path]\n','"note", summary_path')]:
+            original = path.read_text()
+            block = '''    # DailyMemory private sync
+    try:
+        subprocess.run(["/usr/bin/python3", "-B", os.path.expanduser("~/Library/Application Support/DailyMemory/sync.py"),
+                        MODE], timeout=25, capture_output=True, check=True)
+    except Exception:
+        print("待办同步暂未成功，下次扫描自动补传", flush=True)
+
+'''.replace("MODE",mode)
+            if block not in original:
+                assert original.count(anchor)==1
+                updated = original.replace(anchor,block+anchor)
+                compile(updated,str(path),"exec")
+                shutil.copy2(path,ROOT/(path.name+".before-sync"))
+                put(path,updated.encode(),path.stat().st_mode & 0o777)

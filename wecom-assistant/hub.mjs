@@ -9,6 +9,20 @@ import {llm,settings} from './core.mjs';
 
 export async function hubAnswer(payload,config=settings(),call=llm,entry=path.join(os.homedir(),'Library/Application Support/xiong-operation/hub-release/ai-business-center/hub/hub.py')){
   if(!['external','owner','official'].includes(payload.channel)) return {};
+  // The external route is the independently verified personal WeChat private chat.
+  if(payload.channel==='external' && !/^(值守|记住|建个|新建|创建|增加|Antigravity|反重力)/i.test(payload.text.trim()) &&
+     /待办|日程|行程|约了|答应|遗漏|忘记处理|安排了什么|有什么安排|要去哪里|去哪|有什么事|查记忆|回忆|上次.*(?:价格|谈|说)|微信记录|极米记得/.test(payload.text)){
+    const helper=path.join(os.homedir(),'Library/Application Support/xiong-operation/daily-memory-release/tools/daily_memory/brief.py');
+    if(fs.existsSync(helper)){
+      try{
+        const job=promisify(execFile)('/usr/bin/python3',['-B',helper,'ask'],{timeout:30000,maxBuffer:32768});
+        job.child.stdin.on('error',()=>{});
+        job.child.stdin.end(payload.text);
+        const text=(await job).stdout.trim();
+        if(text)return {text};
+      }catch{return {text:'个人待办暂时未查全，请稍后再问。'};}
+    }
+  }
   const cmd=promisify(execFile)('/usr/bin/python3',[entry,'private-chat'],{timeout:8000,maxBuffer:131072});
   cmd.child.stdin.on('error',()=>{});
   cmd.child.stdin.end(JSON.stringify(payload));
