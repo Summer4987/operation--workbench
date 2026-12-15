@@ -273,6 +273,10 @@ def build_api_record(item: dict[str, Any], platform: str, url: str) -> dict[str,
 
 
 def build_dom_record(row: str, platform: str) -> dict[str, Any] | None:
+    # The rank card can contain the header and multiple individual rows.
+    # A following rank must never compete with a real zero-order record.
+    if platform == "美团" and row.count("熊小小牛排饭POKEBEAR") > 1:
+        return None
     source_name = source_store_from_text(row)
     store = target_store(source_name) if source_name else target_store(row)
     if not store:
@@ -387,15 +391,13 @@ def infer_meituan_realtime_row(text: str) -> tuple[float | None, float | None, s
     # ``共 11 条 1 2``) to the final visible row.  Those numbers are not row
     # metrics and must never be interpreted as the order count.
     metric_text = re.split(r"\s*共\s*\d+\s*条", cleaned, maxsplit=1)[0]
-    metric_tokens = re.findall(r"-?\d+(?:\.\d+)?", metric_text)
-    metric_numbers = [to_number(item) for item in metric_tokens]
-    metric_numbers = [item for item in metric_numbers if item is not None]
-    # In the compact five-column layout the values are: 营业收入、优惠前总额、
-    # 订单实付、订单量、实付单均价.  Trend cells may all be rendered as “持平”,
-    # leaving exactly five numeric values.
-    if len(metric_numbers) == 5 and "持平" in metric_text:
-        return metric_numbers[3], metric_numbers[0], source_name
-    number_tokens = re.findall(r"-?\d+(?:\.\d+)?", cleaned)
+    # Five value/trend pairs. A flat trend occupies a cell even without digits.
+    cells = re.findall(r"持平|-?\d+(?:\.\d+)?", metric_text)
+    if len(cells) == 10 and re.fullmatch(r"\d+", cells[6]) and "持平" not in cells[::2]:
+        return to_number(cells[6]), to_number(cells[0]), source_name
+    number_tokens = [cell for cell in cells if cell != "持平"]
+    if len(number_tokens) == 5 and "持平" in metric_text:
+        return to_number(number_tokens[3]), to_number(number_tokens[0]), source_name
     numbers = [to_number(item) for item in number_tokens]
     numbers = [item for item in numbers if item is not None]
     order_index = next(
@@ -406,7 +408,7 @@ def infer_meituan_realtime_row(text: str) -> tuple[float | None, float | None, s
         return numbers[order_index], numbers[0], source_name
     if len(numbers) >= 7:
         return numbers[6], numbers[0], source_name
-    orders, income = infer_from_row_text(tail)
+    orders, income = infer_from_row_text(metric_text)
     return orders, income, source_name
 
 

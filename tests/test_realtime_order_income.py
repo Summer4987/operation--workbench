@@ -717,3 +717,17 @@ def test_eleme_browser_fallback_stops_on_verification(monkeypatch):
     with pytest.raises(collector.PlatformVerificationRequired):
         collector.fetch_eleme_rank_pages(context, request)
     assert frame.evaluate.call_count == 1
+
+
+def test_meituan_rank_container_cannot_override_zero_order_row():
+    first = "11 熊小小牛排饭POKEBEAR（五一广场店） 0.00 持平 0.00 持平 0.00 持平 0 持平 0.00 持平"
+    second = "12 熊小小牛排饭POKEBEAR(双井店) 0.00 140.06 0.00 273.20 0.00 174.90 0 5 0.00 34.98"
+    assert build_dom_record(f"{first} {second} 共 12 条 1 2", "美团") is None
+    assert build_dom_record(f"排名 门店名称 预计订单收入 {first} {second}", "美团") is None
+    rows = [build_dom_record(row, "美团") for row in (first, second)]
+    assert [(r["store"], r["orders"]) for r in rows] == [("五一广场", 0), ("双井", 0)]
+
+
+def test_meituan_mixed_flat_trends_ignore_pagination():
+    row = "11 熊小小牛排饭POKEBEAR（双井店） 20.00 持平 40.00 持平 24.00 持平 1 持平 24.00 2.00 共 12 条 1 2"
+    assert build_dom_record(row, "美团")["orders"] == 1
