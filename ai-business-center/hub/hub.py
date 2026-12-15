@@ -147,7 +147,7 @@ def change(db, b, owner=False, extra=None):
                 r.update(status='已验收', next='已结束')
             else:
                 note = field(b,'note')
-                r.update(status='待修改', next=note, feedback=note)
+                r.update(status='待修改', next=note, feedback=note, feedbackDay=now()[:10])
         else:
             raise ValueError('不支持的操作')
     if extra:

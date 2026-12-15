@@ -85,6 +85,38 @@ class Daily(unittest.TestCase):
             self.assertIn('模型复核',self.chat('完整报告 '+r['id'])['text'])
         self.assertEqual(center.read(self.db,'notices')[0]['status'],'已送达接口')
 
+    def test_returned_questions(self):
+        def work():
+            investigate.process(self.db,hub,self.root.parent/'production',None,lambda _:True)
+        work()
+        t=hub.latest(self.db)[0]
+        for note in ['淘宝呢？只查美团？','再查一下昨天有没有问题','帮我改价']:
+            old=t
+            t=hub.run(dict(action='退回',id=t['id'],rev=t['rev'],sha=t['sha'],note=note),self.root,True)
+            self.assertEqual(t['status'],'待修改')
+            investigate.claim(self.db,hub)
+            work()
+            work()
+            t=hub.history(self.db,t['id'])[0]
+            self.assertEqual(t['rev'],old['rev']+3)
+            if note=='帮我改价':
+                self.assertEqual(t['status'],'待接手')
+                self.assertIn('未执行',t['progress'])
+            else:
+                self.assertEqual(t['status'],'待验收')
+                for p in ['淘宝闪购','美团']:
+                    self.assertIn(p,t['delivery'])
+                self.assertEqual(t['feedback'],note)
+                self.assertFalse(hub.tv.summary(t))
+
+    def test_feedback_day(self):
+        import followup
+        task=dict(observed='2026-12-13',feedbackDay='2026-12-15')
+        for text in ['再查一下14日有没有问题','12月14号','2026-12-14','昨天']:
+            self.assertEqual(followup.requested_day(text,task),'2026-12-14')
+        with self.assertRaises(ValueError):
+            followup.requested_day('13号和14号',task)
+
     def test_recovery(self):
         notices=[]
         investigate.claim(self.db,hub)

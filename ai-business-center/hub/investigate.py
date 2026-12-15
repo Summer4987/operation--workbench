@@ -110,7 +110,7 @@ def claim(db,h):
             if (t.get('signal') not in CODES or t['scope'] not in ix.STORES or
                 t['title'].split(' · ')[0] not in ix.PLATFORMS or not t.get('observed')):
                 continue
-            if t['status']=='待领取':
+            if t['status'] in ('待领取','待修改'):
                 t=h.change(db,dict(id=t['id'],rev=t['rev'],action='领取',actor=dialogue.ACTOR))
             if t['status']=='进行中' and t['holder']==dialogue.ACTOR:
                 found.append(t)
@@ -119,10 +119,32 @@ def claim(db,h):
     return found
 
 
+def respond(db,h,t,root):
+    import followup
+    try:
+        feedback_day=t.get('feedbackDay') or next(r['time'][:10] for r in h.history(db,t['id']) if r['action']=='退回')
+        result,reason=followup.answer(root,dict(t,feedbackDay=feedback_day),h.now()[:10])
+    except (OSError,ValueError,KeyError,TypeError,StopIteration):
+        result,reason=None,'本次未能读取可比日报，需核对数据后续办。'
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        current=h.history(db,t['id'])[0]
+        if current['rev']!=t['rev'] or current['holder']!=dialogue.ACTOR:
+            return
+        args=dict(id=t['id'],rev=t['rev'],actor=dialogue.ACTOR)
+        if result:
+            h.change(db,dict(args,action='提交',delivery=result))
+        else:
+            h.change(db,dict(args,action='交接',progress=reason,next='请结合原问题补充核查，之前的结果保留在历史记录。'))
+
+
 def finish(db,h,tasks,root,ai):
     cache={}
     items=[]
     for t in tasks:
+        if t.get('feedback'):
+            respond(db,h,t,root)
+            continue
         try:
             d=t['observed']
             if d not in cache:

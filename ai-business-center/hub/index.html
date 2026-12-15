@@ -160,12 +160,20 @@ function show({history,packet,brief}){
   sub(d,(r.confidence||'历史记录')+' · '+(r.expires?'有效至 '+r.expires:'未设到期日'))
   if(r.conflicts?.length)node(d,'p','有相似记录，请核对适用范围和例外。','neg')
  }
- if(follow&&!r.systemWork)sub(d,(r.holder?r.holder+'负责 · ':'')+'超过 '+follow.due.slice(5,16).replace('T',' ')+' 还没进展时，系统会提醒跟进。')
+ const followUp=r.signal&&r.feedback
+ if(followUp){
+  node(d,'h3','你的追问');node(d,'pre',r.feedback)
+  if(r.status==='待修改')node(d,'p','已收到，等待后台接单。每分钟检查一次，补查结果会在这里自动显示。','pos')
+  if(r.status==='进行中'&&r.holder==='经营调查员')node(d,'p','正在核对两平台的日报，结果会自动显示。','pos')
+  if(r.status==='待接手'){node(d,'h3','补查进展');node(d,'pre',r.progress)}
+  if(['待验收','已验收'].includes(r.status))node(d,'h3','补充答复')
+ }
+ if(follow&&!r.systemWork&&!followUp)sub(d,(r.holder?r.holder+'负责 · ':'')+'超过 '+follow.due.slice(5,16).replace('T',' ')+' 还没进展时，系统会提醒跟进。')
  if(brief)node(d,'pre',r.signal?plain(brief):brief)
  else if(r.systemWork&&!['系统已完成','已验收','待验收'].includes(r.status))node(d,'pre',r.progress||r.goal)
  const done=['待验收','已验收','系统已完成'].includes(r.status)
  if(done&&!brief&&!r.systemWork&&r.delivery)node(d,'pre',r.parent?plain(r.delivery):r.delivery)
- const info=brief||r.systemWork||done?fold(d,brief&&r.delivery?'查看完整报告':'查看原始记录'):d
+ const info=brief||r.systemWork||done||followUp?fold(d,brief&&r.delivery?'查看完整报告':'查看原始记录'):d
  for(const [k,t] of [['goal','要做什么'],['content','具体要求'],['source','来源'],['progress','已做的事'],['next','下一步'],['feedback','修改要求'],['delivery',done?'处理结果':'上次的结果'],['note','说明']]){
   if(k==='delivery'&&done&&!brief&&!r.systemWork||k==='next'&&(done||r.status==='待领取'||r.feedback===r.next))continue
   if(r[k]&&!(k==='note'&&r.feedback===r.note)){node(info,'h3',t);node(info,'pre',r.kind==='task'&&info===d&&k!=='delivery'?plain(r[k]):r[k])}
@@ -174,7 +182,7 @@ function show({history,packet,brief}){
  if(!r.systemWork&&r.kind==='task'){
   const help={'待验收':'结果满意就确认完成。还缺内容就退回，并写下要补什么。确认不会改动店铺。','待领取':'还没人接手。只有打算自己做时，才点「我来做」。','待接手':'请先看下一步需要做什么，再决定是否自己接手。','待修改':'按修改要求补充后，需要重新提交。','进行中':r.holder==='老板'?'你正在负责这件事。做完后请提交结果。':'有人正在处理。只有要更换负责人时，才需要交给别人接手。','已验收':'这件事已结束。想让 AI 以后参考它，可以记下这次的做法。'}
   if(r.signal)help['待领取']='AI 会自动接手。稍后点刷新看进度，不需要你操作。'
-  if(help[r.status])bar.before(node(d,'p',help[r.status],'sub'))
+  if(help[r.status]&&!(followUp&&['待修改','进行中'].includes(r.status)))bar.before(node(d,'p',help[r.status],'sub'))
  }
  const actions={'待领取':['领取'],'待接手':['领取'],'待修改':['领取'],'进行中':r.holder==='老板'?['进度','交接','提交']:['交接'],'待验收':['验收','退回'],'有效':['更新','失效']}
  if(!r.systemWork)for(const [i,a] of (actions[r.status]||[]).entries())button(bar,r.signal&&a==='领取'?'改由我接手':say(a),()=>edit(a,r),i||r.signal&&a==='领取'?'':'primary')
@@ -201,6 +209,7 @@ const labels={scope:'项目或门店',title:'标题',goal:'要做什么',categor
 function edit(action,r={}){
  $('heading').textContent=({验收:'确认这项任务已完成？',领取:'你要接手这项任务吗？',交接:'保存进度，交给别人继续做',记忆:'以后希望 AI 怎么做？',建单:'记下要做的事'})[action]||say(action)
  const hint={领取:'接手后，你将成为负责人，需要自己更新进度、提交结果。',交接:'保存后任务会等人接手，不会直接发给某个人。',退回:'写明哪里需要补充，任务会重新打开。',验收:'确认后任务就结束了，不能再修改。不会替你执行报告里的建议。',建单:'这里只记录任务，不会自动派人或启动调查。',提交:'提交后还需要确认结果，任务才会结束。',进度:'只更新记录，任务仍由你负责。',记忆:'保存后，AI 在相关任务里可以参考这条要求。',更新:'保存后按新要求处理，旧内容可以在历史里查看。',失效:'以后不再参考这条要求，历史记录会保留。'}
+ if(action==='退回'&&r.signal)hint.退回='写下追问，例如“再查一下14日”或“淘宝闪购呢”。系统会在原单补查双平台日报，超出范围会说明原因。'
  $('actionHelp').textContent=(r.title?titleOf(r)+'。':'')+(hint[action]||'')
  $('save').textContent=say(action);$('fields').replaceChildren();$('error').textContent=''
  for(const k of schema[action]||[]){

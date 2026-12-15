@@ -182,6 +182,14 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.reload()
     click('待办和任务')
     page.wait_for_selector('#detail #actions')
+    click('退回修改')
+    fill(note='淘宝呢？只查美团？')
+    page.wait_for_selector('#detail:has-text("等待后台接单")')
+    with hub.connect(srv.root) as conn:
+        investigate.process(conn,hub,srv.root.parent/'production',None,lambda _:True)
+    page.evaluate('pollTasks()')
+    page.wait_for_selector('#detail h3:text-is("补充答复")')
+    assert '淘宝闪购' in page.inner_text('#detail')
     import director
     with hub.connect(srv.root) as conn:
         director.tick(conn,hub,srv.root.parent/'production',True)

@@ -35,6 +35,15 @@ def deferred(t):
 
 
 def label(t):
+    if t.get('signal') and t.get('feedback'):
+        if t['status']=='待修改':
+            return 'AI 补查排队中'
+        if t['status']=='进行中' and t.get('holder')=='经营调查员':
+            return 'AI 正在补查'
+        if t['status']=='待验收':
+            return '已补答，等你确认'
+        if t['status']=='待接手':
+            return '补查需跟进'
     if deferred(t):
         return '已暂缓'
     if system(t):
@@ -71,6 +80,8 @@ def summary(t):
             return (f'日报有 {mismatch[2]} 单，毛利表有 {mismatch[3]} 单。先查退款、预订单和统计时间，'
                     f'再对比 {mismatch[1]}的库存、起送价、优惠和结算页。只查看，不改店铺设置。')
     if not t.get('signal') or t['status'] not in ('待验收','已验收'):
+        return ''
+    if t.get('feedback'):
         return ''
     body=t.get('delivery','')
     date=re.search(r'｜(\d{4}-\d\d-\d\d) 对比 (\d{4}-\d\d-\d\d)',body)

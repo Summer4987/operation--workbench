@@ -254,7 +254,8 @@ function draw(){
  if(tab==='协作'){
   const header=line(b,true)
   const n=all.filter(t=>t.kind==='task'&&!t.systemWork&&t.time.slice(0,10)===board.today&&t.status==='待验收').length
-  node(header,'h2',n?'今天有 '+n+' 件新进展等你确认':'今天没有新增的待确认事项')
+  const waiting=all.filter(t=>t.signal&&t.feedback&&(t.status==='待修改'||t.status==='进行中'&&t.holder==='经营调查员')).length
+  node(header,'h2',waiting?'AI 正在处理 '+waiting+' 条追问'+(n?'，另有 '+n+' 件等你确认':''):n?'今天有 '+n+' 件新进展等你确认':'今天没有新增的待确认事项')
   button(header,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
   for(const issue of board.issues||[])sub(b,plain(issue))
   if(!teamData.plans)sub(b,'暂时无法读取调查记录，请刷新后再试。')
@@ -597,7 +598,7 @@ function investigationDetails(card,r){
   const pending=p.jobs.filter(x=>x.status!=='通过')
   const passed=p.jobs.filter(x=>x.status==='通过')
   const report=fold(card,pending.length?'还有 '+pending.length+' 项没查清':'查看检查结果')
-  sub(report,p.day+' · '+p.store+' '+p.platform+'。箭头左边是上周同一天，右边是当天。')
+  sub(report,(r.feedback?'原调查范围 · ':'')+p.day+' · '+p.store+' '+p.platform+'。箭头左边是上周同一天，右边是当天。')
   for(const x of pending)checkRow(report,x,p)
   if(passed.length){
    const checked=pending.length?fold(report,'已查清的 '+passed.length+' 项'):report
@@ -825,6 +826,28 @@ function evolutionPanel(b,host=node(b,'section','')){
 }
 
 draw();refresh()
+let checkingTasks=false
+async function pollTasks(){
+ const active=()=>tab==='协作'&&kind==='task'&&!document.hidden&&!document.querySelector('dialog[open]')
+ if(checkingTasks||!active()||!all.some(t=>t.signal&&['待领取','待修改','进行中'].includes(t.status)))return
+ checkingTasks=true
+ const prior=all
+ try{
+  const data=await api({action:'列表'})
+  if(!active()||prior!==all)return
+  if(data.some(t=>t.signal&&!prior.some(x=>x.id===t.id&&x.rev===t.rev))){
+   const current=data.find(x=>x.id===selected)
+   all=data
+   if(current?.signal&&current.feedback&&current.status!==$('filter').value&&['待修改','进行中'].includes($('filter').value))switchTo('task','',selected)
+   else render()
+   draw()
+  }
+  if($('alert').textContent.startsWith('进度更新失败'))$('alert').textContent=''
+ }catch(e){$('alert').textContent='进度更新失败，稍后自动重试。'}
+ finally{checkingTasks=false}
+}
+setInterval(pollTasks,10000)
+document.addEventListener('visibilitychange',pollTasks)
 async function pollHome(){
  if(tab!=='今日'||document.hidden)return
  try{
