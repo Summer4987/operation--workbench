@@ -1,4 +1,4 @@
-"""15:00 daily-supply order digest: one Excel for every 日配 order in the last 24 hours.
+"""15:30 daily-supply order digest: one Excel for the 24 hours ending at 15:00.
 
 Window: previous day 15:00 (inclusive) to today 15:00 (exclusive), Beijing time.
 Source of truth: successful cloud_order outbound imports, minus orders later cancelled

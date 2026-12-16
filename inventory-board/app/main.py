@@ -2103,7 +2103,7 @@ def _notify_order_submit(result: dict, filename: str, download_url: str = "", fi
     )
     # 熊小小助手 posts the order and the Excel to the order group; the old group-bot
     # webhook below still sends this backup kind (or takes over if the robot path fails).
-    # Per-order notices are text only; the Excel goes out once a day in the 15:00 digest
+    # Per-order notices are text only; the Excel goes out once a day in the 15:30 digest
     # (send_daily_order_digest) so split time slots cannot drop an order.
     robot_ok = qwai_notify.send_text("daily_order_submit", text)
     _write_order_notify_log("robot-queued" if robot_ok else "robot-unavailable", filename)
@@ -2129,7 +2129,7 @@ def _notify_order_submit(result: dict, filename: str, download_url: str = "", fi
 
 
 def send_daily_order_digest(now: datetime | None = None) -> dict:
-    """15:00 job: one Excel for all 日配 orders since yesterday 15:00, to the robot group and the backup group."""
+    """15:30 job: one Excel for all 日配 orders since yesterday 15:00, to the robot group and the backup group."""
     digest = daily_order_digest.build(now)
     text = digest["text"]
     file_url = ""

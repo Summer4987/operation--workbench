@@ -1,4 +1,4 @@
-"""Cloud timer entry (15:00 Asia/Shanghai): send the daily-supply order digest.
+"""Cloud timer entry (15:30 Asia/Shanghai): send the daily-supply order digest.
 
 Runs as root from systemd (xiongxiaoxiao-daily-order-digest.timer). It loads the
 running inventory-board service's working directory and environment, so the digest

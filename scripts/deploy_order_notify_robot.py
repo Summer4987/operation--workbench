@@ -85,11 +85,10 @@ if mode == 'apply':
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text(payload['files']['inventory-board']['scripts/send_daily_order_digest.py'])
     pathlib.Path('/etc/systemd/system/xiongxiaoxiao-daily-order-digest.service').write_text(
-        '[Unit]\nDescription=15:00 daily-supply order digest (robot group + backup group)\nAfter=inventory-board.service\n\n'
+        '[Unit]\nDescription=Daily-supply order digest (robot group + backup group)\nAfter=inventory-board.service\n\n'
         '[Service]\nType=oneshot\nExecStart=/opt/inventory-board/.venv/bin/python ' + str(script) + '\n')
     pathlib.Path('/etc/systemd/system/xiongxiaoxiao-daily-order-digest.timer').write_text(
-        '[Unit]\nDescription=15:00 daily-supply order digest\n\n[Timer]\nOnCalendar=*-*-* 15:00:00 Asia/Shanghai\nPersistent=false\n\n'
-        '[Install]\nWantedBy=timers.target\n')
+        payload['digest_timer'])
 if mode in ('apply', 'disable'):
     subprocess.run(['systemctl', 'daemon-reload'], check=True)
     if mode == 'apply':
@@ -121,10 +120,13 @@ def main():
     if head != upstream:
         raise SystemExit('本地不是 GitHub main 最新版本，先 git pull --ff-only')
     paths = [app + '/' + rel for app in APPS.values() for rel in FILES[app]]
+    timer = 'inventory-board/systemd/xiongxiaoxiao-daily-order-digest.timer'
+    paths.append(timer)
     if git('status', '--porcelain', '--', *paths):
         raise SystemExit('发布文件有未提交改动，拒绝发布')
     files = {app: {rel: (ROOT / app / rel).read_text('utf-8') for rel in FILES[app]} for app in APPS.values()}
-    payload = {'mode': mode, 'commit': head, 'apps': APPS, 'files': files, 'digest_script': DIGEST_SCRIPT}
+    payload = {'mode': mode, 'commit': head, 'apps': APPS, 'files': files, 'digest_script': DIGEST_SCRIPT,
+               'digest_timer': (ROOT / timer).read_text('utf-8')}
     if mode == 'apply':
         token = json.loads(BROADCAST.read_text('utf-8'))['token']
         if len(token) < 24:

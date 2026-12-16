@@ -1,0 +1,9 @@
+[Unit]
+Description=15:30 daily-supply order digest
+
+[Timer]
+OnCalendar=*-*-* 15:30:00 Asia/Shanghai
+Persistent=false
+
+[Install]
+WantedBy=timers.target
