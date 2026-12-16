@@ -123,11 +123,20 @@ class ActivityAuditHubIntegrationTest(unittest.TestCase):
         director.tick(self.db, hub, self.prod, True)
         view = hub.run({'action': '总经理'}, self.root, True)
 
-        # 1. director 概览包含只读活动巡检
+        # 1. director 概览包含只读活动巡检、在线健康状态与跨门店对比矩阵
         audit = view.get('activityAudit')
         self.assertIsNotNone(audit)
         self.assertEqual(audit['date'], self.day)
         self.assertIn('望京', audit['stores'])
+        self.assertEqual(audit['health']['expectedPairs'], 32)
+        self.assertTrue(len(audit['health']['abnormal']) >= 1)
+        self.assertEqual(len(audit['compare']['voucher']), 16)
+        self.assertEqual(len(audit['compare']['delivery']), 16)
+        self.assertEqual(len(audit['matrix']), 16)
+        wj_voucher = next(r for r in audit['compare']['voucher'] if r['store'] == '望京')
+        self.assertEqual(wj_voucher['mtTopup'], 2.0)
+        wj_delivery = next(r for r in audit['compare']['delivery'] if r['store'] == '望京')
+        self.assertIn('3.5元', wj_delivery['mtSummary'])
 
         # 2. evidence 仍保持 13 项，且望京美团 promo-stack 自动变为通过并包含拆项与对比
         wj_plan = next(p for p in view['plans'].values() if p['store'] == '望京' and p['platform'] == '美团')

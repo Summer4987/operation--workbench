@@ -232,7 +232,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     confirm()
     page.wait_for_selector('#detail:has-text("核对午间时段")')
     click('待办和任务')
-    assert page.locator('#sections button').count()==6
+    assert page.locator('#sections button').count()==7
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     click('＋ 查一家店')
     page.locator('select[name=scope]').select_option('清河')
@@ -348,6 +348,48 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.reload()
     page.wait_for_selector('.skillbox h2:has-text("哪些店的预算")')
     assert selector.input_value()=='budget-retry'
+    # Verify Store Activities tab, online status card on Today page, cross-store comparison & mobile width
+    page.evaluate('''()=>{
+      director.activityAudit={
+        date:"2026-12-15",configDate:"2026-12-16",capturedAt:"2026-12-16 08:30",status:"complete",
+        coverage:{ok_pairs:32,expected_pairs:32},
+        health:{onlinePairs:30,warnPairs:1,alertPairs:1,expectedPairs:32,allOnline:false,
+          abnormal:[{level:"P0",store:"安贞",platform:"美团",reason:"美团减配送费将于2026-12-30到期(剩2天)"}]},
+        compare:{
+          voucher:[
+            {store:"清河",state:"正常在线",mtBase:"5-22元",mtTopup:3,mtNewTopup:0,mtSpecial:"—",eleVoucher:"阶梯爆涨(5-22元)",eleExpire:"2026-12-31（未开自动延期）"},
+            {store:"滨江",state:"正常在线",mtBase:"5-22元",mtTopup:1,mtNewTopup:2.5,mtSpecial:"差异化+2元",eleVoucher:"阶梯爆涨+普通红包3元",eleExpire:"2026-12-31（未开自动延期）"}
+          ],
+          delivery:[
+            {store:"安贞",state:"关注",mtSummary:"立减4.1元",mtSplit:"全商补或未拆分",mtExpire:"2026-12-30（未开自动延期）",eleSummary:"0-4km减6 / 4-10km减4.5",eleExpire:"2026-12-31（未开自动延期）"},
+            {store:"金融城",state:"正常在线",mtSummary:"立减6.1元",mtSplit:"商¥4.1 / 美¥2",mtExpire:"2026-12-28（自动延期）",eleSummary:"0-4km减6 / 4-10km减4.5",eleExpire:"2026-12-31（未开自动延期）"}
+          ],
+          manjian:[{store:"望京",state:"正常在线",mtSummary:"满60减1 | 满90减2",mtExtra:"流量助手关",mtExpire:"自动延期",eleSummary:"满65减1 | 满95减2",eleExpire:"2027-01-03"}],
+          discount:[{store:"望京",mtDiscount:"21个折扣商品",mtFixed:"神抢手一口价",eleDiscount:"全店特价菜",eleFixed:"超抢手"}],
+          other:[{store:"望京",mtOther:"收藏有礼满15减2；1对1急送1元",eleOther:"无"}]
+        },
+        matrix:[{store:"安贞",state:"异常",mtVoucher:"追补1.5 / 新客1.5",mtDelivery:"立减4.1元",eleVoucher:"阶梯爆涨(5-22元)",eleDelivery:"0-4km减6",note:"减配送费即将到期"}],
+        warnings:[],changes:[],errors:[],summaries:[{label:"美团总部12店",date:"2026-12-15",text:"商补 12,832.99 元"}]
+      }
+    }''')
+    click('今日经营')
+    assert '门店活动在线状态' in page.inner_text('#business')
+    assert '发现 1 项活动异常' in page.inner_text('#business')
+    click('门店活动')
+    page.wait_for_selector('#business h2:has-text("同活动跨门店横向对比")')
+    act_txt=page.inner_text('#business')
+    assert '美团全时段追补' in act_txt and '清河' in act_txt and '+3.0 元' in act_txt
+    click('减配送费')
+    assert '美团商补/美补' in page.inner_text('#business') and '商¥4.1 / 美¥2' in page.inner_text('#business')
+    click('店铺满减')
+    assert '满60减1' in page.inner_text('#business')
+    click('折扣商品 / 一口价')
+    assert '神抢手一口价' in page.inner_text('#business')
+    click('新客 / 收藏 / 急送')
+    assert '收藏有礼满15减2' in page.inner_text('#business')
+    page.set_viewport_size(dict(width=375,height=810))
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.set_viewport_size(dict(width=1250,height=810))
     assert not errors,errors
     browser.close()
     srv.shutdown()

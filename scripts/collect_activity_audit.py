@@ -441,16 +441,23 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 
 def maybe_notify_p0(doc: dict[str, Any]) -> None:
     p0 = [w for w in doc.get("warnings", []) if w.get("level") == "P0"]
-    if not p0 or not NOTIFY_SCRIPT.exists():
+    missing = []
+    for r in doc.get("rows", []):
+        cfgs = r.get("configs") or {}
+        if not cfgs.get("manjian") or not cfgs.get("delivery_discount"):
+            missing.append(f"{r.get('store')}{r.get('platform')}核心活动缺失")
+    errors = doc.get("errors") or []
+    if not (p0 or missing or errors) or not NOTIFY_SCRIPT.exists():
         return
+    reasons = [w["message"] for w in p0[:5]] + missing[:5] + [f"采集异常：{e}" for e in errors[:3]]
     lines = [
-        f"结论：活动只读巡检发现 {len(p0)} 项 3 天内即将到期且未设自动延期的活动。",
-        "原因：" + "；".join(w["message"] for w in p0[:6]),
-        "下一步：请老板确认是否续期或调整，系统未自动改动任何线上活动。",
+        f"结论：门店活动巡检发现异常（即将到期 {len(p0)} 项、核心活动缺失 {len(missing)} 项、采集异常 {len(errors)} 项）。",
+        "原因：" + "；".join(reasons[:8]),
+        "下一步：请在 AI 工作台「门店活动」核对各门店状态并确认是否需要调整，系统未自动改动任何线上活动。",
         f"时间：{doc.get('captured_at', '')[:16].replace('T', ' ')}",
     ]
     subprocess.run(
-        [sys.executable, str(NOTIFY_SCRIPT), "--title", "【活动巡检提醒】即将到期活动", "--body", "\n".join(lines)],
+        [sys.executable, str(NOTIFY_SCRIPT), "--title", "【门店活动巡检异常】请及时核对", "--body", "\n".join(lines)],
         check=False,
     )
 

@@ -1,5 +1,4 @@
 """Read-only activity audit loader for AI Operations Manager analysis. Never writes to any platform."""
-from datetime import datetime
 from pathlib import Path
 import insights as ix
 
@@ -109,7 +108,6 @@ def summarize(root, store, platform, day):
             perf_text += f"（对比上周同日 {old_c:,.2f} → {new_c:,.2f} 元）"
         chunks.append('单店实盘：' + perf_text)
     else:
-        # 总部/全国维度汇总仅作背景，明确区分范围，绝不冒充单店实盘
         ps = doc.get('platform_summary') or {}
         bg_key = '美团总部12店' if platform == '美团' else '淘宝闪购全国16店'
         bg = ps.get(bg_key)
@@ -162,17 +160,70 @@ def advice_for(root, store, platform, day, order_conv_down=False, ticket_down=Fa
     return '；'.join(hints) + '（仅分析建议，不自动改动线上活动）'
 
 
+def _fmt_expire(cfg):
+    if not isinstance(cfg, dict):
+        return '—'
+    end_d = cfg.get('end_date')
+    if cfg.get('auto_renew'):
+        return (end_d + '（自动延期）') if end_d else '长期有效'
+    return (end_d + '（未开自动延期）') if end_d else '—'
+
+
+def _pair_health(row, store, platform):
+    """Evaluate online status for a single (store, platform) pair."""
+    if not row:
+        return 'alert', [f'缺少{platform}活动快照']
+    reasons = []
+    level = 'online'
+    if row.get('status') != 'ok':
+        level = 'alert'
+        reasons.append(f'{platform}采集不完整')
+    cfgs = row.get('configs') or {}
+    # 核心必配活动：满减、减配送费
+    missing = []
+    if not cfgs.get('manjian'):
+        missing.append('满减')
+    if not cfgs.get('delivery_discount'):
+        missing.append('减配送费')
+    if missing:
+        level = 'alert'
+        reasons.append(f"{platform}缺少{'/'.join(missing)}")
+    for e in (row.get('expiring_soon') or []):
+        msg = f"{platform}{e.get('activity')}将于{e.get('end_date')}到期(剩{e.get('days_left')}天)"
+        reasons.append(msg)
+        if e.get('level') == 'P0':
+            level = 'alert'
+        elif level == 'online':
+            level = 'warn'
+    for d in (row.get('diff') or []):
+        reasons.append(f"{platform}{d.get('activity')}变动({d.get('before')}→{d.get('after')})")
+        if level == 'online':
+            level = 'warn'
+    return level, reasons
+
+
+def _extract_perf_item(perf, keyword):
+    if not isinstance(perf, dict):
+        return None
+    for b in perf.get('breakdown') or []:
+        if keyword in str(b.get('name') or ''):
+            return b
+    return None
+
+
 def overview(root):
-    """Build sanitized read-only overview of the latest activity audit for the owner workbench."""
+    """Build sanitized read-only overview & cross-store comparisons for the owner workbench."""
     doc = load_latest(root)
     if not doc:
         return None
+    row_map = {}
     stores = {}
     for r in doc.get('rows', []):
         s = r.get('store')
         p = r.get('platform')
         if not s or not p:
             continue
+        row_map[(s, p)] = r
         stores.setdefault(s, {})[p] = {
             'status': r.get('status'),
             'configSummary': _format_configs(r.get('configs')),
@@ -180,18 +231,187 @@ def overview(root):
             'expiring': r.get('expiring_soon') or [],
             'diff': r.get('diff') or [],
         }
+
+    # 全品牌 16 店在线健康体检 + 按活动维度的跨门店横向对比表
+    online_pairs = warn_pairs = alert_pairs = 0
+    abnormal = []
+    voucher_rows = []
+    delivery_rows = []
+    manjian_rows = []
+    discount_rows = []
+    other_rows = []
+    store_matrix = []
+
+    for s in ix.STORES:
+        mt = row_map.get((s, '美团'))
+        ele = row_map.get((s, '淘宝闪购'))
+        mt_lvl, mt_reasons = _pair_health(mt, s, '美团')
+        ele_lvl, ele_reasons = _pair_health(ele, s, '淘宝闪购')
+
+        for plat, lvl, rs in (('美团', mt_lvl, mt_reasons), ('淘宝闪购', ele_lvl, ele_reasons)):
+            if lvl == 'online':
+                online_pairs += 1
+            elif lvl == 'warn':
+                warn_pairs += 1
+            else:
+                alert_pairs += 1
+            if lvl in ('alert', 'warn') and rs:
+                abnormal.append({'level': 'P0' if lvl == 'alert' else 'P1', 'store': s, 'platform': plat, 'reason': '；'.join(rs)})
+
+        pair_state = '异常' if 'alert' in (mt_lvl, ele_lvl) else '关注' if 'warn' in (mt_lvl, ele_lvl) else '正常在线'
+        all_notes = mt_reasons + ele_reasons
+
+        mt_cfg = (mt or {}).get('configs') or {}
+        ele_cfg = (ele or {}).get('configs') or {}
+        mt_perf = (mt or {}).get('performance') if isinstance((mt or {}).get('performance'), dict) else None
+
+        # 1. 神券（含特殊补贴/追补）跨门店对比
+        mt_pv = mt_cfg.get('platform_voucher') if isinstance(mt_cfg.get('platform_voucher'), dict) else {}
+        ele_pv = ele_cfg.get('platform_voucher') if isinstance(ele_cfg.get('platform_voucher'), dict) else {}
+        mt_topup = ix.number(mt_pv.get('topup'))
+        mt_new_topup = ix.number(mt_pv.get('new_customer_topup'))
+        special_parts = []
+        if mt_pv.get('supports_pickup'):
+            special_parts.append('支持自取神券')
+        if mt_pv.get('diff_topup'):
+            special_parts.append(f"基础神券差异追补+{mt_pv['diff_topup']:g}元")
+        sq_perf = _extract_perf_item(mt_perf, '神券')
+        if sq_perf and ix.number(sq_perf.get('avg_cost')) is not None:
+            special_parts.append(f"昨日实盘单均¥{sq_perf['avg_cost']:g}")
+        elif (mt or {}).get('source') == 'meituan_direct' and not mt_pv:
+            special_parts.append('独立账号实盘生效')
+        mt_base = mt_pv.get('base_range') or ('独立账号(见实盘)' if (mt or {}).get('source') == 'meituan_direct' else '未采集')
+        voucher_rows.append({
+            'store': s,
+            'state': pair_state,
+            'mtBase': mt_base,
+            'mtTopup': mt_topup,
+            'mtNewTopup': mt_new_topup,
+            'mtSpecial': '；'.join(special_parts) or '—',
+            'eleVoucher': ele_pv.get('summary') or '未采集',
+            'eleExpire': _fmt_expire(ele_pv),
+            'note': '；'.join(all_notes[:2]) or '正常',
+            'sortKey': (mt_topup or -1) + (mt_new_topup or 0),
+        })
+
+        # 2. 减配送费跨门店对比
+        mt_dl = mt_cfg.get('delivery_discount') if isinstance(mt_cfg.get('delivery_discount'), dict) else {}
+        ele_dl = ele_cfg.get('delivery_discount') if isinstance(ele_cfg.get('delivery_discount'), dict) else {}
+        mt_mc = ix.number(mt_dl.get('merchant_cost'))
+        mt_pc = ix.number(mt_dl.get('platform_cost'))
+        mt_split = f"商¥{mt_mc:g} / 美¥{mt_pc:g}" if (mt_mc is not None and mt_pc is not None) else '全商补或未拆分'
+        dl_alert = any(e.get('activity') == '减配送费' for e in ((mt or {}).get('expiring_soon') or []) + ((ele or {}).get('expiring_soon') or []))
+        delivery_rows.append({
+            'store': s,
+            'state': '异常' if (not mt_dl or not ele_dl) else ('关注' if dl_alert else '正常在线'),
+            'mtSummary': mt_dl.get('summary') or '缺失',
+            'mtAmount': ix.number(mt_dl.get('discount_amount')) or 0,
+            'mtSplit': mt_split if mt_dl else '—',
+            'mtExpire': _fmt_expire(mt_dl),
+            'eleSummary': ele_dl.get('summary') or '缺失',
+            'eleExpire': _fmt_expire(ele_dl),
+            'hasRisk': (not mt_dl or not ele_dl or dl_alert),
+        })
+
+        # 3. 店铺满减跨门店对比
+        mt_mj = mt_cfg.get('manjian') if isinstance(mt_cfg.get('manjian'), dict) else {}
+        ele_mj = ele_cfg.get('manjian') if isinstance(ele_cfg.get('manjian'), dict) else {}
+        manjian_rows.append({
+            'store': s,
+            'state': '异常' if (not mt_mj or not ele_mj) else '正常在线',
+            'mtSummary': mt_mj.get('summary') or '缺失',
+            'mtExtra': ('流量助手已开' if mt_mj.get('flow_helper') else '流量助手关') if 'flow_helper' in mt_mj else '—',
+            'mtExpire': _fmt_expire(mt_mj),
+            'eleSummary': ele_mj.get('summary') or '缺失',
+            'eleExpire': _fmt_expire(ele_mj),
+        })
+
+        # 4. 折扣商品 / 一口价跨门店对比
+        mt_dc = mt_cfg.get('product_discount') if isinstance(mt_cfg.get('product_discount'), dict) else {}
+        mt_fp = mt_cfg.get('fixed_price') if isinstance(mt_cfg.get('fixed_price'), dict) else {}
+        sqs_perf = _extract_perf_item(mt_perf, '神抢手')
+        dc_perf = _extract_perf_item(mt_perf, '折扣')
+        mt_dc_str = mt_dc.get('summary') or ('全店生效' if mt else '—')
+        if dc_perf and ix.number(dc_perf.get('merchant_cost')) is not None:
+            mt_dc_str += f"（昨¥{dc_perf['merchant_cost']:g}）"
+        mt_fp_str = mt_fp.get('summary') or (f"昨日实盘¥{sqs_perf['merchant_cost']:g}" if sqs_perf and ix.number(sqs_perf.get('merchant_cost')) is not None else '见总部/实盘')
+        discount_rows.append({
+            'store': s,
+            'mtDiscount': mt_dc_str,
+            'mtFixed': mt_fp_str,
+            'eleDiscount': '全店特价菜生效（总部批次+单店）' if ele else '—',
+            'eleFixed': '超抢手/全国商品兑换券' if ele else '—',
+        })
+
+        # 5. 新客 / 收藏 / 急送等长尾活动跨门店对比
+        mt_others = []
+        if isinstance(mt_cfg.get('new_customer'), dict):
+            mt_others.append(mt_cfg['new_customer'].get('summary', '门店新客立减'))
+        if isinstance(mt_cfg.get('coupon'), dict):
+            mt_others.append('收藏/券：' + mt_cfg['coupon'].get('summary', ''))
+        if isinstance(mt_cfg.get('quick_delivery'), dict):
+            mt_others.append(mt_cfg['quick_delivery'].get('summary', '1对1急送'))
+        ele_others = []
+        if isinstance(ele_cfg.get('new_customer'), dict):
+            ele_others.append(ele_cfg['new_customer'].get('summary', '门店新客立减'))
+        if isinstance(ele_cfg.get('coupon'), dict):
+            ele_others.append('关注有礼：' + ele_cfg['coupon'].get('summary', ''))
+        other_rows.append({
+            'store': s,
+            'mtOther': '；'.join(mt_others) or '无',
+            'eleOther': '；'.join(ele_others) or '无',
+        })
+
+        # 全门店汇总矩阵
+        mt_sq_brief = (
+            f"追补{mt_topup:g} / 新客{mt_new_topup:g}" if (mt_topup is not None and mt_new_topup is not None)
+            else (f"单均¥{sq_perf['avg_cost']:g}" if sq_perf and ix.number(sq_perf.get('avg_cost')) is not None else mt_base)
+        )
+        store_matrix.append({
+            'store': s,
+            'state': pair_state,
+            'mtVoucher': mt_sq_brief,
+            'mtDelivery': mt_dl.get('summary') or '缺失',
+            'eleVoucher': '阶梯爆涨(5-22元)' if ele_pv else '缺失',
+            'eleDelivery': '0-4km减6 / 4-10km减4.5' if ele_dl else '缺失',
+            'note': '；'.join(all_notes[:2]) or '全部正常在线',
+        })
+
+    # 神券对比默认按总追补额度降序；减配送费优先展示有风险的门店再按立减降序
+    voucher_rows.sort(key=lambda r: (r['state'] == '异常', r['sortKey']), reverse=True)
+    delivery_rows.sort(key=lambda r: (r['hasRisk'], r['mtAmount']), reverse=True)
+    store_matrix.sort(key=lambda r: ({'异常': 0, '关注': 1, '正常在线': 2}[r['state']], r['store']))
+
     summaries = []
     for label, perf in (doc.get('platform_summary') or {}).items():
         if isinstance(perf, dict) and perf.get('merchant_cost') is not None:
             summaries.append({'label': label, 'date': perf.get('date') or doc.get('date'), 'text': _format_breakdown(perf, top_n=5)})
+
     return {
         'date': doc.get('date'),
         'configDate': doc.get('config_date'),
         'capturedAt': str(doc.get('captured_at') or '')[:16].replace('T', ' '),
         'status': doc.get('status'),
         'coverage': doc.get('coverage') or {},
+        'health': {
+            'onlinePairs': online_pairs,
+            'warnPairs': warn_pairs,
+            'alertPairs': alert_pairs,
+            'expectedPairs': len(ix.STORES) * 2,
+            'allOnline': alert_pairs == 0 and online_pairs + warn_pairs == len(ix.STORES) * 2,
+            'abnormal': abnormal[:30],
+        },
+        'compare': {
+            'voucher': voucher_rows,
+            'delivery': delivery_rows,
+            'manjian': manjian_rows,
+            'discount': discount_rows,
+            'other': other_rows,
+        },
+        'matrix': store_matrix,
         'warnings': (doc.get('warnings') or [])[:20],
         'changes': (doc.get('changes') or [])[:20],
+        'errors': (doc.get('errors') or [])[:10],
         'summaries': summaries,
         'stores': stores,
     }

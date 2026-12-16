@@ -211,7 +211,7 @@ const labelsMetric={income:'收入',orders:'订单',profit:'订单毛利',spend:
 const embedded=window.self!==window.top
 if(embedded)document.body.classList.add('in-workbench')
 let teamData={},director={},storeView='',ledgerOpen=false,analysisOpen=false
-let store='',period=30,channelFilter='全部',costProvider='全部'
+let store='',period=30,channelFilter='全部',costProvider='全部',activityCompareTab='voucher'
 const fmt=(x,n=0)=>x==null?'—':Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n})
 const percent=x=>x==null?'—':(x>0?'+':'')+fmt(x,1)+'%'
 const delta=(a,b)=>a!=null&&b>0?(a/b-1)*100:null
@@ -493,6 +493,7 @@ function dailyHome(b){
  stat('直营 5 店 · 今天收入（元）',fmt(pos?.income,2),stamp)
  sub(b,'页面每分钟自动刷新。数据从 10:30 开始收集：饭点每半小时一次，下午每小时一次，晚上 8 点是最后一次。')
  changesHome(b,groups)
+ activityStatusHome(b)
  return
  }
  const y=board.trend?.find(x=>x.day===day)
@@ -596,7 +597,7 @@ function dailyHome(b){
   }
  }else sub(summary,'昨天的报表还没到。')
 }
-const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['协作','待办和任务'],['门店','看门店'],['决策追踪','看效果'],['技能中心','运营工具']]
+const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['协作','待办和任务'],['门店','看门店'],['活动','门店活动'],['决策追踪','看效果'],['技能中心','运营工具']]
 function draw(){
  const nav=$('sections')
  nav.replaceChildren()
@@ -639,6 +640,7 @@ function draw(){
  if(board.health)node(b,'p',plain(board.health),'neg')
  if(board.day!==new Date(Date.parse(board.today+'T00:00:00Z')-86400000).toISOString().slice(0,10))node(b,'p','昨天的日报还没更新，下面显示的是最近一次的数据。','neg')
  for(const msg of board.issues)node(b,'p',plain(msg),'neg')
+ if(tab==='活动'){activityBoard(b);return}
  if(tab==='决策追踪'){
   decisions(b)
   const natural=(teamData.cases||[]).filter(c=>!c.decision)
@@ -738,6 +740,179 @@ function stores(b){
   modelButtons(bar,{profile:store,platform:ch.name})
  }
 
+}
+function stateTag(td,state){
+ const cls=state==='异常'?'tag danger':state==='关注'?'tag gold':'tag ok'
+ node(td,'span',state||'—',cls)
+}
+function activityStatusHome(b){
+ const a=director.activityAudit
+ const box=panel(b,'')
+ const head=node(box,'div','','card-head')
+ node(head,'h2','门店活动在线状态')
+ button(head,'查看全店活动对比 →',()=>go('活动'),'link')
+ if(!a){
+  sub(box,'双平台活动巡检已开启（每日 08:30 避开推广高峰只读核查），等待首份快照生成。仅做只读监控，不会自动修改线上活动。')
+  return
+ }
+ const h=a.health||{},abn=h.abnormal||[],alerts=abn.filter(x=>x.level==='P0'),warns=abn.filter(x=>x.level!=='P0')
+ const card=node(box,'div','','alert-card '+(alerts.length?'is-danger':warns.length?'is-warn':'is-good'))
+ const r=line(card,true)
+ const lead=alerts.length?'发现 '+alerts.length+' 项活动异常（缺失或 3 天内到期）'+(warns.length?'，另有 '+warns.length+' 项提醒':''):warns.length?'核心活动均在线，但有 '+warns.length+' 项即将到期或配置变动':'全品牌 16 店双平台核心活动全部正常在线（'+(h.onlinePairs||0)+'/'+(h.expectedPairs||32)+' 组）'
+ node(r,'strong',lead)
+ node(r,'span',alerts.length?'请及时处理':warns.length?'建议核对':'全部正常','tag '+(alerts.length?'danger':warns.length?'gold':'ok'))
+ sub(card,'最新巡检 '+(a.capturedAt||'—')+' · 业务日 '+(a.date||'—')+' · 仅只读巡检与提醒，修改活动须您确认。')
+ for(const item of abn.slice(0,5)){
+  const row=line(card)
+  node(row,'span',item.level==='P0'?'异常':'关注','tag '+(item.level==='P0'?'danger':'gold'))
+  button(row,item.store+' · '+item.platform,()=>profile(item.store),'link')
+  sub(row,item.reason)
+ }
+ if(abn.length>5)sub(card,'还有 '+(abn.length-5)+' 条，请点击右上角进入「门店活动」查看全部。')
+}
+function activityBoard(b){
+ const a=director.activityAudit
+ const head=node(b,'div','','section-head')
+ node(head,'h2','门店活动 · 全品牌只读巡检与跨店对比')
+ sub(head,a?'最新巡检 '+(a.capturedAt||'—')+' · 配置日 '+(a.configDate||'—')+' · 实盘业务日 '+(a.date||'—')+' · 仅作分析参考，修改活动须本人确认。':'等待每日 08:30（或非高峰时段）生成首份双平台活动巡检快照。仅只读巡检，不改动任何线上活动。')
+ if(!a){
+  const empty=panel(b,'当前尚未收到首份活动巡检快照')
+  sub(empty,'巡检任务 com.summer.operation.activity-audit 已部署，将在每天 08:30（避开午晚推广高峰）自动只读核查全品牌 16 家门店的美团与淘宝闪购活动配置、在线状态、到期时间与分项活动成本。')
+  return
+ }
+ const h=a.health||{},abn=h.abnormal||[],p0=abn.filter(x=>x.level==='P0'),p1=abn.filter(x=>x.level!=='P0')
+ // 1. 顶部 4 张健康 KPI 卡
+ const stats=node(b,'div','','money')
+ const addKpi=(title,val,desc,accent=false)=>{
+  const c=panel(stats,'');if(accent)c.classList.add('accent')
+  node(c,'small',title);node(c,'b',String(val));node(c,'small',desc)
+ }
+ addKpi('在线活动覆盖',(h.onlinePairs||0)+(h.warnPairs||0)+'/'+(h.expectedPairs||32),h.allOnline?'全品牌核心活动均正常在线':'存在 '+ (h.alertPairs||0) +' 组异常或缺失',true)
+ addKpi('需处理异常',p0.length+' 项',p0.length?'含活动缺失、采集阻断或 3 天内到期':'当前无严重异常')
+ addKpi('到期 / 关注提醒',p1.length+' 项',p1.length?'含 7 天内未开自动延期或配置变动':'近期无到期预警')
+ addKpi('较昨日配置变动',(a.changes?.length||0)+' 项',a.changes?.length?'已标出改前与改后明细':'与前一日配置一致')
+
+ // 2. 在线状态与异常提醒区
+ const statusBox=panel(b,'')
+ const sHead=node(statusBox,'div','','card-head')
+ node(sHead,'h2','各门店活动在线体检')
+ node(sHead,'span',p0.length?'发现异常':p1.length?'有待关注项':'全部正常在线','tag '+(p0.length?'danger':p1.length?'gold':'ok'))
+ if(!abn.length){
+  const okCard=node(statusBox,'div','','alert-card is-good')
+  node(okCard,'strong','16 家门店 × 双平台（32 组）核心活动（满减、减配送费、大券）均正常在线，无近期到期风险。')
+ }else{
+  const alertCard=node(statusBox,'div','','alert-card '+(p0.length?'is-danger':'is-warn'))
+  node(alertCard,'strong',p0.length?'以下门店存在活动异常（缺失/阻断/3天内到期），请优先核对：':'全部门店核心活动在线，以下项即将到期或有变动，请留意：')
+  grid(alertCard,['级别','门店','平台','异常或提醒原因'],abn.map(x=>[
+   td=>node(td,'span',x.level==='P0'?'异常':'关注','tag '+(x.level==='P0'?'danger':'gold')),
+   td=>button(td,x.store+' ↗',()=>profile(x.store)),
+   x.platform,
+   x.reason
+  ]))
+ }
+ if(a.errors?.length){
+  sub(statusBox,'本轮采集备注：'+a.errors.join('；'))
+ }
+
+ // 3. 核心板块：同活动跨门店横向对比（优先神券/特殊补贴，其次减配送费）
+ const cmp=panel(b,'')
+ const cHead=node(cmp,'div','','card-head')
+ node(cHead,'h2','同活动跨门店横向对比')
+ sub(cHead,'按活动维度把 16 家店放在同一张表里横向对比，默认优先看神券（含特殊追补）和减配送费')
+ const tabs=[
+  ['voucher','神券与特殊补贴'],
+  ['delivery','减配送费'],
+  ['manjian','店铺满减'],
+  ['discount','折扣商品 / 一口价'],
+  ['other','新客 / 收藏 / 急送']
+ ]
+ const bar=line(cmp)
+ for(const [key,label] of tabs){
+  button(bar,label,()=>{activityCompareTab=key;draw()},activityCompareTab===key?'primary':'')
+ }
+ const data=a.compare||{}
+ const fmtYuan=v=>v==null?'—':(v===0?'0 元':'+'+fmt(v,1)+' 元')
+ if(activityCompareTab==='voucher'){
+  sub(cmp,'默认按美团神券总追补力度从高到低排序。美团升级神券 2.0 追补公式：max(全时段门槛追补, 时段追补) + 新客追补；淘宝阶梯爆涨红包与满减/特价同享。')
+  grid(cmp,
+   ['门店','状态','美团基础档','美团全时段追补','美团新客追补','美团特殊补贴 / 实盘','淘宝爆单红包','淘宝到期'],
+   (data.voucher||[]).map(r=>[
+    td=>button(td,r.store+' ↗',()=>profile(r.store)),
+    td=>stateTag(td,r.state),
+    r.mtBase,
+    fmtYuan(r.mtTopup),
+    fmtYuan(r.mtNewTopup),
+    r.mtSpecial,
+    r.eleVoucher,
+    r.eleExpire
+   ]))
+ }else if(activityCompareTab==='delivery'){
+  sub(cmp,'优先显示存在缺失或即将到期风险的门店，其余按美团立减额度从高到低排序。留意「未开自动延期」与平台补贴拆分。')
+  grid(cmp,
+   ['门店','状态','美团减配送费','美团商补/美补','美团到期与续期','淘宝减配送费','淘宝到期与续期'],
+   (data.delivery||[]).map(r=>[
+    td=>button(td,r.store+' ↗',()=>profile(r.store)),
+    td=>stateTag(td,r.state),
+    r.mtSummary,
+    r.mtSplit,
+    r.mtExpire,
+    r.eleSummary,
+    r.eleExpire
+   ]))
+ }else if(activityCompareTab==='manjian'){
+  sub(cmp,'对比全品牌 16 家店双平台满减阶梯、流量助手开关及到期时间。')
+  grid(cmp,
+   ['门店','状态','美团满减阶梯','美团流量助手','美团到期','淘宝满减阶梯','淘宝到期'],
+   (data.manjian||[]).map(r=>[
+    td=>button(td,r.store+' ↗',()=>profile(r.store)),
+    td=>stateTag(td,r.state),
+    r.mtSummary,
+    r.mtExtra,
+    r.mtExpire,
+    r.eleSummary,
+    r.eleExpire
+   ]))
+ }else if(activityCompareTab==='discount'){
+  sub(cmp,'对比各店折扣商品/特价菜及一口价（美团神抢手 / 淘宝超抢手）配置与实盘概况。')
+  grid(cmp,
+   ['门店','美团折扣商品','美团神抢手一口价','淘宝特价菜','淘宝超抢手 / 兑换券'],
+   (data.discount||[]).map(r=>[
+    td=>button(td,r.store+' ↗',()=>profile(r.store)),
+    r.mtDiscount,
+    r.mtFixed,
+    r.eleDiscount,
+    r.eleFixed
+   ]))
+ }else{
+  sub(cmp,'对比门店新客立减、收藏有礼/关注有礼、1对1急送等差异化长尾活动。')
+  grid(cmp,
+   ['门店','美团长尾活动','淘宝闪购长尾活动'],
+   (data.other||[]).map(r=>[
+    td=>button(td,r.store+' ↗',()=>profile(r.store)),
+    r.mtOther,
+    r.eleOther
+   ]))
+ }
+
+ // 4. 全门店 16 店活动在线总表
+ const mat=fold(b,'全品牌 16 店活动总览表（异常店排最前）',false)
+ grid(mat,
+  ['门店','在线状态','美团神券 / 追补','美团减配','淘宝大券','淘宝减配','状态与提醒'],
+  (a.matrix||[]).map(r=>[
+   td=>button(td,r.store+' ↗',()=>profile(r.store)),
+   td=>stateTag(td,r.state),
+   r.mtVoucher,
+   r.mtDelivery,
+   r.eleVoucher,
+   r.eleDelivery,
+   r.note
+  ]))
+
+ // 5. 双平台昨日实盘活动成本拆项
+ if(a.summaries?.length){
+  const costBox=fold(b,'昨日双平台活动成本结构（渠道汇总）',true)
+  grid(costBox,['渠道范围','业务日','昨日活动成本与各类型拆项'],a.summaries.map(x=>[x.label,x.date||'—',x.text]))
+ }
 }
 function activityAuditOverview(b){
  const a=director.activityAudit
