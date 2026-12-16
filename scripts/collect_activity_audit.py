@@ -119,6 +119,7 @@ def _select_all_hq_stores(page, bf) -> None:
 
 def collect_meituan_hq(biz_date: str, config_date: str) -> tuple[list[dict[str, Any]], dict[str, Any], list[str]]:
     from playwright.sync_api import sync_playwright
+    from meituan_headquarters_context import ensure_headquarters_scope
 
     errors: list[str] = []
     hq_summary: dict[str, Any] = {}
@@ -129,6 +130,8 @@ def collect_meituan_hq(biz_date: str, config_date: str) -> tuple[list[dict[str, 
         ctx = browser.contexts[0]
         page = ctx.new_page()
         try:
+            # 0. 先确保 9222 处于“全部门店”总部上下文（避免被前置单店任务停留在某分店）
+            ensure_headquarters_scope(page)
             # 1. 总部自营销批量明细：满减、减配送费、门店新客立减、优惠券、1对1急送
             texts: dict[str, str] = {}
             for atype in ("满减活动", "减配送费", "门店新客立减", "优惠券", "1对1急送"):
