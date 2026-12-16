@@ -191,6 +191,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     confirm()
     page.wait_for_selector('text=效果总结 · 已保存')
     click('看门店')
+    page.locator('#business .plat-tabs button').filter(has_text='昨日异常预警').click()
     page.locator('button:text-is("请 AI 分析原因")').first.click()
     confirm()
     page.wait_for_selector('text=排队中')
@@ -219,14 +220,17 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     click('设置 Antigravity 单价')
     click('取消')
     click('看门店')
+    page.locator('#business .plat-tabs button').filter(has_text='全店联合简报').click()
     assert '全品牌 16 店联合分析简报' in page.inner_text('#business')
     assert '补资料和对账' not in page.inner_text('#business')
+    page.locator('#business .plat-tabs button').filter(has_text='昨日异常预警').click()
     page.get_by_label('平台筛选').select_option('美团')
     page.get_by_label('平台筛选').select_option('全部')
     page.get_by_text('哪些问题会自动排查？').click()
     page.locator('button:text-is("看这家店的数据")').first.click()
     page.get_by_text('逐日明细').click()
     page.get_by_label('门店',exact=True).select_option('所有门店')
+    page.locator('#business .plat-tabs button').filter(has_text='全店联合简报').click()
     page.get_by_text('最近 14 天的订单变化').click()
     click('自动任务有没有出错？')
     click('近七天建议')
@@ -415,6 +419,13 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     click('双平台合计')
     assert '查看美团完整方案' in page.inner_text('#business')
     click('美团')
+    # Verify Chinese red-up / green-down palette
+    pos_rgb=page.evaluate('''()=>{
+      const a=document.createElement('span');a.className='pos';document.body.append(a);
+      const b=document.createElement('span');b.className='neg';document.body.append(b);
+      const out=[getComputedStyle(a).color,getComputedStyle(b).color];a.remove();b.remove();return out;
+    }''')
+    assert '185, 28, 28' in pos_rgb[0] and '4, 120, 87' in pos_rgb[1], pos_rgb
     page.set_viewport_size(dict(width=375,height=810))
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.set_viewport_size(dict(width=1250,height=810))

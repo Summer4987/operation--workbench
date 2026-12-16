@@ -1919,9 +1919,12 @@ h1, h2, h3, p {
 .topbar:has(.workspace-switch:not([hidden])) .topbar-meta {margin-left:auto}
 .is-ai-workspace :is(#hub,#skills) {padding-bottom:0}
 .is-ai-workspace .tool-page-frame {height:calc(100dvh - 88px);min-height:480px;margin:0;border:0;box-shadow:none;border-radius:0}
-.embedded-ai-panel {margin-top:16px}
+.embedded-ai-panel {margin-top:4px}
 .embedded-ai-panel[hidden] {display:none!important}
-.auto-embed-frame {width:100%;min-height:240px;height:420px;border:0;display:block;background:transparent}
+.auto-embed-frame {width:100%;min-height:180px;height:360px;border:0;display:block;background:transparent}
+.recap-mode-bar {display:flex;align-items:center;justify-content:flex-start;margin-bottom:12px}
+.recap-mode-bar[hidden] {display:none!important}
+.quick-centers[hidden] {display:none!important}
 @media(max-width:900px){
  .topbar:has(.workspace-switch:not([hidden])) {display:grid;grid-template-columns:1fr auto;gap:9px;align-items:center}
  .topbar .workspace-switch {grid-row:2;grid-column:1/-1;width:100%;justify-content:flex-start}

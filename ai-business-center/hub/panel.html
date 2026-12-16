@@ -48,8 +48,8 @@ body.in-unified-shell main{padding-top:6px}
 .money b.is-placeholder{font-size:17px;font-weight:600;color:var(--muted);letter-spacing:0;margin:11px 0 11px}
 .money small:last-child{font-size:12px;color:var(--muted);line-height:1.45;font-variant-numeric:tabular-nums}
 .kpi-delta{font-weight:700;margin-left:3px}
-.kpi-delta.pos{color:var(--ok-text)}
-.kpi-delta.neg{color:var(--red-text)}
+.kpi-delta.pos{color:var(--red-text)}
+.kpi-delta.neg{color:var(--ok-text)}
 #business .accent{background:linear-gradient(180deg,var(--brand-soft) 0%,var(--surface) 44%);color:var(--ink);border-color:var(--brand-line);box-shadow:inset 0 3px 0 var(--brand),var(--shadow-xs)}
 #business .accent small:first-child{color:var(--brand)}
 #business .accent b{color:var(--ink)}
@@ -68,8 +68,9 @@ td:first-child,th:first-child{text-align:left;color:var(--ink);font-weight:550}
 th:first-child{color:var(--muted);font-weight:650}
 td button,.link{border:0;background:transparent;padding:0;min-height:0;color:var(--brand);font-weight:650;box-shadow:none}
 td button:hover,.link:hover{background:transparent;color:var(--brand-hover);text-decoration:underline}
-.neg{color:var(--red-text);font-weight:600}
-.pos{color:var(--ok-text);font-weight:600}
+.neg{color:var(--ok-text);font-weight:600}
+.pos{color:var(--red-text);font-weight:600}
+.warn-text{color:var(--red-text);font-weight:600}
 
 #business .entry{padding:14px 0;border-top:1px solid var(--line-soft)}
 #business .entry:first-of-type{margin-top:4px}
@@ -96,8 +97,8 @@ td button:hover,.link:hover{background:transparent;color:var(--brand-hover);text
 #business .store-title{font-size:15.5px;font-weight:750;color:var(--ink);letter-spacing:-.01em}
 #business .store-title:hover{color:var(--brand)}
 .delta-val{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:7px;font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
-.delta-val.neg{background:var(--red-soft);color:var(--red-text);border:1px solid var(--red-line)}
-.delta-val.pos{background:var(--ok-soft);color:var(--ok-text);border:1px solid var(--ok-line)}
+.delta-val.neg{background:var(--ok-soft);color:var(--ok-text);border:1px solid var(--ok-line)}
+.delta-val.pos{background:var(--red-soft);color:var(--red-text);border:1px solid var(--red-line)}
 .finding-lead{font-size:14px;line-height:1.68;color:var(--ink);margin:8px 0 6px}
 .advice-box{display:flex;align-items:baseline;gap:8px;margin:8px 0 8px;padding:10px 13px;border-radius:9px;background:var(--brand-soft);border:1px solid var(--brand-line);border-left:3px solid var(--brand)}
 .advice-badge{flex-shrink:0;font-size:11px;font-weight:700;color:#fff;background:var(--brand);padding:2px 7px;border-radius:5px;line-height:1.4;letter-spacing:.02em}
@@ -185,8 +186,8 @@ td button:hover,.link:hover{background:transparent;color:var(--brand-hover);text
 .jbar:nth-child(n+8) .bar-col{background:var(--brand)}
 .jbar:hover .bar-col{opacity:.82}
 .jbar .roi-pill{font-size:10px;line-height:1.25;padding:1px 3px;border-radius:4px;background:var(--surface-2);color:var(--ink-2);border:1px solid var(--line-soft);font-variant-numeric:tabular-nums;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jbar .roi-pill.is-low{background:var(--red-soft);color:var(--red-text);border-color:var(--red-line)}
-.jbar .roi-pill.is-good{background:var(--ok-soft);color:var(--ok-text);border-color:var(--ok-line)}
+.jbar .roi-pill.is-low{background:var(--ok-soft);color:var(--ok-text);border-color:var(--ok-line)}
+.jbar .roi-pill.is-good{background:var(--red-soft);color:var(--red-text);border-color:var(--red-line)}
 .jbar small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;padding-bottom:3px}
 .plan-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
 .plan-card{min-width:0;background:var(--surface-2);border:1px solid var(--line);border-radius:11px;padding:15px 17px;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
@@ -320,7 +321,7 @@ window.addEventListener('message',e=>{
  }
 })
 let teamData={},director={},storeView='',ledgerOpen=false,analysisOpen=false
-let store='',period=30,channelFilter='全部',costProvider='全部',activityCompareTab='voucher',storePlatTab='',storeBriefFilter='全部'
+let store='',period=30,channelFilter='全部',costProvider='全部',activityCompareTab='voucher',storePlatTab='',storeBriefFilter='全部',allStoresSubTab='brief',singleStoreRefTab=''
 if($('toolbox'))$('toolbox').onclick=()=>go('技能中心')
 const fmt=(x,n=0)=>x==null?'—':Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n})
 const percent=x=>x==null?'—':(x>0?'+':'')+fmt(x,1)+'%'
@@ -950,15 +951,15 @@ function draw(){
   schedule(system)
   return
  }
- if(board.health)node(b,'p',plain(board.health),'neg')
- if(board.day!==new Date(Date.parse(board.today+'T00:00:00Z')-86400000).toISOString().slice(0,10))node(b,'p','昨天的日报还没更新，下面显示的是最近一次的数据。','neg')
- for(const msg of board.issues)node(b,'p',plain(msg),'neg')
+ if(board.health)node(b,'p',plain(board.health),'warn-text')
+ if(board.day!==new Date(Date.parse(board.today+'T00:00:00Z')-86400000).toISOString().slice(0,10))node(b,'p','昨天的日报还没更新，下面显示的是最近一次的数据。','warn-text')
+ for(const msg of board.issues)node(b,'p',plain(msg),'warn-text')
  if(tab==='活动'){activityBoard(b);return}
  if(tab==='决策追踪'){
   decisions(b)
   const natural=(teamData.cases||[]).filter(c=>!c.decision)
   if(natural.length){
-   const group=panel(b,'查过但还没做改动的门店')
+   const group=fold(b,'查过但还没做改动的门店（'+natural.length+' 家）')
    sub(group,'这里只记录调查之后订单和收入怎么变，不能当成改动的效果。')
    for(const c of natural){
     const card=fold(group,c.scope+' · '+c.platform+' · '+c.day+' 的调查')
@@ -971,13 +972,23 @@ function draw(){
  }
  const row=node(b,'div','','section-head')
  choose(row,'门店',['所有门店',...board.profiles.map(x=>x.store)],storeView||'所有门店',v=>profile(v==='所有门店'?'':v))
- sub(row,board.day+' · 美团和淘宝闪购')
+ if(!storeView){
+  const alertN=(board.alerts||[]).length
+  const subTabs=node(row,'div','','plat-tabs')
+  for(const [k,lbl] of [['brief','全店联合简报'],['alerts','昨日异常预警'+(alertN?'（'+alertN+'）':'')],['daily','昨日单日总表']]){
+   button(subTabs,lbl,()=>{allStoresSubTab=k;draw()},allStoresSubTab===k?'primary':'')
+  }
+ }else{
+  sub(row,board.day+' · 美团和淘宝闪购')
+ }
  if(storeView)stores(b)
- else{
-  storeJointBrief(b)
+ else if(allStoresSubTab==='alerts'){
   signals(b)
+ }else if(allStoresSubTab==='daily'){
   allStores(b)
-  activityAuditOverview(b)
+  graph(fold(b,'最近 14 天的订单变化'),board.trend)
+ }else{
+  storeJointBrief(b)
   graph(fold(b,'最近 14 天的订单变化'),board.trend)
  }
 
@@ -1166,8 +1177,8 @@ function renderJointTrend(host,name,adv){
  }
 }
 function stores(b){
- const x=board.profiles.find(x=>x.store===store),row=line(b,true)
- for(const a of board.alerts.filter(a=>a.store===store))signal(b,a)
+ const x=board.profiles.find(x=>x.store===store)
+ const storeAlerts=board.alerts.filter(a=>a.store===store)
  const adv=board.storeAdvisor?.[store]
  if(adv){
   const st=adv.stage
@@ -1178,37 +1189,51 @@ function stores(b){
   node(info,'span',st.stage+(st.allowShortTermLoss?'（允许短期让利换单量）':'（利润底线优先）'),tagCls)
   if(st.until)node(info,'span',(st.expired?'已到期 ':'截止 ')+st.until,st.expired?'tag danger':'tag')
   if(st.note)node(info,'span',st.note,'sub')
-  node(info,'div',st.expired?'已过设定截止日，当前自动按常规经营核算；如仍需冲量请续设日期。':st.rule,'stage-rule')
   const btns=line(bar)
   button(btns,'设置门店阶段',()=>setStoreStage(store))
   button(btns,'＋ 记录一项调整',()=>newDecision(store),'primary')
  }else{
+  const row=line(b,true)
   button(row,'＋ 记录一项调整',()=>newDecision(store),'primary')
  }
- if(!board.alerts.some(a=>a.store===store))sub(b,board.issues.length?'报表还没收齐，先别急着判断这家店的好坏。':'昨天的数据没发现明显问题，继续留意两个平台的订单和收入就好。')
- if(adv)renderJointTrend(b,store,adv)
- metrics(fold(b,'查看昨日经营指标（双平台合计）'),x.trend)
- const table=fold(b,store+' · 美团和淘宝闪购对比')
- sub(table,'评价只算打了分的；推广回报是估算的。')
- const fields={orders:'订单',income:'收入',profit:'订单毛利',spend:'推广花费',roi:'估算推广回报',impressions:'曝光（被看到的次数）',visit_conversion:'进店率',order_conversion:'下单率',new_customer_orders:'新顾客订单',old_customer_orders:'老顾客订单',rating:'评价均分',samples:'有评分的评价数',negative:'差评数'}
- const show=(k,v)=>k.endsWith('conversion')&&v!=null?fmt(v*100,2)+'%':fmt(v,['income','profit','spend','roi','rating'].includes(k)?2:0)
- grid(table,['指标',...x.channels.flatMap(c=>[c.name,'上周同日'])],Object.entries(fields).map(([k,t])=>[t,...x.channels.flatMap(c=>[show(k,c.day[k]),show(k,c.week[k])])]))
- activityAuditStore(b,store)
- const links=panel(b,'这家店的任务和记录')
- const matches=all.filter(r=>r.scope.replace(/店$/,'')===store&&r.status!=='已失效')
- for(const r of matches)button(node(links,'div','','entry'),statusOf(r)+' · '+titleOf(r),()=>tasks('',r.id,r.kind),'link')
- for(const d of board.decisions.filter(x=>x.scope===store||x.control===store))button(node(links,'div','','entry'),'看效果 · '+decisionTitle(d),()=>effect(d.id),'link')
- if(links.children.length===1)sub(links,'暂无关联记录，在任务或要求里填上店名，就会显示在这里。')
- const ai=panel(b,'请 AI 查这家店（深度方案 & 快捷诊断）')
- sub(ai,'「发起深度联合调查」会结合 14 天趋势、推广 ROI、活动配置、菜品销量与毛利，由五岗输出完整的推广与活动改进方案；也可点右侧快捷 AI 诊断。')
- for(const ch of x.channels){
-  const bar=line(ai);node(bar,'strong',ch.name)
-  button(bar,'发起深度联合调查（推广+活动方案）',()=>flow(store+' · '+ch.name+' · 深度联合调查','将生成五岗联合调查单，约一分钟后在任务详情给出完整的推广改进方案与门店活动改进方案（只读分析，不改店铺设置）。',{action:'联合调查',scope:store,platform:ch.name},[
-   ['focus','调查重点',['经营改善','推广复盘','菜品优化','毛利排查'],'经营改善']
-  ],r=>tasks('',r.id)),'primary').disabled=!teamData.plans
-  modelButtons(bar,{profile:store,platform:ch.name})
+ if(storeAlerts.length){
+  const af=fold(b,'昨日预警提示（'+storeAlerts.length+' 项：'+storeAlerts.map(a=>a.platform+'·'+plain(a.title)).join('；')+'）',false)
+  for(const a of storeAlerts)signal(af,a)
  }
+ if(adv)renderJointTrend(b,store,adv)
 
+ // Compact AI deep investigation strip (right under the 2-screen trend + plans)
+ const activePlat=(storePlatTab&&storePlatTab!=='双平台')?storePlatTab:(adv?.defaultPlatform||'美团')
+ const aiBar=node(b,'div','','stage-bar')
+ const aiInfo=node(aiBar,'div','','stage-info')
+ node(aiInfo,'strong','需要更深入的五岗方案？')
+ node(aiInfo,'span','结合菜品销量、差评样本与毛利输出完整「'+activePlat+'」深度方案','sub')
+ const aiBtns=line(aiBar)
+ button(aiBtns,'发起深度联合调查（推广+活动方案）',()=>flow(store+' · '+activePlat+' · 深度联合调查','将生成五岗联合调查单，约一分钟后在任务详情给出完整的推广改进方案与门店活动改进方案（只读分析，不改店铺设置）。',{action:'联合调查',scope:store,platform:activePlat},[
+  ['focus','调查重点',['经营改善','推广复盘','菜品优化','毛利排查'],'经营改善']
+ ],r=>tasks('',r.id)),'primary').disabled=!teamData.plans
+ modelButtons(aiBtns,{profile:store,platform:activePlat})
+
+ // Secondary details collapsed by default so the single-store view stays within 2 screens
+ const refBox=fold(b,'更多门店明细（昨日双平台 13 项指标 / 活动配置 / 历史任务记录）',Boolean(singleStoreRefTab))
+ refBox.ontoggle=()=>{if(refBox.isConnected&&!refBox.open)singleStoreRefTab=''}
+ const refTabs=line(refBox)
+ const curRef=singleStoreRefTab||'compare'
+ for(const [k,lbl] of [['compare','美团和淘宝闪购对比'],['activity','活动配置与成本'],['tasks','这家店的任务和记录']]){
+  button(refTabs,lbl,()=>{singleStoreRefTab=k;draw()},curRef===k?'primary':'')
+ }
+ if(curRef==='compare'){
+  const fields={orders:'订单',income:'收入',profit:'订单毛利',spend:'推广花费',roi:'估算推广回报',impressions:'曝光（被看到的次数）',visit_conversion:'进店率',order_conversion:'下单率',new_customer_orders:'新顾客订单',old_customer_orders:'老顾客订单',rating:'评价均分',samples:'有评分的评价数',negative:'差评数'}
+  const show=(k,v)=>k.endsWith('conversion')&&v!=null?fmt(v*100,2)+'%':fmt(v,['income','profit','spend','roi','rating'].includes(k)?2:0)
+  grid(refBox,['指标',...x.channels.flatMap(c=>[c.name,'上周同日'])],Object.entries(fields).map(([k,t])=>[t,...x.channels.flatMap(c=>[show(k,c.day[k]),show(k,c.week[k])])]))
+ }else if(curRef==='activity'){
+  activityAuditStore(refBox,store)
+ }else{
+  const matches=all.filter(r=>r.scope.replace(/店$/,'')===store&&r.status!=='已失效')
+  for(const r of matches)button(node(refBox,'div','','entry'),statusOf(r)+' · '+titleOf(r),()=>tasks('',r.id,r.kind),'link')
+  for(const d of board.decisions.filter(x=>x.scope===store||x.control===store))button(node(refBox,'div','','entry'),'长期复盘 · '+decisionTitle(d),()=>effect(d.id),'link')
+  if(!matches.length&&!board.decisions.some(x=>x.scope===store||x.control===store))sub(refBox,'暂无关联记录。')
+ }
 }
 function stateTag(td,state){
  const cls=state==='异常'?'tag danger':state==='关注'?'tag gold':'tag ok'
@@ -1250,40 +1275,27 @@ function activityBoard(b){
   return
  }
  const h=a.health||{},abn=h.abnormal||[],p0=abn.filter(x=>x.level==='P0'),p1=abn.filter(x=>x.level!=='P0')
- // 1. 顶部 4 张健康 KPI 卡
- const stats=node(b,'div','','money')
- const addKpi=(title,val,desc,accent=false)=>{
-  const c=panel(stats,'');if(accent)c.classList.add('accent')
-  node(c,'small',title);node(c,'b',String(val));node(c,'small',desc)
- }
- addKpi('在线活动覆盖',(h.onlinePairs||0)+(h.warnPairs||0)+'/'+(h.expectedPairs||32),h.allOnline?'全品牌核心活动均正常在线':'存在 '+ (h.alertPairs||0) +' 组异常或缺失',true)
- addKpi('需处理异常',p0.length+' 项',p0.length?'含活动缺失、采集阻断或 3 天内到期':'当前无严重异常')
- addKpi('到期 / 关注提醒',p1.length+' 项',p1.length?'含 7 天内未开自动延期或配置变动':'近期无到期预警')
- addKpi('较昨日配置变动',(a.changes?.length||0)+' 项',a.changes?.length?'已标出改前与改后明细':'与前一日配置一致')
-
- // 2. 在线状态与异常提醒区
- const statusBox=panel(b,'')
- const sHead=node(statusBox,'div','','card-head')
- node(sHead,'h2','各门店活动在线体检')
- node(sHead,'span',p0.length?'发现异常':p1.length?'有待关注项':'全部正常在线','tag '+(p0.length?'danger':p1.length?'gold':'ok'))
- if(!abn.length){
-  const okCard=node(statusBox,'div','','alert-card is-good')
-  node(okCard,'strong','16 家门店 × 双平台（32 组）核心活动（满减、减配送费、大券）均正常在线，无近期到期风险。')
- }else{
-  const alertCard=node(statusBox,'div','','alert-card '+(p0.length?'is-danger':'is-warn'))
-  node(alertCard,'strong',p0.length?'以下门店存在活动异常（缺失/阻断/3天内到期），请优先核对：':'全部门店核心活动在线，以下项即将到期或有变动，请留意：')
-  grid(alertCard,['级别','门店','平台','异常或提醒原因'],abn.map(x=>[
+ // 1. 合并顶部健康条（极简 1 条横幅，不再堆 4 张 KPI + 整块体检大卡）
+ const banner=node(b,'div','','alert-card '+(p0.length?'is-danger':p1.length?'is-warn':'is-good'))
+ const bTop=line(banner,true)
+ node(bTop,'strong',
+  '在线覆盖 '+((h.onlinePairs||0)+(h.warnPairs||0))+'/'+(h.expectedPairs||32)+' 组'
+  +(p0.length?' · '+p0.length+' 项异常':'')
+  +(p1.length?' · '+p1.length+' 项到期/关注':'')
+  +((a.changes?.length)?' · 较昨变动 '+a.changes.length+' 项':'')
+  +(!abn.length?' · 全品牌核心活动全部正常在线':''))
+ node(bTop,'span',p0.length?'发现异常':p1.length?'有待关注':'全部正常在线','tag '+(p0.length?'danger':p1.length?'gold':'ok'))
+ if(abn.length){
+  grid(banner,['级别','门店','平台','异常或提醒原因'],abn.map(x=>[
    td=>node(td,'span',x.level==='P0'?'异常':'关注','tag '+(x.level==='P0'?'danger':'gold')),
    td=>button(td,x.store+' ↗',()=>profile(x.store)),
    x.platform,
    x.reason
   ]))
  }
- if(a.errors?.length){
-  sub(statusBox,'本轮采集备注：'+a.errors.join('；'))
- }
+ if(a.errors?.length)sub(banner,'本轮采集备注：'+a.errors.join('；'))
 
- // 3. 核心板块：同活动跨门店横向对比（优先神券/特殊补贴，其次减配送费）
+ // 2. 唯一主角表：同活动跨门店横向对比（16 店总览合入同一排 Tab，不再上下同时放两张 16 店大表）
  const cmp=panel(b,'')
  const cHead=node(cmp,'div','','card-head')
  node(cHead,'h2','同活动跨门店横向对比')
@@ -1293,7 +1305,8 @@ function activityBoard(b){
   ['delivery','减配送费'],
   ['manjian','店铺满减'],
   ['discount','折扣商品 / 一口价'],
-  ['other','新客 / 收藏 / 急送']
+  ['other','新客 / 收藏 / 急送'],
+  ['matrix','16 店总览']
  ]
  const bar=line(cmp)
  for(const [key,label] of tabs){
@@ -1360,7 +1373,7 @@ function activityBoard(b){
     r.eleDiscount,
     r.eleFixed
    ]))
- }else{
+ }else if(activityCompareTab==='other'){
   sub(cmp,'对比门店新客立减、收藏有礼/关注有礼、1对1急送等差异化长尾活动。')
   grid(cmp,
    ['门店','美团长尾活动','淘宝闪购长尾活动'],
@@ -1369,25 +1382,24 @@ function activityBoard(b){
     r.mtOther,
     r.eleOther
    ]))
+ }else{
+  sub(cmp,'全品牌 16 家店核心活动总览（异常店排最前）。')
+  grid(cmp,
+   ['门店','在线状态','美团神券 / 追补','美团减配','淘宝爆单红包（含追加）','淘宝减配','状态与提醒'],
+   (a.matrix||[]).map(r=>[
+    td=>button(td,r.store+' ↗',()=>profile(r.store)),
+    td=>stateTag(td,r.state),
+    r.mtVoucher,
+    r.mtDelivery,
+    r.eleVoucher,
+    r.eleDelivery,
+    r.note
+   ]))
  }
 
- // 4. 全门店 16 店活动在线总表
- const mat=fold(b,'全品牌 16 店活动总览表（异常店排最前）',false)
- grid(mat,
-  ['门店','在线状态','美团神券 / 追补','美团减配','淘宝爆单红包（含追加）','淘宝减配','状态与提醒'],
-  (a.matrix||[]).map(r=>[
-   td=>button(td,r.store+' ↗',()=>profile(r.store)),
-   td=>stateTag(td,r.state),
-   r.mtVoucher,
-   r.mtDelivery,
-   r.eleVoucher,
-   r.eleDelivery,
-   r.note
-  ]))
-
- // 5. 双平台昨日实盘活动成本拆项
+ // 3. 双平台昨日实盘活动成本拆项（默认折叠，不占首页空间）
  if(a.summaries?.length){
-  const costBox=fold(b,'昨日双平台活动成本结构（渠道汇总）',true)
+  const costBox=fold(b,'昨日双平台活动成本结构（渠道汇总）',false)
   grid(costBox,['渠道范围','业务日','昨日活动成本与各类型拆项'],a.summaries.map(x=>[x.label,x.date||'—',x.text]))
  }
 }
@@ -1461,8 +1473,9 @@ function decisions(b){
  const top=line(b,true);node(top,'h2','已做的调整');button(top,'＋ 记录一项调整',()=>newDecision(store),'primary')
  if(board.decisions.length)sub(fold(b,'怎么看对比？'),'只比较两家店都有数据的日子。涨跌只能作参考，不一定都是改动带来的。')
  if(!board.decisions.length)sub(panel(b),'还没有记录调整。选择门店、想看什么变化和日期，系统将持续更新对比。')
- for(const d of board.decisions){
-  const r=d.result,x=panel(b),head=line(x,true)
+ const active=board.decisions.filter(d=>!d.closed),closed=board.decisions.filter(d=>d.closed)
+ const renderItem=(host,d)=>{
+  const r=d.result,x=panel(host),head=line(x,true)
   x.id='effect-'+d.id
   node(head,'h2',d.scope+' · '+decisionTitle(d));node(head,'span',d.closed?'已总结':r.status,'tag')
   sub(x,d.platform+'　'+d.start+' 至 '+r.end+'　已有 '+r.n+'/'+d.days+' 天数据　更新到 '+r.asof)
@@ -1482,6 +1495,11 @@ function decisions(b){
   if(c)trackResult(fold(x,'第 3、7、14 天的变化'),c)
   if(d.closed){node(x,'h3','效果总结 · 已保存');node(x,'pre',d.conclusion)}
   else if(r.end<board.today)button(x,'写下结论并让 AI 记住',()=>flow('总结效果 · '+decisionTitle(d),'写下效果和下一步。缺哪些数据也请注明。保存后 AI 可以参考这次经验。',{action:'复盘',id:d.id,result:r},[['content','效果总结','area']]))
+ }
+ for(const d of active)renderItem(b,d)
+ if(closed.length){
+  const box=fold(b,'已总结的历史复盘（'+closed.length+' 项）',!active.length&&closed.length<=2)
+  for(const d of closed)renderItem(box,d)
  }
 }
 function experience(r){

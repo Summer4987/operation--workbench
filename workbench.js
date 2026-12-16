@@ -44,18 +44,32 @@ function revealOwnerWorkspace() {
   }
 }
 
+let recapMode = "overview";
+function applyRecapMode() {
+  const overviewEl = document.getElementById("businessRecap");
+  const aiEl = document.getElementById("recapAiBrief");
+  if (!overviewEl || !aiEl) return;
+  const showAi = isOwnerAccount && recapMode === "ai";
+  overviewEl.hidden = showAi;
+  aiEl.hidden = !showAi;
+  if (showAi) {
+    const frame = document.getElementById("recapAiFrame");
+    if (frame && !frame.getAttribute("src") && frame.dataset.embedSrc) {
+      frame.src = resolveEmbeddedUrl(frame.dataset.embedSrc);
+    }
+  }
+}
+
 function loadOwnerEmbedFrames() {
   if (!isOwnerAccount) return;
   const activeHash = window.location.hash.replace("#", "") || "home";
-  const pairs = [
-    ["home", document.getElementById("homeAiFrame")],
-    ["business-recap", document.getElementById("recapAiFrame")],
-  ];
-  for (const [key, frame] of pairs) {
-    if (!frame || activeHash !== key) continue;
-    if (!frame.getAttribute("src") && frame.dataset.embedSrc) {
+  if (activeHash === "home") {
+    const frame = document.getElementById("homeAiFrame");
+    if (frame && !frame.getAttribute("src") && frame.dataset.embedSrc) {
       frame.src = resolveEmbeddedUrl(frame.dataset.embedSrc);
     }
+  } else if (activeHash === "business-recap") {
+    applyRecapMode();
   }
 }
 
@@ -2658,15 +2672,32 @@ function bindInteractiveControls() {
   closeBtn?.addEventListener("click", closeMobileSidebar);
   backdrop?.addEventListener("click", closeMobileSidebar);
 
-  // Home focus tabs
+  // Home focus tabs (2nd screen: store table OR 7-day comparison in one card)
   document.querySelectorAll("[data-home-focus]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      homeFocusTab = btn.dataset.homeFocus || "attention";
+      homeFocusTab = btn.dataset.homeFocus || "top";
       document.querySelectorAll("[data-home-focus]").forEach(b => {
         b.classList.toggle("active", b === btn);
         b.setAttribute("aria-pressed", String(b === btn));
       });
-      renderHomeDashboard();
+      const focusBody = document.getElementById("homeFocusBody");
+      const weekBody = document.getElementById("homeWeekBrief");
+      const showWeek = homeFocusTab === "week";
+      if (focusBody) focusBody.hidden = showWeek;
+      if (weekBody) weekBody.hidden = !showWeek;
+      if (!showWeek) renderHomeDashboard();
+    });
+  });
+
+  // Business recap dual-mode switch (keeps each view within 2 screens)
+  document.querySelectorAll("[data-recap-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      recapMode = btn.dataset.recapMode || "overview";
+      document.querySelectorAll("[data-recap-mode]").forEach(b => {
+        b.classList.toggle("active", b === btn);
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      applyRecapMode();
     });
   });
 
