@@ -378,22 +378,27 @@ def collect_eleme_all(biz_date: str, config_date: str) -> tuple[list[dict[str, A
                 nc_map = parser_mod.parse_eleme_store_activity_list(grab_tool_pages("门店新客立减"))
                 fl_map = parser_mod.parse_eleme_store_activity_list(grab_tool_pages("关注有礼"))
 
-                # 读取昨日全国「营销效果」
-                try:
-                    page.goto(ELEME_DASH_URL, wait_until="domcontentloaded", timeout=25000)
-                    page.wait_for_timeout(3000)
-                    page.locator("text=营销中心").first.click(timeout=3000, force=True)
-                    page.wait_for_timeout(1200)
-                    page.locator("text=营销效果").last.click(timeout=3000, force=True)
-                    page.wait_for_timeout(4500)
-                    ef = next((f for f in page.frames if "melody-stats-next.ele.me" in f.url and "activity-data" in f.url), None)
-                    if ef:
-                        ele_summary = parser_mod.parse_eleme_marketing_effect(
-                            ef.evaluate("() => (document.body ? document.body.innerText : '').trim()"),
-                            year_hint=int(biz_date[:4]),
-                        )
-                except Exception as exc:
-                    errors.append(f"淘宝闪购营销效果读取失败：{str(exc).splitlines()[0][:120]}")
+                # 读取昨日全国「营销效果」（遇偶发网络切换自动重试 1 次）
+                for attempt in range(2):
+                    try:
+                        page.goto(ELEME_DASH_URL, wait_until="domcontentloaded", timeout=25000)
+                        page.wait_for_timeout(3000)
+                        page.locator("text=营销中心").first.click(timeout=3000, force=True)
+                        page.wait_for_timeout(1200)
+                        page.locator("text=营销效果").last.click(timeout=3000, force=True)
+                        page.wait_for_timeout(4500)
+                        ef = next((f for f in page.frames if "melody-stats-next.ele.me" in f.url and "activity-data" in f.url), None)
+                        if ef:
+                            ele_summary = parser_mod.parse_eleme_marketing_effect(
+                                ef.evaluate("() => (document.body ? document.body.innerText : '').trim()"),
+                                year_hint=int(biz_date[:4]),
+                            )
+                        break
+                    except Exception as exc:
+                        if attempt == 0:
+                            page.wait_for_timeout(1500)
+                            continue
+                        errors.append(f"淘宝闪购营销效果读取失败：{str(exc).splitlines()[0][:120]}")
 
                 for store in parser_mod.STANDARD_STORES:
                     cfgs: dict[str, Any] = {}
