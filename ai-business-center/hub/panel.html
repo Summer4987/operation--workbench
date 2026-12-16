@@ -438,6 +438,33 @@ function renderSpendGrid(box,rows,yuan){
   node(chip,'div',x.spend!=null?'¥'+yuan(x.spend)+(x.plan?' / ¥'+yuan(x.plan):''):'—','sc-val')
  }
 }
+function promoShortTag(a,isOver){
+ const txt=(a.aiReason||a.assignment?.finding||a.label||'').replace(/¥[\d.]+/g,'').trim()
+ if(a.label==='余额耗尽'||txt.includes('余额'))return '余额耗尽'
+ if(a.label?.includes('封顶')||txt.includes('出价上限')||txt.includes('触顶'))return isOver?'盘中曾触顶后段补量偏快':'已达出价上限仍落后'
+ if(a.label?.includes('不增')||txt.includes('没有增加'))return '连续读数未增'
+ if(a.label?.includes('盘中记录'))return '盘中记录中断'
+ if(txt.includes('反向'))return '多次反向调价'
+ if(txt.includes('缺口扩大'))return '加价后缺口扩大'
+ return isOver?'前半段节奏偏快/点击成本高':'开场出价保守或时段流量弱'
+}
+function renderPromoCompactSummary(box,list,title,isOver,yuan){
+ if(!list.length)return
+ const groups=new Map()
+ for(const a of list){
+  const tag=promoShortTag(a,isOver)
+  if(!groups.has(tag))groups.set(tag,[])
+  groups.get(tag).push(a)
+ }
+ const parts=[]
+ for(const [tag,items] of groups){
+  const names=items.slice(0,2).map(x=>x.name).join('、')+(items.length>2?'等'+items.length+'店':'')
+  parts.push(tag+'（'+names+'）')
+ }
+ const call=node(box,'div','','promo-callout'+(isOver?' is-fast':''))
+ node(call,'strong',title+'（'+list.length+' 家）：')
+ call.append(parts.join('；'))
+}
 function renderPromoReasonGroup(box,list,title,isOver,yuan){
  if(!list.length)return
  const wrap=node(box,'div','','reason-list')
@@ -455,9 +482,9 @@ function renderPromoReasonGroup(box,list,title,isOver,yuan){
 }
 function promotionReview(b,r){
  const lunch=r.meal==='lunch',meal=lunch?'午餐':'晚餐'
- const area=panel(b,r.day.slice(5)+' · '+meal+'推广消耗复盘')
- sub(area,(r.at?r.at+' 出的最终结果':'餐段刚结束的临时数据，'+(lunch?'13:15':'20:15')+' 出最终结果')+
-  (lunch?' · 统计整个午餐的消耗与预算':' · 晚餐只算午餐结束后新增消耗')+' · 由推广 AI 直接定位超预算与有盈余原因')
+ const area=panel(b,r.day.slice(5)+' · '+meal+'推广消耗简报')
+ sub(area,(r.at?r.at+' 最终结果':'临时数据，'+(lunch?'13:15':'20:15')+' 出最终结果')+
+  (lunch?' · 午餐消耗':' · 晚餐新增消耗')+' · 已按原因归并，点开看逐店金额与明细')
  const cols=node(area,'div','','promoCols'),yuan=n=>n==null?'—':fmt(n/100,2)
  for(const [p,x] of Object.entries(r.reports)){
   const box=node(cols,'section','',promoBoxClass(p)),head=line(box,true)
@@ -471,18 +498,20 @@ function promotionReview(b,r){
    node(target,'span',fmt(x.spend/x.plan*100,1)+'%','promo-pct')
    node(node(box,'div','','promoTrack'),'i','').style.width=Math.min(100,x.spend/x.plan*100)+'%'
    const interrupted=x.rows.filter(a=>a.label.includes('盘中记录'))
-   if(interrupted.length)node(box,'div','盘中数据中断：'+interrupted.map(a=>a.name+' · '+a.label).join('、'),'promo-callout')
+   if(interrupted.length)node(box,'div','盘中数据中断：'+interrupted.map(a=>a.name).join('、'),'promo-callout')
    const low=x.rows.filter(a=>a.gap<=-500),high=x.rows.filter(a=>a.gap>=500).reverse()
    node(box,'div',(x.spend<x.plan?'较预算有盈余 ':x.spend>x.plan?'较预算超支 ':'与预算持平')+(x.spend===x.plan?'':yuan(Math.abs(x.spend-x.plan))+' 元')+' · '+high.length+' 家超预算，'+low.length+' 家有盈余','promo-summary')
    if(!low.length&&!high.length)sub(box,'各店消耗与预算基本一致。')
-   renderPromoReasonGroup(box,high,'消耗超预算 · 原因与建议',true,yuan)
-   renderPromoReasonGroup(box,low,'消耗未达预算（有盈余）· 原因与建议',false,yuan)
-   node(box,'h3','分门店消耗一览（点店名看详情）')
-   renderSpendGrid(box,[...x.rows,...(x.excluded||[])],yuan)
-   const detail=fold(box,'查看'+p+'每家店的消耗明细表')
+   renderPromoCompactSummary(box,high,'消耗超预算',true,yuan)
+   renderPromoCompactSummary(box,low,'消耗未达预算（有盈余）',false,yuan)
+   const gridFold=fold(box,'展开'+p+'分门店消耗一览（'+(x.rows.length+(x.excluded?.length||0))+' 店）')
+   renderSpendGrid(gridFold,[...x.rows,...(x.excluded||[])],yuan)
+   const detail=fold(box,'展开'+p+'逐店原因、建议与消耗明细表')
+   renderPromoReasonGroup(detail,high,'消耗超预算 · 逐店原因与建议',true,yuan)
+   renderPromoReasonGroup(detail,low,'消耗未达预算（有盈余）· 逐店原因与建议',false,yuan)
    grid(detail,['门店','实际消耗','预算','差额','调价次数','情况','时间'],x.rows.map(a=>[a.name,yuan(a.spend),yuan(a.plan),(a.gap>0?'+':'')+yuan(a.gap),a.edits??'—',a.label,a.at]))
   }else sub(box,'上一餐的消耗数据还没收到，暂时没法比较。')
-  if(x.excluded.length)node(box,'div','未计入预算汇总：'+x.excluded.map(a=>a.name+'（'+a.label+(a.spend?'，已消耗 ¥'+yuan(a.spend):'')+'）').join('、'),'sub promo-meta')
+  if(x.excluded.length)node(box,'div','未计入预算汇总：'+x.excluded.map(a=>a.name+'（'+a.label+'）').join('、'),'sub promo-meta')
  }
 }
 function promoAction(a){
@@ -494,7 +523,7 @@ function promoAction(a){
 }
 function promotionHome(b,reports={}){
  const area=panel(b,'今日推广消耗与归因 · 直营 5 家＋加盟 11 家')
- sub(area,'直接按「消耗超预算 / 消耗未达预算（有盈余）」由推广 AI 给出原因和建议，下方紧凑列出各店已消耗金额。')
+ sub(area,'首页只显示合并后的超预算/有盈余原因，各店消耗金额和逐店明细点下方一键展开。')
  const cols=node(area,'div','','promoCols')
  const yuan=n=>n==null?'—':fmt(n/100,2)
  for(const platform of ['美团','淘宝闪购']){
@@ -517,15 +546,20 @@ function promotionHome(b,reports={}){
    const gap=spend-plan
    const slow=rows.filter(x=>x.label==='偏慢'),fast=rows.filter(x=>x.label==='偏快')
    node(box,'div',(gap===0?'与预算持平':(gap<0?'较预算有盈余 ':'较预算超支 ')+yuan(Math.abs(gap))+' 元')+' · '+fast.length+' 家超预算，'+slow.length+' 家有盈余','promo-summary')
-   renderPromoReasonGroup(box,fast,'消耗超预算 · 原因与建议',true,yuan)
-   renderPromoReasonGroup(box,slow,'消耗未达预算（有盈余）· 原因与建议',false,yuan)
-   node(box,'h3','分门店消耗一览（点店名看详情）')
-   renderSpendGrid(box,rows,yuan)
+   renderPromoCompactSummary(box,fast,'消耗超预算',true,yuan)
+   renderPromoCompactSummary(box,slow,'消耗未达预算（有盈余）',false,yuan)
+   const gridFold=fold(box,'展开'+platform+'分门店消耗一览（'+rows.length+' 店）')
+   renderSpendGrid(gridFold,rows,yuan)
   }else sub(box,stale?'暂时没有新数据，展开可以看上次的记录。':'现在没有正在推广的门店。')
-  if(paused.length)node(box,'div','已暂停：'+paused.map(x=>x.name+(x.spend?'（已消耗 ¥'+yuan(x.spend)+'）':'')).join('、'),'sub promo-meta')
+  if(paused.length)node(box,'div','已暂停：'+paused.map(x=>x.name).join('、'),'sub promo-meta')
   if(issues.length)node(box,'div',issues.length>4?issues.length+' 家店数据不全，看下方明细。':issues.map(x=>x.name+' '+x.label).join('、'),'sub promo-meta')
   const detail=fold(box,'查看'+platform+'每家店的消耗和出价明细',openPromo.has(platform))
   detail.ontoggle=()=>{if(detail.isConnected)detail.open?openPromo.add(platform):openPromo.delete(platform)}
+  if(count){
+   const slow=rows.filter(x=>x.label==='偏慢'),fast=rows.filter(x=>x.label==='偏快')
+   renderPromoReasonGroup(detail,fast,'消耗超预算 · 逐店原因与建议',true,yuan)
+   renderPromoReasonGroup(detail,slow,'消耗未达预算（有盈余）· 逐店原因与建议',false,yuan)
+  }
   sub(detail,(platform==='美团'?'时间是每家店数据更新的时间。':'时间是这次统计的时间。')+'与分时预算差 5 元以上记为超预算或有盈余。单位：元。')
   grid(detail,['门店','已消耗','分时预算','差额','出价','情况','时间'],rows.map(x=>[
    x.name+(x.direct?' · 直营':' · 加盟'),yuan(x.spend),x.gap==null?'—':yuan(x.plan),
@@ -650,7 +684,6 @@ function dailyHome(b){
  const {today,day,live:l={},chat:c={},direct={},franchise={}}=briefData
  if(!today){node(b,'p','经营数据暂时无法读取，请刷新。','neg');return}
  const dateTime=s=>s?.slice(5,16).replace('T',' ')||'未更新'
- if(tab==='今日')briefData.recap?promotionReview(b,briefData.recap):promotionHome(b,briefData.promotion)
  const isEmbedToday=embedMode==='today'
  const isEmbedRecap=embedMode==='recap'
  if(!isEmbedToday&&!isEmbedRecap){
@@ -705,6 +738,7 @@ function dailyHome(b){
  }
  if(tab==='今日'){
   changesHome(b,briefData.changes||[])
+  briefData.recap?promotionReview(b,briefData.recap):promotionHome(b,briefData.promotion)
   activityStatusHome(b)
   return
  }

@@ -41,13 +41,15 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         page.locator('#save').click()
         page.locator('#modal').wait_for(state='hidden')
     page.wait_for_selector('#business :text("今天订单变化明显的店")')
-    assert '推广' in page.locator('#business article').first.inner_text()
+    assert '推广' in page.inner_text('#business')
     page.evaluate('''()=>{
       briefData.recap={day:"2026-12-14",meal:"dinner",at:"20:15",reports:{美团:{plan:10000,spend:9000,excluded:[],rows:[{name:"清河",spend:9000,plan:10000,gap:-1000,label:"未达计划",edits:3,aiReason:"当前消耗低于分时预算，可能开场出价偏保守。",aiPlan:"核对开场出价和投放覆盖。"}]}}}
       draw()
     }''')
-    assert '晚餐推广消耗复盘' in page.locator('#business article').first.inner_text()
-    assert '消耗未达预算（有盈余）' in page.inner_text('#business') and '清河' in page.inner_text('#business')
+    today_txt=page.inner_text('#business')
+    assert '晚餐推广消耗简报' in today_txt
+    assert today_txt.index('今天订单变化明显的店') < today_txt.index('晚餐推广消耗简报')
+    assert '消耗未达预算（有盈余）' in today_txt and '清河' in today_txt
     assert '昨日中差评' not in page.inner_text('#business')
     click('昨日复盘')
     page.wait_for_selector('#business :text("昨日中差评")')
