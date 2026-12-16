@@ -241,23 +241,69 @@ def ingest_summary(
     summary: dict | None,
     root: Path | None = None,
 ) -> list[dict]:
-    """Ingest a WeChat scan summary into pending candidates. Returns newly added rows."""
+    """Ingest a WeChat scan summary into todos.db.
+
+    If summary carries MacBook-reviewed `decisions` (`reviewed_on_mac=True`),
+    records them directly with their chosen status ('confirmed'/'done'/'ignored')
+    and returns only newly added 'pending' items (empty when fully reviewed on Mac).
+    """
     if not summary:
         return []
+    reviewed_on_mac = bool(summary.get("reviewed_on_mac"))
+    decisions = summary.get("decisions") if reviewed_on_mac else None
     todos = summary.get("todos") or []
     replies = summary.get("replies") or []
-    if not todos and not replies:
+    if not reviewed_on_mac and not todos and not replies:
         return []
 
     scan_date = dt.date.fromisoformat(str(stamp)[:10])
     now = _now_iso()
-    added: list[dict] = []
+    added_pending: list[dict] = []
 
     with open_db(root) as db:
         if scan_key and db.execute(
             "SELECT 1 FROM ingested_scans WHERE scan_key=?", (scan_key,)
         ).fetchone():
             return []
+
+        if reviewed_on_mac and isinstance(decisions, list):
+            for x in decisions:
+                status = x.get("status")
+                if status not in ("confirmed", "done", "ignored", "pending"):
+                    status = "pending"
+                source_kind = x.get("kind") or "wechat_todo"
+                raw_src = clean(x.get("raw_source") or x.get("source"))
+                raw_task = clean(x.get("raw_task") or x.get("title"))
+                title = clean(x.get("title"))
+                who = clean_source_name(x.get("source") or raw_src)
+                due = clean(x.get("due_date"))
+                if not title or is_noise_source(raw_src) or SECRET_RE.search(raw_src + " " + title):
+                    continue
+                fp = item_fingerprint(source_kind, who, raw_task or title)
+                existing = db.execute("SELECT id, status FROM items WHERE fingerprint=?", (fp,)).fetchone()
+                if existing:
+                    db.execute(
+                        "UPDATE items SET title=?, due_date=?, status=?, updated_at=? WHERE id=?",
+                        (title[:48], due, status, now, existing["id"]),
+                    )
+                else:
+                    cur = db.execute(
+                        """INSERT OR IGNORE INTO items
+                           (fingerprint, source, who, title, raw_source, raw_task, due_date, scan_date, status, created_at, updated_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (fp, source_kind, who, title[:48], raw_src, raw_task, due, scan_date.isoformat(), status, now, now),
+                    )
+                    if cur.rowcount and status == "pending":
+                        row = db.execute("SELECT * FROM items WHERE id=?", (cur.lastrowid,)).fetchone()
+                        if row:
+                            added_pending.append(dict(row))
+            if scan_key:
+                db.execute(
+                    "INSERT OR IGNORE INTO ingested_scans (scan_key, ingested_at) VALUES (?, ?)",
+                    (scan_key, now),
+                )
+            db.commit()
+            return added_pending
 
         candidates: list[tuple[str, str, str, str, str, str]] = []
         for x in todos:
@@ -293,7 +339,7 @@ def ingest_summary(
             ))
 
         for source_kind, who, title, raw_src, raw_task, due in candidates:
-            fp = item_fingerprint(source_kind, who, title)
+            fp = item_fingerprint(source_kind, who, raw_task or title)
             cur = db.execute(
                 """INSERT OR IGNORE INTO items
                    (fingerprint, source, who, title, raw_source, raw_task, due_date, scan_date, status, created_at, updated_at)
@@ -303,7 +349,7 @@ def ingest_summary(
             if cur.rowcount:
                 row = db.execute("SELECT * FROM items WHERE id=?", (cur.lastrowid,)).fetchone()
                 if row:
-                    added.append(dict(row))
+                    added_pending.append(dict(row))
 
         if scan_key:
             db.execute(
@@ -311,7 +357,7 @@ def ingest_summary(
                 (scan_key, now),
             )
         db.commit()
-    return added
+    return added_pending
 
 
 def sync_from_inbox(today: dt.date, root: Path | None = None) -> list[dict]:

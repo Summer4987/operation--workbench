@@ -217,3 +217,67 @@ class BriefTests(TestCase):
             self.assertEqual(out2.getvalue().strip(), out1.getvalue().strip())
             push_rev.assert_called_once()
 
+    def test_macbook_reviewed_decisions_skip_wechat_review_push(self):
+        import io
+        import sync
+
+        today = dt.date(2026, 12, 16)
+        payload = json.dumps(
+            {
+                "stamp": "2026-12-16 11:00",
+                "chats": [],
+                "summary": {
+                    "reviewed_on_mac": True,
+                    "decisions": [
+                        {
+                            "kind": "wechat_todo",
+                            "source": "王龙辉",
+                            "title": "确认活动海报终稿",
+                            "raw_source": "王龙辉",
+                            "raw_task": "确认活动海报",
+                            "due_date": "2026-12-16",
+                            "status": "confirmed",
+                        },
+                        {
+                            "kind": "wechat_todo",
+                            "source": "订单通知",
+                            "title": "库存补货（订单通知）",
+                            "raw_source": "订单通知！",
+                            "raw_task": "库存补货",
+                            "due_date": "",
+                            "status": "done",
+                        },
+                        {
+                            "kind": "wechat_reply",
+                            "source": "成都区域",
+                            "title": "回复成都区域：确认寿司汁",
+                            "raw_source": "熊小小-成都区域&",
+                            "raw_task": "对方问寿司汁",
+                            "due_date": "",
+                            "status": "ignored",
+                        },
+                    ],
+                },
+            },
+            ensure_ascii=False,
+        )
+        with patch.object(sync, "ROOT", self.root), patch.object(
+            brief, "push_review", return_value=True
+        ) as push_rev:
+            out = io.StringIO()
+            with patch("sys.stdin", io.StringIO(payload)), patch("sys.stdout", out):
+                sync.receive()
+            self.assertEqual(len(out.getvalue().strip()), 64)
+            # Already reviewed on MacBook -> must NOT spam WeChat with review prompt
+            push_rev.assert_not_called()
+
+        with patch.object(brief.memo, "connect", return_value={}), patch.object(
+            brief.memo, "fetch", return_value=[]
+        ):
+            text = brief.answer("今天有什么待办", today, root=self.root)
+        self.assertIn("1. 确认活动海报终稿", text)
+        self.assertNotIn("库存补货", text)
+        self.assertNotIn("寿司汁", text)
+        self.assertNotIn("微信候选未确认", text)
+
+

@@ -73,5 +73,9 @@ if __name__ == "__main__":
             path = Path(sys.argv[2])
             note = json.loads(path.read_bytes())
             dest = ROOT / (digest((path.parent / "scan_results.json").read_bytes()) + ".json")
-            dest.write_text(json.dumps({k: note.get(k, []) for k in ("todos", "replies")}, ensure_ascii=False))
+            payload = {k: note.get(k, []) for k in ("todos", "replies")}
+            if note.get("reviewed_on_mac"):
+                payload["reviewed_on_mac"] = True
+                payload["decisions"] = note.get("decisions") or []
+            dest.write_text(json.dumps(payload, ensure_ascii=False))
         upload()
