@@ -92,6 +92,55 @@ def rapid_cap_count(state, now, meal, recent):
     return count
 
 
+def slow_openings(state, now, meal, recent, base):
+    """Count comparable days with a real early deficit and confirmed net raises."""
+    start = 630 if meal == 'lunch' else 1020
+    days = {(now.date()-timedelta(days=r[0])):[] for r in recent
+            if r[1]==base and r[3] is not None and r[3]>=base+20}
+    for r in state.get('logs',[]):
+        if r.get('type') not in ('decision','verified') or r.get('opening') or r.get('simulation'):
+            continue
+        t = datetime.fromtimestamp(r['at']/1000)
+        if t.date() in days and 0<=t.hour*60+t.minute-start<=20:
+            days[t.date()].append(r)
+    hits = 0
+    for rows in days.values():
+        bid, first, decision = base, None, None
+        for r in sorted(rows,key=lambda x:x['at']):
+            if r.get('type')=='decision':
+                decision = None
+                if r.get('simulation') is not False or r.get('before')!=bid:
+                    break
+                if not all(type(r.get(k)) is int for k in ('actual','expected','readAt','budget','after')):
+                    continue
+                if not 0<=r['at']-r['readAt']<=300000 or not 0<=r['actual']<r['budget']:
+                    continue
+                stamp = datetime.fromtimestamp(r['readAt']/1000)
+                minute = stamp.hour*60+stamp.minute-start
+                if minute<0:
+                    continue
+                if first is None:
+                    first = r
+                if r['budget']!=first['budget'] or r.get('scope')!=first.get('scope'):
+                    break
+                if r['after']<=bid:
+                    continue
+                if bid==base:
+                    actual = r['actual']-(first['actual'] if meal=='dinner' else 0)
+                    expected = r['expected']-(first['expected'] if meal=='dinner' else 0)
+                    if minute<3 or actual<0 or expected-actual<100 or actual*5>=expected*4:
+                        break
+                decision = r
+            elif (decision and 0<=r['at']-decision['at']<=120000 and
+                  all(r.get(k)==decision.get(k) for k in ('before','after','scope','budget'))):
+                bid = r['after']
+                decision = None
+                if bid>=base+20:
+                    hits += 1
+                    break
+    return hits
+
+
 def prepare(now,meal,data):
     inputs = {}
     schedule=ai.meal.load(ai.ROOT/'config/promo_budget_overrides.json').get('longxia',{}).get('calendar',{})
@@ -132,7 +181,8 @@ def prepare(now,meal,data):
                        len(speeds),round(median(speeds),2) if speeds else None,
                        [r[3] for r in recent],None,None,confirmed,
                        [[r[1],r[2],r[3]] for r in recent],rapid_cap_count(state,now,meal,recent) if confirmed>=3 else 0,learned.get(key) if confirmed>=3 and workday(now.date(),calendar)==workday(now.date()-timedelta(days=1),calendar) else None,
-                       floor,any(r[0] in raised and r[2]>1 for r in recent)]
+                       floor,any(r[0] in raised and r[2]>1 for r in recent),
+                       slow_openings(state,now,meal,recent,base) if tag=='mt' and confirmed>=3 else 0]
     return inputs
 
 
@@ -170,11 +220,17 @@ def plan(now,meal,inputs,live):
             delta=0
         if delta<0 and speed<=1 and not (yesterday and yesterday[2] is not None and yesterday[2]>1.1):
             delta=0
+        slow=inputs[key][14] if len(inputs[key])>14 else 0
+        # A mixed-price 40 minute speed is not the speed at the initial bid.
+        correction = bool(choices and inputs[key][0]=='mt' and confirmed>=3 and n>=3 and
+                          slow>=2 and delta>=0 and base<110)
+        if correction:
+            delta=1
         floor=inputs[key][12] if len(inputs[key])>12 else 30
         protected=len(inputs[key])>13 and inputs[key][13]
         if confirmed<3 and len(inputs[key])>12:
             delta=0
         if delta<0 and protected:
             delta=0
-        doc["rows"][key]=dict(floor=floor,protected=protected,base=base,bid=max(floor,min(110,base+delta*10)),samples=n,speed=speed,confirmed=confirmed,rapidCaps=capped,learning=inputs[key][11] if len(inputs[key])>11 else None)
+        doc["rows"][key]=dict(slowOpenings=slow,corrected=correction,floor=floor,protected=protected,base=base,bid=max(floor,min(110,base+delta*10)),samples=n,speed=speed,confirmed=confirmed,rapidCaps=capped,learning=inputs[key][11] if len(inputs[key])>11 else None)
     return doc

@@ -32,7 +32,7 @@ def inspect(base,platform,now):
     at=int(now.timestamp()*1000)
     doc=load(folder/file)
     rows=doc.get('stores')
-    result=dict(active=0,paused=0,confirmed=0,missing=[],failed=[],problem='')
+    result=dict(active=0,paused=0,confirmed=0,resumed=[],missing=[],failed=[],problem='')
     ids=[str(s.get(field,'')) for s in rows if isinstance(s,dict)] if isinstance(rows,list) else []
     if (doc.get('day')!=day or type(doc.get('generatedAt'))!=int or
         not -5000<=at-doc['generatedAt']<=420000 or doc.get('error') or
@@ -56,6 +56,13 @@ def inspect(base,platform,now):
         snap=state.get('lastSnapshot') or {}
         key='|'.join(str(snap.get(k,'')) for k in ('accountId','storeId','planId'))+'|'+day+'|dinner'
         receipt=(state.get('openingBids') or {}).get(key) or {}
+        resumed=state.get('resumedDinner') or {}
+        if (platform=='淘宝闪购' and resumed.get('key')==key and snap.get('day')==day
+            and str(snap.get('storeId'))==str(row[field]) and snap.get('status')=='running'
+            and type(resumed.get('at'))==int and int(now.replace(hour=17,minute=5,second=0,microsecond=0).timestamp()*1000)<=resumed['at']<=at
+            and not row.get('pending') and not row.get('openingPending') and not receipt):
+            result['resumed'].append(name)
+            continue
         if (snap.get('day')==day and type(receipt.get('bid'))==int and receipt.get('target')==receipt['bid']
             and type(receipt.get('at'))==int and int(now.replace(hour=16,minute=30,second=0,microsecond=0).timestamp()*1000)<=receipt['at']<=at
             and not row.get('pending') and not row.get('openingPending')):
@@ -75,6 +82,8 @@ def evaluate(now,reports,state):
         lines=['【晚餐推广开场核验】']
         for platform,r in reports.items():
             detail=r['problem'] or f"已回读 {r['confirmed']}/{r['active']} 家，暂停跳过 {r['paused']} 家"
+            if r.get('resumed'):
+                detail+='。错过开场，已按现价恢复：'+'、'.join(r['resumed'])
             if r['missing']:
                 detail+='。未确认：'+'、'.join(r['missing'])
             lines.append(platform+'：'+detail)

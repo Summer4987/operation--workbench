@@ -58,3 +58,22 @@ class Opening(unittest.TestCase):
             self.assertEqual(o.plan(self.now,"lunch",inputs,False)["rows"]["el:1"]["bid"],80)
         with patch.object(o.ai,"invoke",return_value='{}'):
             self.assertEqual(o.plan(self.now,"lunch",inputs,False)["rows"]["el:1"]["bid"],70)
+
+    def test_slow_original_price_not_mixed_with_later_spend(self):
+        logs=[]
+        for day in (10,11,12):
+            at=int(datetime(2026,12,day,10,38).timestamp()*1000)
+            d=dict(type='decision',at=at,before=30,after=50,expected=1000,actual=300,
+                   readAt=at,budget=12000,simulation=False)
+            logs.extend([d,dict(d,type='verified',at=at+6000)])
+        recent=[[1,30,1.39,50,1],[2,30,1.3,60,1],[3,30,1.2,50,1]]
+        count=lambda:o.slow_openings(dict(logs=logs),self.now,'lunch',recent,30)
+        self.assertEqual(count(),3)
+        logs[-1]['simulation']=True
+        logs[2]['actual']=999
+        self.assertEqual(count(),1)
+        data={'mt:1':['mt',30,recent[0],3,1.3,[],None,None,3,recent,0,None,30,True,2]}
+        with patch.object(o.ai,'invoke',return_value='{"0":0}'):
+            self.assertEqual(o.plan(self.now,'lunch',data,False)['rows']['mt:1']['bid'],40)
+        with patch.object(o.ai,'invoke',return_value='{}'):
+            self.assertEqual(o.plan(self.now,'lunch',data,False)['rows']['mt:1']['bid'],30)
