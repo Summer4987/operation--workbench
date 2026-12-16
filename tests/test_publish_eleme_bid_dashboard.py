@@ -30,3 +30,7 @@ class DashboardPublisherTests(unittest.TestCase):
                 source.write_text('{"generatedAt":2,"stores":[]}')
                 feed.publish(root)
                 self.assertEqual(call.call_count, 3)
+                with patch.object(feed, 'closed_stores', return_value={'甲'}):
+                    feed.publish(root)
+                    feed.publish(root)
+                    self.assertEqual(call.call_count, 4)

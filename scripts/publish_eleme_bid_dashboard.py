@@ -12,6 +12,7 @@ from datetime import datetime
 
 from atomic_io import atomic_write_text
 from eleme_bid_dashboard import build, TZ
+from operating_scope import closed_stores
 
 HOME = Path.home()
 BASE = HOME / 'Library/Application Support/xiong-operation'
@@ -29,7 +30,10 @@ def publish(root=ROOT):
     # Publish only complete rounds. A concurrent write will be picked up next tick.
     before = snapshot.read_bytes()
     day = datetime.now(TZ).date().isoformat()
-    digest = hashlib.sha256(day.encode() + before).hexdigest()
+    # The final order receipt may arrive after the last bid snapshot.
+    closed = sorted(closed_stores(root/'outputs', day))
+    version = json.dumps(['pause-v1', day, closed]).encode()
+    digest = hashlib.sha256(version + before).hexdigest()
     if marker.exists() and marker.read_text().strip() == digest:
         return
     payload = build(root)
