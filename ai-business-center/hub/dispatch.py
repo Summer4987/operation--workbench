@@ -16,6 +16,16 @@ def read(root,stamp):
     brief['recap']=promotion.recap(root,root.parent.parent,at)
     folder=root/'outputs/realtime_order_income'
     brief['changes']=[intraday.scan(folder,at,brief['promotion'],direct) for direct in (False,True)]
+    closed={s for g in brief['changes'] for s in g.get('closedStores',[])}
+    for r in brief['promotion'].values():
+        if not r or not closed:
+            continue
+        for x in r['rows']:
+            if x['name'] in closed:
+                x.update(label='暂停营业',gap=None)
+        active=[x for x in r['rows'] if x.get('gap') is not None]
+        r.update(count=len(active),spend=sum(x['spend'] for x in active) if active else None,
+                 plan=sum(x['plan'] for x in active) if active else None)
     return brief
 
 

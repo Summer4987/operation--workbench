@@ -32,7 +32,8 @@
     const historyWarning = s.historyStatus === 'missing' ? '调价记录尚未生成，无法确认当天历史。' : s.historyStatus !== 'ok' ? '调价记录读取不完整，以下仅展示成功读取的记录。' : s.historyDay !== today ? '等待当天记录更新。' : '';
     const measured = stores.filter(x => Number.isSafeInteger(x.spend));
     const adjusted = events.filter(e => e.type === 'adjusted' && !e.simulation);
-    const issues = stores.filter(x => x.state !== 'ok').length;
+    const stopped = x => x.closed===true || x.paused===true || x.reason==='已暂停，跳过调价';
+    const issues = stores.filter(x => !stopped(x) && x.state !== 'ok').length;
     const stats = `<div class="remote-fleet-stats">
       <article><span>花费回读 / 门店</span><strong>${measured.length} / ${stores.length}</strong><small>淘宝闪购 · 平台读数</small></article>
       <article><span>${valid ? '今日已花' : '快照花费'}</span><strong>${measured.length ? money(measured.reduce((n,x) => n + x.spend, 0)) : '—'}</strong><small>仅汇总有读数的门店</small></article>
@@ -44,15 +45,15 @@
       const key = String(x.shopId || x.name || i);
       const logs = events.filter(e=>e.shopId ? String(e.shopId) === String(x.shopId) : e.name && e.name === x.name);
       const last = logs.filter(e=>e.type==='adjusted' && !e.simulation).at(-1);
-      const gap = Number.isSafeInteger(x.gap) ? x.gap : Number.isSafeInteger(x.spend) && Number.isSafeInteger(x.expected) ? x.spend - x.expected : null;
-      const state = s.error ? '读取失败' : labels[x.state] || '待核对';
-      const rowAlert = state !== '正常' ? ' class="fleet-row-error"' : '';
+      const gap = stopped(x) ? null : Number.isSafeInteger(x.gap) ? x.gap : Number.isSafeInteger(x.spend) && Number.isSafeInteger(x.expected) ? x.spend - x.expected : null;
+      const state = s.error ? '读取失败' : x.closed ? '暂停营业' : stopped(x) ? '已暂停' : labels[x.state] || '待核对';
+      const rowAlert = state !== '正常' && (s.error || !stopped(x)) ? ' class="fleet-row-error"' : '';
       const gapTone = gap === null ? '' : Math.abs(gap) >= 1500 ? ' gap-warn' : '';
       return `<tr${rowAlert}><td data-label="门店"><strong>${esc(x.name || '未命名门店')}</strong><details data-store="${esc(key)}" ${opened.has(key)?'open':''}><summary>当天全部记录（${logs.length}）</summary><div class="remote-fleet-log">${logs.slice().reverse().map(e=>`<article><small>${esc(time(e.at))} · ${esc(types[e.type] || '记录')}${e.simulation?' · 预览':''}</small><p>${esc(actions[e.action] || e.action || '')} ${money(e.before)} 至 ${money(e.after)}</p><p>${esc(e.reason || e.message || '未提供原因')}</p><small>计划 ${money(e.expected)} · 实际 ${money(e.actual)}</small></article>`).join('') || `<p>${historyWarning || '当天暂无该门店记录。'}</p>`}</div></details></td>
       <td data-label="出价 / 花费"><strong>${money(x.bid)}</strong><small>${valid ? '今日花费' : '快照花费'} ${money(x.spend)}</small>${Number.isSafeInteger(x.platformBudget) ? `<small>平台预算 ${money(x.platformBudget)}</small>` : ''}</td>
       <td data-label="计划 / 差距"><strong>${money(x.expected)}</strong><small class="${gapTone.trim()}">${gap===null?'暂无可比读数':gap===0?'与计划持平':`${gap>0?'快':'慢'} ${money(Math.abs(gap))}`}</small></td>
       <td data-label="最近调价">${last ? `<strong>${money(last.before)} 至 ${money(last.after)}</strong><small>${esc(time(last.at))}</small><p>${esc(last.reason || last.message || '未提供原因')}</p>` : '<p>当天暂无已确认调价记录</p>'}</td>
-      <td data-label="检查 / 状态"><span class="remote-fleet-pill ${state==='正常'?'':'warning'}">${esc(state)}</span><p>${x.simulation ? '预览建议 · ' : ''}${esc(x.reason || x.message || '等待检查')}</p><small>${valid && inWindow && s.nextCheckAt > now ? '下次检查 ' + esc(time(s.nextCheckAt)) : ''}</small></td></tr>`;
+      <td data-label="检查 / 状态"><span class="remote-fleet-pill ${state==='正常'||(!s.error && stopped(x))?'':'warning'}">${esc(state)}</span><p>${x.simulation ? '预览建议 · ' : ''}${esc(x.reason || x.message || '等待检查')}</p><small>${valid && inWindow && s.nextCheckAt > now ? '下次检查 ' + esc(time(s.nextCheckAt)) : ''}</small></td></tr>`;
     }).join('')}</tbody></table></div>` : '<div class="fleet-empty">等待 Mac mini 回传调价数据</div>'}`;
     if (scroll) root.querySelectorAll('.remote-fleet-table-wrap')[0]?.scrollTo(scroll, 0);
   }

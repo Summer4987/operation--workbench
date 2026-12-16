@@ -197,7 +197,10 @@ def scan(folder,now,promo,direct):
         history=snapshots(folder,at.date()-timedelta(days=days),direct)
         compare_day(folder,at,recent,history,days,promo,result,active,past)
     available={c['days'] for c in result['comparisons']}
+    result['closedStores']=[n for n,r in rows.items() if result['closed'] and r['total'][0]==0]
     for name in rows:
+        if name in result['closedStores']:
+            continue
         signals=active.get(name,[])
         risks=[a for a in signals if a['risk']]
         previous=past.get(name,[])

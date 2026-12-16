@@ -7,7 +7,7 @@ from pathlib import Path
 
 BASE=Path.home()/'Library/Application Support/xiong-operation'
 HERE=Path(__file__).resolve().parents[1]
-FILES=['scripts/ai_watch_auto.py','scripts/ai_watch_request.zsh','docs/AI_WATCH_AUTO.md',
+FILES=['scripts/operating_scope.py','scripts/ai_watch_auto.py','scripts/ai_watch_request.zsh','docs/AI_WATCH_AUTO.md',
        'docs/AI_WATCH_CHAT.md','tests/test_ai_watch_auto.py']
 
 

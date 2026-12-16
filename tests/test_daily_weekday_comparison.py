@@ -29,6 +29,14 @@ def payload():
 
 
 class WeekdayComparisonTests(unittest.TestCase):
+    def test_whole_store_closed(self):
+        day='2026-12-15'
+        records=[dict(row(day,0,platform=p),orders=0) for p in ('美团','饿了么')]
+        doc=dict(records=records,target_stores=['中关村'])
+        self.assertEqual(reports.build_all_focus_items(doc,day),[])
+        self.assertEqual(reports.build_store_diagnosis(doc,'中关村',day)['headline'],'暂停营业')
+        self.assertFalse(reports.closed_for_day(records[:1]))
+
     def test_exact_weekday_and_missing_dates(self):
         self.assertEqual(reports.previous_report_date(payload(), '2026-10-19'), '2026-10-12')
         self.assertIsNone(reports.previous_report_date({'source_dates':['2026-10-11','2026-10-18','2026-10-19']}, '2026-10-19'))

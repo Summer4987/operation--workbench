@@ -49,8 +49,10 @@ def read_records(tasks, *, path=None, config_path=None, now=None):
                 row = by_id.get(matches[0]['profileId'], {})
                 at = row.get('snapshotAt')
                 spend, budget = row.get('spend'), row.get('platformBudget')
-                if row.get('paused') or row.get('status') == 'error':
-                    record['error'] = '龙虾门店暂停或异常：' + str(row.get('message') or '')
+                if row.get('paused') is True or row.get('status')=='inspection_paused':
+                    record.update(skipped=True, error='')
+                elif row.get('status') == 'error':
+                    record['error'] = '龙虾门店异常：' + str(row.get('message') or '')
                 elif row.get('day') != day or type(at) is not int or not -60000 <= now - at <= MAX_SNAPSHOT_AGE_MS:
                     record['error'] = '龙虾店长尚无今日有效推广快照；等待龙虾采集，不逐店补读'
                 elif type(spend) is not int or spend < 0:
@@ -119,8 +121,12 @@ def read_balance_items(*, path=None, config_path=None, now=None, pauses_path=Non
         at, balance = row.get('accountBalanceAt'), row.get('accountBalance')
         reason = error
         if not reason:
-            if row.get('paused') or row.get('status') in {'inspection_paused', 'pending'}:
-                reason = '门店巡检暂停、异常或有待核对保存'
+            if row.get('paused') is True or row.get('status')=='inspection_paused':
+                if skipped is not None:
+                    skipped.append(dict(platform='美团',store_name=name,status='skipped',message='龙虾店长暂停巡检'))
+                continue
+            if row.get('status') == 'pending':
+                reason = '门店有待核对保存'
             elif row.get('accountBalanceDay', row.get('day')) != day or type(at) is not int or not -60000 <= now-at <= 20 * 60 * 1000:
                 reason = '尚无当日有效余额快照或快照已过期'
             elif type(balance) is not int or abs(balance) > 10**12:

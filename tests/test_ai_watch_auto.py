@@ -305,7 +305,10 @@ class AutoWatchTest(unittest.TestCase):
         doc['stores'][0].update(openingPending=True)
         self.eleme(at,stores=doc['stores'])
         self.assertIn('沿用',self.m.eleme_candidates(at,{})[0]['detail'])
-        doc['stores'][0]['paused']=True
+        doc['stores'][0]['switchOn']=False
+        self.eleme(at,stores=doc['stores'])
+        self.assertFalse(self.m.eleme_candidates(at,{}))
+        doc['stores'][0].update(paused=True,switchOn=True)
         self.eleme(at,stores=doc['stores'])
         self.assertFalse(self.m.eleme_candidates(at,{}))
         self.assertFalse(self.m.eleme_candidates(NOW.replace(hour=20),{}))

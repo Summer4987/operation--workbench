@@ -36,3 +36,8 @@ assert.equal(result.spend,3100);
 assert.equal(result.m.count,15);
 assert.equal(brandPromotion(mt,{...feed,day:brandDay(1)},day).spend,null);
 console.log("Brand coverage, split, rolling windows, duplicate shops and stale spend passed");
+assert.equal(result.m.issues.size,0);
+feed.stores[0].paused=true;
+assert.equal(brandPromotion(mt,feed,day).unique,0);
+feed.stores[0].paused=false;
+assert.equal(brandPromotion(mt,feed,day,new Set([shops[0]])).unique,0);

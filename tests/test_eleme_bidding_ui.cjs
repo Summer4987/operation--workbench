@@ -14,5 +14,8 @@ async function run(overrides={},failed=false){
  ({elements:e}=await run({day:'2026-11-25',historyDay:'2026-11-25'}));assert.equal(e.elemeBiddingStatus.textContent,'数据过期');assert.ok(!e.elemeBiddingRows.innerHTML.includes('保持原因'));
  ({elements:e}=await run({simulation:true}));assert.equal(e.elemeBiddingStatus.textContent,'只读 · 已同步');assert.match(e.elemeBiddingSummary.textContent,/不修改出价/);assert.match(e.elemeBiddingRows.innerHTML,/1 次/);
  ({elements:e}=await run({},true));assert.equal(e.elemeBiddingStatus.textContent,'读取失败');assert.match(e.elemeBiddingRows.innerHTML,/历史快照/);
+ ({elements:e}=await run({stores:[{name:'望京店',state:'blocked',paused:true,spend:1234}] }));
+ assert.match(e.elemeBiddingRows.innerHTML,/已暂停/);assert.match(e.elemeBiddingRows.innerHTML,/0 家/);
+ assert.ok(!e.elemeBiddingRows.innerHTML.includes('fleet-row-error'));
  console.log('Eleme UI: money, gaps, history, escaping, stale/day rollover, simulation and fetch failure passed');
 })();

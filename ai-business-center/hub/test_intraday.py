@@ -48,6 +48,26 @@ class Watch(unittest.TestCase):
             (folder/'2026-12-08.jsonl').write_text(doc('2026-12-08','12:32',30))
             self.assertEqual(it.scan(folder,now,{},True)['days'],7)
 
+    def test_full_day_closed(self):
+        import insights
+        rows={('光谷',p,'2026-12-16'):dict(orders=0,income=0,negative=3,samples=3) for p in insights.PLATFORMS}
+        rows['光谷','美团','2026-12-09']=dict(orders=30,income=800)
+        self.assertFalse(insights.diagnose(rows,'光谷','美团','2026-12-16'))
+        rows['光谷','淘宝闪购','2026-12-16']['orders']=1
+        self.assertTrue(insights.diagnose(rows,'光谷','美团','2026-12-16'))
+        with TemporaryDirectory() as d:
+            folder=Path(d)
+            for day,n in [(15,30),(16,0)]:
+                date=f'2026-12-{day}'
+                stamp=date+' 20:01'
+                stores=[dict(store=k,orders=n,income=20*n) for k in it.DIRECT]
+                raw=json.dumps(dict(generated_at=stamp,pospal=dict(status='ok',generated_at=stamp,today=dict(date=date,stores=stores))))
+                (folder/(date+'.jsonl')).write_text(raw)
+            (folder/'latest.json').write_text(raw)
+            r=it.scan(folder,datetime(2026,12,16,20,3),{},True)
+            self.assertEqual(set(r['closedStores']),it.DIRECT)
+            self.assertFalse(r['alerts'] or r['recovered'] or r['pending'])
+
     def test_two_periods(self):
         from unittest.mock import patch
         now=datetime(2026,12,16,14,1)

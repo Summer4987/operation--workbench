@@ -17,9 +17,16 @@ import os
 import re
 import subprocess
 import time
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import operating_scope as scope
+finally:
+    sys.path.pop(0)
 
 ROOT = Path(os.environ.get("OPERATION_ROOT") or Path(__file__).resolve().parents[1])
 RUNS_PATH = ROOT / "outputs" / "task_runs" / "latest.json"
@@ -226,7 +233,7 @@ def eleme_candidates(current, rows):
     ids = {str(x.get("shopId") or "") for x in stores}
     if len(ids)!=16 or "" in ids or (mode["mode"]=="daily" and not set(map(str,mode["shops"])) <= ids):
         return fault("count", "全国门店清单不匹配")
-    active = [x for x in stores if not x.get("paused")]
+    active = [x for x in stores if not scope.paused("el",x)]
     if any(x.get("state")=="reconcile" or (x.get("state")=="error" and not x.get("cancelled") and "已取消本轮（调价目标）" not in str(x.get("message",""))) for x in active):
         return fault("verify", "存在运行错误或出价待核对，禁止重复保存")
     if minute >= 1010 and any(x.get("openingPending") for x in active):
@@ -243,8 +250,11 @@ def fleet_candidates(current: datetime) -> list[dict[str, Any]]:
     if type(generated) is not int or not -60 <= now_ts - generated / 1000.0 <= 15 * 60:
         return []
     found = []
+    closed = scope.closed_stores(ROOT / "outputs", current.strftime("%F")) if current.hour >= 20 else set()
     for store in doc.get("stores") or []:
-        if not isinstance(store, dict) or store.get("paused") is True:
+        if not isinstance(store, dict) or scope.paused("mt",store):
+            continue
+        if closed and scope.name(store.get("name")) in closed:
             continue
         is_pending = store.get("status") == "pending" or (type(store.get("pending")) is int and store.get("pending") > 0)
         is_error = store.get("status") == "error" and "已取消本轮（调价目标）" not in str(store.get("message",""))

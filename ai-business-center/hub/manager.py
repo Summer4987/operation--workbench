@@ -18,6 +18,8 @@ def schedule(db,h,board,rows,stamp,root):
         if board['issues'] or t['status']=='已验收':
             continue
         s,p=t['scope'],t['title'].split(' · ')[0]
+        if ix.closed(rows,s,day):
+            continue
         match=[a for a in board['alerts'] if (a['store'],a['platform'])==(s,p)]
         if t['observed']!=day and not any(a['code']==t['signal'] for a in match):
             continue
@@ -36,6 +38,9 @@ def schedule(db,h,board,rows,stamp,root):
             continue
         s,p=w['store'],w['platform']
         d=w['due'] if day>=w['due'] else w['day']
+        if ix.closed(rows,s,d):
+            w.update(jobs=[],checked=d,updated=stamp,done=True,result='全天零单，暂停营业，跳过异常复查')
+            continue
         old,new=[rows.get((s,p,x),{}) for x in (ix.shift(d,-7),d)]
         def pair(key):
             return old.get(key),new.get(key)

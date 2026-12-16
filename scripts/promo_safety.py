@@ -1,6 +1,10 @@
 """Independent read-only promotion watchdog. Use only local receipts, never submit bids."""
 import fcntl
 import json
+if __package__:
+    from . import operating_scope as scope
+else:
+    import operating_scope as scope
 import os
 import subprocess
 import sys
@@ -38,7 +42,7 @@ def inspect(base,platform,now):
         result['problem']='调价中断或全国十六店数据未核实'
         return result
     for row in rows:
-        if row.get('paused') and (platform=='淘宝闪购' or row.get('status')=='inspection_paused'):
+        if scope.paused('mt' if platform=='美团' else 'el',row):
             result['paused']+=1
             continue
         result['active']+=1

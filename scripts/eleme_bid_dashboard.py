@@ -5,9 +5,14 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+if __package__:
+    from . import operating_scope as scope
+else:
+    import operating_scope as scope
+
 TZ = timezone(timedelta(hours=8))
 STORE_FIELDS = {'shopId', 'name', 'bid', 'spend', 'platformBudget', 'expected', 'gap',
-                'action', 'reason', 'before', 'after', 'state', 'message', 'simulation'}
+                'paused', 'action', 'reason', 'before', 'after', 'state', 'message', 'simulation'}
 EVENT_FIELDS = {'type', 'at', 'shopId', 'name', 'action', 'reason', 'before', 'after',
                 'expected', 'actual', 'message', 'simulation'}
 
@@ -28,6 +33,11 @@ def build(root: Path, events_path: Path | None = None, now: datetime | None = No
         source = {'error': '调价数据尚未生成或读取失败', 'stores': []}
     payload = project(source, {'generatedAt', 'day', 'error', 'nextCheckAt', 'simulation'})
     payload['stores'] = [project(s, STORE_FIELDS) for s in source['stores'] if isinstance(s, dict)]
+    if payload.get('day')==day and now.astimezone(TZ).hour>=20:
+        closed = scope.closed_stores(root/'outputs',day)
+        for row in payload['stores']:
+            if scope.name(row.get('name')) in closed:
+                row['closed'] = True
     payload.update(historyDay=day, events=[], historyStatus='ok', historySkipped=0)
     path = events_path or Path.home() / 'Library/Application Support/xiong-eleme-fleet/eleme-fleet-events.jsonl'
     # Include the rotated file so a rotation during the day does not lose history.

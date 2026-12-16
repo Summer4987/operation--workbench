@@ -1,6 +1,10 @@
 """Meal openings and read-only analysis. No intrameal price instructions."""
 import fcntl
 import json
+if __package__:
+    from . import operating_scope as scope
+else:
+    import operating_scope as scope
 import os
 import sys
 from datetime import datetime
@@ -25,10 +29,7 @@ def shops():
     result = {}
     for tag,doc,field in [('mt',mt,'id'),('el',el,'shopId')]:
         for store in doc.get("stores",[]):
-            if tag=="el" and str(store[field])=="1341993161" and (store.get("paused") or
-                    (ai.meal.load(ai.BASE/"xiong-eleme-fleet/state-1341993161.json").get("lastSnapshot") or {}).get("status")=="paused"):
-                continue
-            if tag=="mt" and (store.get("paused") or store.get("status")=="inspection_paused"):
+            if scope.paused(tag,store):
                 continue
             ident = str(store[field])
             if not ident.isalnum() or (tag=="el" and ident not in allow.get("shops",[])):

@@ -32,7 +32,7 @@ def report(data,platform,now):
         if name not in STORES or name in rows:
             return {}
         state=s.get('status' if mt else 'state')
-        paused=s.get('paused') or s.get('promotionStatus')=='paused' or state=='lunch_paused'
+        paused=s.get('paused') or s.get('promotionStatus')=='paused' or state in ('inspection_paused','lunch_paused') or (not mt and s.get('switchOn') is False)
         t=stamp(s.get('dataUpdatedAt') or s.get('snapshotAt'),now) if mt else generated
         if mt and (s.get('day')!=day or not s.get('bound')):
             t=None
@@ -106,7 +106,7 @@ def closing(folder,platform,day,meal,now):
             return {}
         for s in doc['stores']:
             key=('mt:' if mt else 'el:')+str(s['id' if mt else 'shopId'])
-            if mt and (s.get('paused') or s.get('status')=='inspection_paused'):
+            if s.get('paused') or s.get('status')=='inspection_paused':
                 rows[key]=dict(name=s['name'],paused=True,lastSnapshot=[None,None,None])
                 continue
             ms=(s.get('dataUpdatedAt') or s.get('snapshotAt')) if mt else doc['generatedAt']
@@ -134,16 +134,27 @@ def recap(root,folder,now):
     path=root/'outputs/bid_ai'
     doc=official(path,day,meal,now)
     base=official(path,day,'lunch',now).get('rows',{}) if meal=='dinner' else {}
+    import intraday
+    from datetime import date
+    closed=set()
+    for direct in (True,False):
+        frames=intraday.snapshots(root/'outputs/realtime_order_income',date.fromisoformat(day),direct)
+        if frames and max(frames).hour>=20:
+            closed.update(n for n,r in frames[max(frames)].items() if r['total'][0]==0)
     result=dict(day=day,meal=meal,at=doc.get('at','')[11:16],reports={})
     for platform,tag in [('美团','mt:'),('淘宝闪购','el:')]:
         source=doc['rows'] if doc else closing(folder,platform,day,meal,now)
-        rows={}
+        last=closing(folder,platform,day,meal,now) if doc else {}
+        rows={n:dict(name=n,label='暂停') for n in (
+            r['name'].replace('丽泽门店','丽泽').removesuffix('店') for r in last.values() if r.get('paused'))}
         for key,r in source.items():
             if not key.startswith(tag):
                 continue
             try:
                 name=r['name'].replace('丽泽门店','丽泽').removesuffix('店')
                 if name not in STORES:
+                    continue
+                if name in closed or rows.get(name,{}).get('label')=='暂停':
                     continue
                 if name in rows:
                     rows[name]=dict(name=name,label='重复记录')
@@ -192,6 +203,7 @@ def recap(root,folder,now):
                                 edits=len(r['edits']) if doc else None,at=r.get('at',result['at']))
             except (ValueError,TypeError,AttributeError,KeyError):
                 continue
+        rows.update({n:dict(name=n,label='暂停营业') for n in closed})
         valid=[r for r in rows.values() if 'gap' in r]
         result['reports'][platform]=dict(rows=sorted(valid,key=lambda r:r['gap']),
             spend=sum(r['spend'] for r in valid),plan=sum(r['plan'] for r in valid),

@@ -87,3 +87,14 @@ test('platform figures retain actual zero and distinguish absent data',()=>{
   assert.equal(r.split[0].income,0);
   assert.equal(r.split[1].income,null);
 });
+test('whole store closure requires two explicit zero counts even in platform view',()=>{
+ const date='2026-10-20';
+ const both=['美团','饿了么'].flatMap(platform=>[row(date,0,{orders:0,platform}),row('2026-10-13',100,{platform})]);
+ const single=both.slice(0,2);
+ assert.equal(analyze(single,['A'],date)[0].status,'down');
+ const result=analyze(single,['A'],date,both)[0];
+ assert.equal(result.status,'closed');
+ assert.deepEqual(result.signals,[]);
+ both[2].orders=null;
+ assert.notEqual(analyze(both,['A'],date)[0].status,'closed');
+});

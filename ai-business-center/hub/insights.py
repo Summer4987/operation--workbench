@@ -109,7 +109,13 @@ def summarize(rows, stores, platforms, d):
     return result
 
 
+def closed(rows,s,day):
+    return all(rows.get((s,p,day),{}).get('orders')==0 for p in PLATFORMS)
+
+
 def diagnose(rows,s,p,day):
+    if closed(rows,s,day):
+        return []
     def at(i):
         return rows.get((s,p,shift(day,-i)),{})
     curr,prev=at(0),at(7)
@@ -120,7 +126,7 @@ def diagnose(rows,s,p,day):
         items.append(dict(code=code,priority=priority,title=title,evidence=evidence,check=check,
                           store=s,platform=p,day=day))
     a,b=total(at(i).get('orders') for i in range(3)),total(at(i+7).get('orders') for i in range(3))
-    if a is not None and b is not None and b>=30 and a<=b*.8 and all(at(i)['orders']<at(i+7)['orders'] for i in range(3)):
+    if not any(closed(rows,s,shift(day,-i)) for i in (1,2)) and a is not None and b is not None and b>=30 and a<=b*.8 and all(at(i)['orders']<at(i+7)['orders'] for i in range(3)):
         changes=[(pct(curr.get(k),prev.get(k)),label) for k,label in
                  [('impressions','曝光'),('visit_conversion','进店率'),('order_conversion','下单率')]]
         drops=[(n,label) for n,label in changes if n is not None and n<0]
@@ -159,7 +165,7 @@ def build(root, day, stores=STORES):
         for p in PLATFORMS:
             channels.append(dict(name=p,day=rows.get((s,p,day),{}),week=rows.get((s,p,shift(day,-7)),{})))
             alerts.extend(diagnose(rows,s,p,day))
-        profiles.append(dict(store=s,current=current,before=before,channels=channels,
+        profiles.append(dict(store=s,closed=closed(rows,s,day),current=current,before=before,channels=channels,
                              trend=[summarize(rows,[s],PLATFORMS,shift(day,-i)) for i in reversed(range(14))]))
     if any(trend[-1]['coverage'][m]!=trend[-1]['expected'] for m in ('orders','income')):
         issues.append('昨日订单或收入不完整，暂停自动建单')

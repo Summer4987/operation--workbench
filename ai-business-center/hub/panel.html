@@ -433,6 +433,8 @@ function changesHome(b,groups){
   }
   if(a.evidence)sub(fold(item,'查看判断依据'),a.evidence)
  }
+ const closedStores=groups.flatMap(g=>g.closedStores||[])
+ if(closedStores.length)sub(box,'全天零单，暂停营业：'+closedStores.join('、'))
  if(groups.some(g=>g.base&&!g.stale&&(!g.closing||g.closed))){
   node(box,'h3',down.length?'先处理这 '+down.length+' 家':'暂时没有明显下滑的店')
   down.forEach(a=>card(box,a))

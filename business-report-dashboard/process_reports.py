@@ -721,8 +721,15 @@ def common_platform_records(payload: dict, store: str, report_date: str) -> tupl
     )
 
 
+def closed_for_day(current):
+    return (len(current)==2 and {r.get("platform") for r in current}=={"美团","饿了么"}
+            and all(type(r.get("orders")) in (int,float) and r["orders"]==0 for r in current))
+
+
 def build_focus_items(payload: dict, store: str, report_date: str) -> list[dict]:
     current = [row for row in day_records(payload, report_date) if row.get("store") == store]
+    if closed_for_day(current):
+        return [dict(level="good",title="暂停营业",body="双平台全天零单，不计经营或推广异常。")]
     current_compare, previous_compare, previous_date = common_platform_records(payload, store, report_date)
     summary = compact_store_summary(current)
     previous_summary = compact_store_summary(previous_compare)
@@ -832,6 +839,10 @@ def build_store_diagnosis(payload: dict, store: str, report_date: str) -> dict:
     avg_visit = weighted_rate_records(all_store_rows, "visit_conversion", "total_impressions")
     avg_order = weighted_rate_records(all_store_rows, "order_conversion", "total_orders")
 
+    if closed_for_day(current):
+        return dict(store=store,level="good",headline="暂停营业",driver="双平台全天零单",
+                    evidence="全天 0 单",platform_note="不计经营或推广异常",action="无需处理",
+                    review_note=store_review_note(payload.get("review_summary",{}),store),previous_date=previous_date or "")
     issues: list[str] = []
     levels: list[str] = []
     actions: list[str] = []

@@ -1,5 +1,9 @@
 """Balance evidence for the two fleets. No budget, bid or switch writes."""
 import json
+if __package__:
+    from . import operating_scope as scope
+else:
+    import operating_scope as scope
 import os
 import re
 import subprocess
@@ -160,16 +164,16 @@ def main(live=False, probe=False):
     stores = []
     ids = set(load(EL/"mode.json")["shops"])
     covered = set()
+    mt_seen = set()
     for tag,folder,file,field in [("mt",MT,"fleet-public-status.json","id"),("el",EL,"eleme-fleet-status.json","shopId")]:
         for s in load(folder/file).get("stores",[]):
             i = str(s[field])
-            if not i.isalnum() or (tag=="mt" and (s.get("paused") or s.get("status")=="inspection_paused")) or (tag=="el" and i not in ids):
+            if not i.isalnum() or (tag=="el" and i not in ids):
+                continue
+            (covered if tag=="el" else mt_seen).add(i)
+            if scope.paused(tag,s):
                 continue
             st = load(folder/f"state-{i}.json")
-            if tag=="el":
-                covered.add(i)
-                if i=="1341993161" and (s.get("paused") or (st.get("lastSnapshot") or {}).get("status")=="paused"):
-                    continue
             stores.append((tag,i,s,st,flat(st,ms,start)))
     age = ms-cache.get("at",0)
     urgent = any(tag=="el" and (idle or cache.get("shops",{}).get(i,{}).get("value")==0)
@@ -238,7 +242,7 @@ def main(live=False, probe=False):
         alerts["淘宝余额读取"] = "淘宝闪购本轮余额采集未完成，请查看上次读数时间"
     if covered!=ids or not ids:
         alerts["淘宝门店范围"] = f"淘宝闪购本轮门店清单匹配 {len(covered)}/{len(ids)} 家，暂无法核对全部门店"
-    if not any(t=="mt" for t,*_ in stores):
+    if not mt_seen:
         alerts["美团门店范围"] = "美团本轮未取得可巡检门店，请核对门店清单"
     sent = set(old.get("sent",[]))
     new = alerts.keys()-sent

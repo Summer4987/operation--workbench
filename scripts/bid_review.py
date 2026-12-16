@@ -1,5 +1,9 @@
 """Local evidence only. Model replies are diagnostic categories, never executable bids."""
 import json
+if __package__:
+    from . import operating_scope as scope
+else:
+    import operating_scope as scope
 import subprocess
 from datetime import datetime
 
@@ -97,7 +101,10 @@ def run(out,now,meal,shops,live,check):
     funds = ai.meal.load(out.parent/"bid_funds"/(prefix+".json"))
     empty = set(funds.get("empty",[]))
     rows = {}
+    closed = scope.closed_stores(out.parent,str(now.date())) if meal=="dinner" and not check else set()
     for key,s in shops.items():
+        if scope.name(s.get("name")) in closed:
+            continue
         tag,ident = key.split(":")
         folder = ai.FLEET if tag=="mt" else ai.BASE/"xiong-eleme-fleet"
         state = ai.meal.load(folder/f"state-{ident}.json")

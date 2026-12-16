@@ -53,6 +53,8 @@ def verification_stores(status, now):
         pending = store.get('status') == 'pending' or (type(store.get('pending')) is int and store.get('pending') > 0)
         if not (pending or verification or offline) and '已取消本轮（调价目标）' in reason:
             return False
+        if store.get('status') == 'inspection_paused' and not (verification or offline):
+            return False
         return ((verification or offline) and (store.get('paused') is True or store.get('status') == 'error')) or store.get('status') in {'error', 'offline', 'login_required', 'auth_required'} or pending
     return {s['id']: s for s in stores if requires_verification(s)}
 

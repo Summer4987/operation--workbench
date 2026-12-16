@@ -943,17 +943,19 @@ def build_payload(period: str, stores: list[str], limit: int | None, *, quiet: b
 
 def payload_from_results(period: str, results: list[dict[str, Any]]) -> dict[str, Any]:
     ok_items = [item for item in results if item.get("ok")]
-    failed_items = [item for item in results if not item.get("ok")]
+    failed_items = [item for item in results if not item.get("ok") and not item.get("skipped")]
+    skipped = sum(bool(item.get("skipped")) for item in results)
     total = sum(float(item.get("today_spend") or 0) for item in ok_items if item.get("today_spend") is not None)
     elapsed = sum(float(item.get("elapsed_seconds") or 0) for item in results)
     return {
         "generated_at": now_text(),
-        "status": "ok" if ok_items and not failed_items else "partial" if ok_items else "failed",
+        "status": "ok" if (ok_items or skipped) and not failed_items else "partial" if ok_items else "failed",
         "period": period,
         "summary": {
             "store_count": len(results),
             "success_count": len(ok_items),
             "failed_count": len(failed_items),
+            "skipped_count": skipped,
             "today_spend_total": round(total, 2) if ok_items else None,
             "elapsed_seconds_total": round(elapsed, 2),
         },
@@ -975,6 +977,8 @@ def money(value: Any) -> str:
 
 
 def inspect_level(item: dict[str, Any]) -> tuple[str, str]:
+    if item.get("skipped"):
+        return "已暂停", "跳过巡检"
     if not item.get("ok"):
         return "未核实", compact_error_message(str(item.get("error") or "没有读到页面数据"))
     percent = item.get("budget_percent")

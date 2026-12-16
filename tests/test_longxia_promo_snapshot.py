@@ -59,10 +59,12 @@ def test_balance_snapshot_missing_stale_boolean_zero_negative_and_paused(tmp_pat
         items,issues=read({'accountBalance':value})
         assert not issues and items[0]['balance']==value/100
         assert items[0]['confirmed_zero']==(value==0)
-    for changes in [{'accountBalance':None},{'accountBalance':True},{'paused':True},{'status':'pending'},
+    for changes in [{'accountBalance':None},{'accountBalance':True},{'status':'pending'},
                     {'accountBalanceAt':NOW-1800001},{'id':'wrong'},{'day':'2026-11-14'}]:
         items,issues=read(changes)
         assert not items and len(issues)==1
+    assert read({'paused':True})==([],[])
+    assert read({'status':'inspection_paused'})==([],[])
     items,issues=read({'status':'error'})
     assert not issues and items[0]['balance']==12.34  # unrelated bidding errors do not hide a fresh account balance
     path.unlink()

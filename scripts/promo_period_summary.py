@@ -8,6 +8,10 @@ from __future__ import annotations
 import argparse
 import os
 import json
+if __package__:
+    from . import operating_scope as scope
+else:
+    import operating_scope as scope
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -56,6 +60,7 @@ def store_line(name: str, spend, expected, bid, adjusts: int) -> str:
 
 def section(title: str, stores: list[dict], adjust_count: dict, max_bid: int) -> tuple[list[str], list[str]]:
     lines, flags = [], []
+    stores = [s for s in stores if not scope.paused("mt" if title=="美团" else "el",s)]
     total_spend = sum(s.get("spend") or 0 for s in stores)
     total_plan = sum(s.get("expected") or 0 for s in stores)
     lines.append(f"{title}（{len(stores)}店）：花 {yuan(total_spend)} 元 / 计划 {yuan(total_plan)} 元")
@@ -67,7 +72,7 @@ def section(title: str, stores: list[dict], adjust_count: dict, max_bid: int) ->
             flags.append(f"{title}·{name}：出价已到上限仍花不出去")
         if s.get("state") in {"error", "reconcile"} or s.get("pending"):
             flags.append(f"{title}·{name}：{s.get('message') or '调价异常'}")
-        if s.get("paused") or s.get("promotionStatus") == "paused":
+        if s.get("promotionStatus") == "paused":
             flags.append(f"{title}·{name}：推广已暂停")
     return lines, flags
 
@@ -75,15 +80,14 @@ def section(title: str, stores: list[dict], adjust_count: dict, max_bid: int) ->
 def build(period: str, now: datetime) -> str:
     day, window = now.strftime("%F"), WINDOWS[period]
     lx = load(LONGXIA / "fleet-public-status.json", {})
-    mt_stores = [s for s in lx.get("stores", []) if s.get("day") == day and not s.get("paused")]
+    mt_stores = [s for s in lx.get("stores", []) if s.get("day") == day]
     mt_adj: dict[str, int] = {}
     for e in events(LONGXIA / "fleet-events.jsonl", day, window):
         if "已保存并回读确认" in str(e.get("message")):
             mt_adj[e.get("name", "")] = mt_adj.get(e.get("name", ""), 0) + 1
     el = load(ELEME / "eleme-fleet-status.json", {})
     el_stores = el.get("stores", []) if el.get("day") == day else []
-    paused = (load(ELEME/"state-1341993161.json",{}).get("lastSnapshot") or {}).get("status")=="paused"
-    el_stores = [s for s in el_stores if not (str(s.get("shopId"))=="1341993161" and (paused or s.get("paused")))]
+    closed = scope.closed_stores(ROOT/"outputs",day) if period=="晚餐" else set()
     el_adj: dict[str, int] = {}
     for e in events(ELEME / "eleme-fleet-events.jsonl", day, window):
         if e.get("type") == "adjusted":
@@ -94,6 +98,10 @@ def build(period: str, now: datetime) -> str:
         lines.append("")
         if not stores:
             lines.append(f"{title}：今天没有调价数据")
+            continue
+        stores = [s for s in stores if scope.name(s.get("name")) not in closed]
+        if all(scope.paused("mt" if title=="美团" else "el",s) for s in stores):
+            lines.append(f"{title}：全部暂停")
             continue
         sec, fl = section(title, stores, adj, 110)
         lines += sec

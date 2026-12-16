@@ -32,17 +32,23 @@ def metrics(now, live):
         raise ValueError("门店范围异常")
     dates = [(now.date()-timedelta(days=i)).isoformat() for i in range(1, 37)]
     rows = meal.history(ROOT, dates)
+    yesterday_orders = {}
     for file in (ROOT / "business-report-dashboard/data").glob("*unified_daily.csv"):
         with file.open(encoding="utf-8-sig") as f:
             for r in csv.DictReader(f):
                 key = r["date"], meal.name(r["store"])
+                if r["date"]==dates[0] and r["platform"] in ("美团","饿了么"):
+                    yesterday_orders.setdefault(key[1],[]).append((r["platform"], r.get("orders")))
                 if key in rows and r["platform"] == "美团":
                     for k in FIELDS[2:5]:
                         if r.get(k):
                             rows[key][k] = float(r[k])
     result = {}
     for i, (n, s) in enumerate(zip(names, stores)):
-        if s.get("paused"):
+        receipts = yesterday_orders.get(n,[])
+        if not live and len(receipts)==2 and {p for p,v in receipts if v in ('0','0.0')}=={'美团','饿了么'}:
+            continue
+        if s.get("paused") or s.get("status")=="inspection_paused":
             continue
         prev = [rows.get((d,n), {}) for d in dates[7::7]]
         avg = {}

@@ -1717,7 +1717,7 @@ function renderBidding() {
       <td data-label="预算与消耗"><strong>${biddingMoney(x.spend)} 已花</strong><small>平台当前上限 ${biddingMoney(x.platformBudget)}</small><small>全天 ${biddingMoney(x.dailyBudget)} · 午餐 ${biddingMoney(x.lunchBudget)} · 晚餐新增 ${biddingMoney(x.dinnerBudget)}</small><small>当前累计目标 ${biddingMoney(x.expected)} · 已花−目标 ${x.gap === null ? '暂无可比读数' : `${x.gap >= 0 ? '+' : '−'}${biddingMoney(Math.abs(x.gap))}`}</small></td>
       <td data-label="模板"><strong>${escapeHtml(x.templateName || '未配置模板')}</strong><small>${biddingMoney(x.minBid)}–${biddingMoney(x.maxBid)}</small><small>${x.amounts ? x.amounts.map(biddingMoney).join(' / ') : '等待模板换算'}</small></td>
       <td data-label="最近出价"><strong>${biddingMoney(x.bid)}</strong><small>${escapeHtml(x.bidScope || '出价时段未回读')}</small><small>${escapeHtml(biddingTime(x.snapshotAt))}</small></td>
-      <td data-label="状态"><span class="remote-fleet-pill ${['error','pending','inspection_paused'].includes(x.status) ? 'warning' : ''}">${escapeHtml(biddingStatusLabels[x.status] || '等待检查')}</span><p>${escapeHtml(x.message)}</p><small>${x.resultAt ? `检查时间 ${escapeHtml(biddingTime(x.resultAt))}` : ''}</small>${x.nextDue ? `<small>下次检查 ${escapeHtml(biddingTime(x.nextDue))}</small>` : ''}</td>
+      <td data-label="状态"><span class="remote-fleet-pill ${['error','pending'].includes(x.status) ? 'warning' : ''}">${escapeHtml(biddingStatusLabels[x.status] || '等待检查')}</span><p>${escapeHtml(x.message)}</p><small>${x.resultAt ? `检查时间 ${escapeHtml(biddingTime(x.resultAt))}` : ''}</small>${x.nextDue ? `<small>下次检查 ${escapeHtml(biddingTime(x.nextDue))}</small>` : ''}</td>
     </tr>`).join('')}
   </tbody></table></div><div class="remote-fleet-toolbar"><h3>真实巡检记录</h3><label>门店 <select id="biddingLogStore"><option value="">全部门店</option>${s.stores.map(x=>`<option value="${escapeHtml(x.name)}" ${biddingLogStore===x.name?'selected':''}>${escapeHtml(x.name)}</option>`).join('')}</select></label></div>
   <div class="remote-fleet-log">${s.log.slice().reverse().filter(e=>!biddingLogStore||e.name===biddingLogStore).map(e=>`<article><small>${escapeHtml(biddingTime(e.at))} · ${escapeHtml(e.name)}</small><p>${escapeHtml(e.message)}</p></article>`).join('') || '<p>暂无该门店的近期记录</p>'}</div>`;
@@ -2092,7 +2092,7 @@ function brandReports(daily, direct) {
     changes:[...changes.values()].sort((a,b)=>b.orders-a.orders)};
 }
 
-function brandPromotion(mt, el, today) {
+function brandPromotion(mt, el, today, closed = new Set()) {
   function feed(snapshot, isMt) {
     const valid = snapshot?.day === today && !snapshot.error && (!isMt || snapshot.available);
     const shops = valid && Array.isArray(snapshot.stores) ? snapshot.stores : [];
@@ -2101,7 +2101,8 @@ function brandPromotion(mt, el, today) {
       const key = brandShopKey(item.name);
       if (!brandPlatformShops.includes(key) && !brandDirectShops.includes(key)) continue;
       seen.add(key);
-      if (isMt ? ["pending","error","inspection_paused"].includes(item.status) : item.state !== "ok") issues.add(key);
+      const paused = isMt ? item.status === "inspection_paused" : item.paused === true || item.reason === "已暂停，跳过调价";
+      if (!paused && !closed.has(key) && (isMt ? ["pending","error"].includes(item.status) : item.state !== "ok")) issues.add(key);
       if (Number.isSafeInteger(item.spend) && (!isMt || item.day === today)) amounts.set(key,item.spend);
     }
     const fresh = valid && Date.now()-snapshot.generatedAt <= (isMt ? 90000 : 900000) && (!isMt || snapshot.online);
@@ -2161,7 +2162,13 @@ function renderHomeDashboard() {
   split("Yesterday",report.previous,prevDirect,"income",yesterday.slice(5));
   text("brandYesterdayOrders", report.previous && prevDirect
     ? num(report.previous.orders + prevDirect.orders) + " 单" : "—");
-  const {m,e,unique,spend} = brandPromotion(biddingSnapshot,data.eleme_bid_dashboard,today);
+  const closed = new Set();
+  if (regular && rt.generated_at.slice(11,16)>="20:00") {
+    for (const r of rt.stores) if (r.orders===0 && r.platforms?.美团?.orders===0 && r.platforms?.饿了么?.orders===0) closed.add(brandShopKey(r.store));
+    if (direct && pos.status==="ok" && pos.generated_at.slice(11,16)>="20:00")
+      for (const r of pos.today.stores) if (r.orders===0) closed.add(brandShopKey(r.store));
+  }
+  const {m,e,unique,spend} = brandPromotion(biddingSnapshot,data.eleme_bid_dashboard,today,closed);
   const partial = m.count!==16 || e.count!==16;
   const stale = !m.fresh || !e.fresh || biddingFetchError || data.elemeFeedFailed;
   brandCard("Promo",spend==null ? "—" : brandMoney(spend/100),spend==null ? "待同步" : stale ? "上次数据" : partial ? "部分门店" : "今日累计",
@@ -2201,7 +2208,7 @@ function renderHomeDashboard() {
     for (const row of previous.pospal_stores) comparison.set(row.store,row);
   }
   renderHomeFocusBody(rtStores,comparison,baseline,report.records,
-    data.realtime_collection?.platform_failures || []);
+    data.realtime_collection?.platform_failures || [],closed);
 
   const quickCenters = document.getElementById("homeQuickCenters");
   if (quickCenters) {
@@ -2251,7 +2258,7 @@ function renderHomeDashboard() {
     </div>`).join("")}`;
 }
 
-function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFailures) {
+function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFailures, closed = new Set()) {
   const container = document.getElementById("homeFocusBody");
   if (!container) return;
 
@@ -2313,7 +2320,7 @@ function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFa
       mt: {income:item.meituan_income ?? mt.income, orders:item.meituan_orders ?? mt.orders},
       el: {income:item.eleme_income ?? el.income, orders:item.eleme_orders ?? el.orders} };
   });
-  const drops = enriched.filter(s => s.cmpDelta < 0 || s.orders === 0)
+  const drops = enriched.filter(s => !closed.has(brandShopKey(s.name)) && (s.cmpDelta < 0 || s.orders === 0))
     .sort((a,b) => (a.cmpDelta ?? 0) - (b.cmpDelta ?? 0));
   const focus = homeFocusTab === "attention";
   const displayList = focus ? drops : enriched.sort((a,b) => b.income - a.income);

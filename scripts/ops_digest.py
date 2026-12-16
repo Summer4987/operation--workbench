@@ -4,6 +4,10 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+if __package__:
+    from . import operating_scope as scope
+else:
+    import operating_scope as scope
 import os
 import re
 import sqlite3
@@ -153,7 +157,7 @@ def read(path):
 
 
 def _clean_store(name: str) -> str:
-    return str(name or "").strip().removesuffix("店")
+    return scope.name(name)
 
 
 def _norm_platform(name: str) -> str:
@@ -404,6 +408,8 @@ def morning(doc, events, profit_tuple, root: Path | None = None, yesterday: str 
                 continue
             if not all(isinstance(p[side].get("income"), (float, int)) for p in parts for side in ("now", "base")):
                 continue
+            if all(type(p["now"].get("orders")) in (int,float) and p["now"]["orders"]==0 for p in parts):
+                continue
             # Exclude known closed store-platform pairs from drop calculation
             open_parts = []
             for idx, p in enumerate(parts):
@@ -605,7 +611,7 @@ def _parse_promo_summary(promo: str, closed: set[tuple[str, str]]) -> dict:
         line = raw.strip()
         if not line:
             continue
-        if line == "需要留意":
+        if line.rstrip("：:") == "需要留意":
             in_notes = True
             continue
         m_plat = re.match(r"^(美团|淘宝闪购|饿了么)（(\d+)店）：花\s*(\d+)\s*元\s*/\s*计划\s*(\d+)\s*元", line)
@@ -712,6 +718,7 @@ def _render_promo_block(promo: str, events, closed: set[tuple[str, str]], *, is_
             lines.append("晚餐预算设置：状态待核对")
 
     paused_set = set(parsed["paused"])
+    balance_excluded = closed | {(s,p) for p,s in paused_set}
     capped_set = parsed["capped"]
     fast_min = 8
     lag_min = 15 if is_lunch else 10
@@ -737,7 +744,7 @@ def _render_promo_block(promo: str, events, closed: set[tuple[str, str]], *, is_
 
     row_map = {(plat, store): (actual, plan) for plat, store, actual, plan, _, _ in parsed["rows"]}
     if is_lunch:
-        ex_list, low_list = _promo_balance_events(events, "10:21", "13:15", closed)
+        ex_list, low_list = _promo_balance_events(events, "10:21", "13:15", balance_excluded)
         bal_parts = [f"{p}·{s} {t}已用尽（需立即充值）" for p, s, t in ex_list]
         for p, s, desc in low_list:
             if (p, s) not in {(x[0], x[1]) for x in ex_list}:
@@ -750,14 +757,11 @@ def _render_promo_block(promo: str, events, closed: set[tuple[str, str]], *, is_
             for p, s in parsed["paused"]:
                 grouped_p.setdefault(p, []).append(s)
             pause_parts.append("、".join(f"{p}·{'/'.join(ss)}" for p, ss in grouped_p.items()) + " 已暂停")
-        pause_parts.extend(parsed["other"][:2])
-        note = _closure_note(closed)
         if pause_parts:
-            lines.append("推广异常/暂停：" + "；".join(pause_parts) + note)
-        else:
-            lines.append("推广异常/暂停：无" + note)
+            lines.append("暂停记录（不计异常）：" + "；".join(pause_parts))
+        lines.append("推广异常：" + ("；".join(parsed["other"][:2]) or "无") + _closure_note(closed))
     else:
-        ex_list, _ = _promo_balance_events(events, "09:45", "21:30", closed)
+        ex_list, _ = _promo_balance_events(events, "09:45", "21:30", balance_excluded)
         bal_pause = []
         for p, s, t in ex_list[:3]:
             period = "午间" if t < "15:00" else "晚间"
@@ -768,12 +772,12 @@ def _render_promo_block(promo: str, events, closed: set[tuple[str, str]], *, is_
             grouped_p = {}
             for p, s in parsed["paused"]:
                 grouped_p.setdefault(p, []).append(s)
-            bal_pause.append("、".join(f"{p}·{'/'.join(ss)}" for p, ss in grouped_p.items()) + " 已暂停")
+            lines.append("暂停记录（不计异常）："+"、".join(f"{p}·{'/'.join(ss)}" for p, ss in grouped_p.items()) + " 已暂停")
         bal_pause.extend(parsed["other"][:2])
         if bal_pause:
-            lines.append("余额与暂停：" + "；".join(bal_pause))
+            lines.append("余额与推广：" + "；".join(bal_pause))
         else:
-            lines.append("余额与暂停：全天无余额耗尽及异常暂停。")
+            lines.append("余额与推广：全天无余额耗尽及其他异常。")
 
     return "\n".join(lines)
 
@@ -886,6 +890,8 @@ def daily_wrap(root: Path, day: str, slot: str, events, closed: set[tuple[str, s
 
     # 1. 全天经营
     end = snapshot(root, day, "20:00", min("20:30", preview_at) if preview_at and preview_at < "20:30" else "20:30")
+    if end:
+        closed = closed | {(s,p) for s in scope.closed_stores(root,day) for p in ("美团","淘宝闪购")}
     biz_lines = ["【全天经营】"]
     if not end:
         biz_lines.append("晚间20:00经营快照待核对。")
