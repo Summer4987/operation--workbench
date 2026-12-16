@@ -6,6 +6,7 @@ import subprocess
 
 JOBS={
  'morning':('上午运营','运营经理','平台账号与浏览器'),
+ 'activity-audit':('活动巡检','运营经理','双平台只读配置与活动数据'),
  'realtime-order-income':('实时单量收入','运营经理','上午运营锁、全国校验'),
  'inventory-warning-daily':('库存预警','运营经理','库存报表'),
  'business-recap':('经营复盘','运营经理','经营日报'),

@@ -1,4 +1,5 @@
 """Daily read-only assignments. Keep the original case and its signed delivery intact."""
+import activity_audit
 import insights as ix
 import center
 
@@ -46,8 +47,13 @@ def schedule(db,h,board,rows,stamp,root):
         jobs=[]
         def add(role,skill,evidence,action):
             jobs.append(dict(role=role,skill=skill,evidence=evidence,action=action))
-        add('运营经理','store-diagnosis','订单 '+show('orders')+'，下单率 '+show('order_conversion',True),
-            '核对库存、起送和活动门槛' if down('order_conversion') else '核对营业、配送和流量变化')
+        act_summary=activity_audit.summarize(root,s,p,d)
+        act_hint=activity_audit.advice_for(root,s,p,d,order_conv_down=down('order_conversion'),ticket_down=down('income'))
+        ops_evidence='订单 '+show('orders')+'，下单率 '+show('order_conversion',True)
+        if act_summary:
+            ops_evidence+='。'+act_summary
+        ops_action=act_hint or ('核对库存、起送和活动门槛' if down('order_conversion') else '核对营业、配送和流量变化')
+        add('运营经理','store-diagnosis',ops_evidence,ops_action)
         if new.get('negative',0)>=2:
             add('运营经理','bad-reviews','差评样本 '+show('negative'),'按履约和商品分类核实，不自动回复')
         if down('impressions') or down('promo_visits') or down('orders'):

@@ -4,6 +4,7 @@ import subprocess
 import sys
 import os
 
+import activity_audit
 import center
 import team
 import dialogue
@@ -21,7 +22,7 @@ def fmt(n):
     return '缺数据' if n is None else f'{n:,.2f}'.rstrip('0').rstrip('.')
 
 
-def report(rows,t):
+def report(rows,t,root=None):
     s,p,d=t['scope'],t['title'].split(' · ')[0],t['observed']
     def at(offset,store=s):
         return rows.get((store,p,ix.shift(d,-offset)),{})
@@ -58,6 +59,10 @@ def report(rows,t):
         lines.append(f'单均收入 {price0:.2f} → {price1:.2f} 元。按上周单均拆解，订单量影响 {volume:+.2f} 元，单均变化影响 {price:+.2f} 元。')
         if t['signal']=='snapshot' and price<min(volume,0):
             check=4
+    if root is not None:
+        act_summary=activity_audit.summarize(root,s,p,d)
+        if act_summary:
+            lines.append('活动巡检 '+act_summary)
     summary=f"{s}{p}，订单 {fmt(b['orders'])} → {fmt(a['orders'])} 单，收入变化 {a['income']-b['income']:+.2f} 元"
     return dict(lines=lines,facts=facts,check=check,summary=summary)
 
@@ -193,7 +198,7 @@ def finish(db,h,tasks,root,ai):
             d=t['observed']
             if d not in cache:
                 cache[d]=ix.read(root,d)[0]
-            res=report(cache[d],t)
+            res=report(cache[d],t,root)
             import diagnosis
             if t['signal'] in ('ticket','profit','review'):
                 p=t['title'].split(' · ')[0]

@@ -1,11 +1,12 @@
 """Owner workbench. Role outputs are linked to the exact task revision. Never operate a platform."""
 from datetime import datetime,timedelta
 import re
+import activity_audit
 import center
 import insights as ix
 
 ROLES=[
- ('运营经理','store-diagnosis','经营日报、转化与评价'),
+ ('运营经理','store-diagnosis','经营日报、转化、活动巡检与评价'),
  ('推广经理','promo-roi','推广费用和估算回报'),
  ('产品经理','dish-sales','双平台菜品销量和毛利率'),
  ('财务助手','order-margin','订单毛利、成本和订单口径'),
@@ -85,8 +86,14 @@ def compile_case(root,t,res,choice,provider,stamp):
         role,skill,_=ROLES[i]
         steps.append(dict(role=role,skill=skill,detail=body,plan=plan,status='已核算' if valid else '待核实',
                           id=t['id']+'-'+str(i+1),at=stamp))
-    add(0,f"订单 {pair('orders')}，曝光 {pair('impressions')}，进店率 {pair('visit_conversion',pct)}，下单率 {pair('order_conversion',pct)}，样本差评 {pair('negative')}。",
-        '核对营业、配送时长及下单页门槛，缺评价样本时不能排除差评影响。',None not in facts['order_conversion'])
+    ops_detail=f"订单 {pair('orders')}，曝光 {pair('impressions')}，进店率 {pair('visit_conversion',pct)}，下单率 {pair('order_conversion',pct)}，样本差评 {pair('negative')}。"
+    act_summary=activity_audit.summarize(root,s,p,d)
+    if act_summary:
+        ops_detail+='活动巡检：'+act_summary+'。'
+    conv_down=None not in facts['order_conversion'] and a['order_conversion']<b['order_conversion']
+    ticket_down=isinstance(facts.get('per_order'),list) and facts['per_order'][1]<facts['per_order'][0]
+    ops_plan=activity_audit.advice_for(root,s,p,d,order_conv_down=conv_down,ticket_down=ticket_down) or '核对营业、配送时长及下单页门槛，缺评价样本时不能排除差评影响。'
+    add(0,ops_detail,ops_plan,None not in facts['order_conversion'])
     add(1,f"花费 {pair('spend')} 元，变化 {gap('spend')}。推广进店 {pair('promo_visits')}，估算投入产出比 {pair('roi')}。",
         '按相同餐段复核消耗与进店流量，先排查转化环节，不据此自动改价。',all(None not in facts[k] for k in ('spend','roi','promo_visits')))
     add(2,dish,'对照主餐库存、到手价和活动叠加，分平台明细确认后再决定是否试调。',has)
@@ -456,7 +463,7 @@ def backfill(db,h,root,ai):
     rows=ix.read(root,ix.shift(h.now()[:10],-1))[0]
     for t in tasks[:12]:
         try:
-            items.append((t,inv.report(rows,t)))
+            items.append((t,inv.report(rows,t,root)))
         except ValueError:
             continue
     if not items:

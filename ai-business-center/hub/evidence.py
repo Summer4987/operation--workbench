@@ -7,6 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 from statistics import median
 
+import activity_audit
 import insights as ix
 
 PROJECT=Path(__file__).resolve().parents[2]
@@ -171,7 +172,17 @@ def investigate(root,s,p,d,rows,inputs):
         current=records.get(key,{})
         old=inputs.get(s+'|'+p+'|'+past,{}).get(key,{})
         names=dict(minimum='起送',delivery='配送费',threshold='活动门槛',discount='优惠',merchant='商家承担')
-        add(skill,'运营经理',title,'同场景核验记录','，'.join(names[f]+' '+num(old.get(f))+' → '+num(current.get(f))+' 元' for f in fields) if current and old and current['scene']==old['scene'] else None)
+        manual='，'.join(names[f]+' '+num(old.get(f))+' → '+num(current.get(f))+' 元' for f in fields) if current and old and current['scene']==old['scene'] else None
+        if skill=='promo-stack':
+            auto=safe(activity_audit.summarize,root,s,p,d)
+            if manual and auto:
+                add(skill,'运营经理',title,'同场景核验记录、活动巡检快照',manual+'。'+auto)
+            elif auto:
+                add(skill,'运营经理',title,'活动巡检快照',auto)
+            else:
+                add(skill,'运营经理',title,'同场景核验记录',manual)
+        else:
+            add(skill,'运营经理',title,'同场景核验记录',manual)
     cross=ok and complete and n['n']==a['orders'] and n['income']==a['income']
     add('fleet-audit','技术值守','日报与订单口径','日报、订单快照',n and complete and f"日报减有效明细 {a['orders']-n['n']:+g} 单、{a['income']-n['income']:+.2f} 元。核对截止时间和预订单，不推断漏单",cross,['order-lines','store-diagnosis'])
     return out

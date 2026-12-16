@@ -2,6 +2,7 @@
 from collections import Counter
 from datetime import datetime,timedelta,date
 import json
+import activity_audit
 import center
 import evidence
 import insights as ix
@@ -109,6 +110,7 @@ def refresh(db,h,root,stamp):
             reminders[k]=dict(day=stamp[:10],count=reminders.get(k,{}).get('count',0)+1,at=stamp)
     center.write(db,'reminders',reminders)
     center.write(db,'director',dict(minor=minor,dataDay=available,current=full,stamp=stamp,plans=plans,accounts=accounts,health=health,
+                 activityAudit=activity_audit.overview(root),
                  gaps=dict(grouped),pending=pending,reminders={k:r for k,r in reminders.items() if r['day']==stamp[:10]}))
     center.write(db,'director-dirty',False)
     center.write(db,'director-error','')

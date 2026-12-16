@@ -670,6 +670,7 @@ function draw(){
  else{
   signals(b)
   allStores(b)
+  activityAuditOverview(b)
   graph(fold(b,'最近 14 天的订单变化'),board.trend)
 
  }
@@ -723,6 +724,7 @@ function stores(b){
  const fields={orders:'订单',income:'收入',profit:'订单毛利',spend:'推广花费',roi:'估算推广回报',impressions:'曝光（被看到的次数）',visit_conversion:'进店率',order_conversion:'下单率',new_customer_orders:'新顾客订单',old_customer_orders:'老顾客订单',rating:'评价均分',samples:'有评分的评价数',negative:'差评数'}
  const show=(k,v)=>k.endsWith('conversion')&&v!=null?fmt(v*100,2)+'%':fmt(v,['income','profit','spend','roi','rating'].includes(k)?2:0)
  grid(table,['指标',...x.channels.flatMap(c=>[c.name,'上周同日'])],Object.entries(fields).map(([k,t])=>[t,...x.channels.flatMap(c=>[show(k,c.day[k]),show(k,c.week[k])])]))
+ activityAuditStore(b,store)
  const pair=node(b,'div','','cols');graph(panel(pair),x.trend)
  const links=panel(pair,'这家店的任务和记录')
  const matches=all.filter(r=>r.scope.replace(/店$/,'')===store&&r.status!=='已失效')
@@ -736,6 +738,37 @@ function stores(b){
   modelButtons(bar,{profile:store,platform:ch.name})
  }
 
+}
+function activityAuditOverview(b){
+ const a=director.activityAudit
+ if(!a)return
+ const box=fold(b,'双平台活动巡检（只读）')
+ const cov=a.coverage||{}
+ sub(box,'业务日 '+a.date+' · 配置核对日 '+(a.configDate||'—')+' · 采集于 '+(a.capturedAt||'—')+' · 覆盖 '+(cov.ok_pairs||0)+'/'+(cov.expected_pairs||32)+' 组。仅用于只读分析，绝不自动修改线上活动。')
+ if(a.summaries?.length){
+  grid(box,['渠道范围','昨日活动成本与拆项'],a.summaries.map(x=>[x.label,x.text]))
+ }
+ if(a.warnings?.length){
+  node(box,'h3','即将到期提醒（未开自动延期）')
+  grid(box,['级别','门店','平台','活动','到期日','说明'],a.warnings.map(w=>[w.level,w.store,w.platform,w.activity,w.end_date||'—',w.message]))
+ }
+ if(a.changes?.length){
+  node(box,'h3','较昨日配置变动')
+  grid(box,['门店','平台','活动','原配置','现配置'],a.changes.map(c=>[c.store,c.platform,c.activity,c.before,c.after]))
+ }
+}
+function activityAuditStore(b,name){
+ const a=director.activityAudit,st=a?.stores?.[name]
+ if(!st)return
+ const box=fold(b,name+' · 双平台活动配置与成本（只读）')
+ sub(box,'配置核对日 '+(a.configDate||'—')+' · 实盘业务日 '+(a.date||'—')+' · 仅作分析参考，修改活动须本人确认。')
+ const rows=['美团','淘宝闪购'].filter(p=>st[p]).map(p=>{
+  const x=st[p]
+  const exp=(x.expiring||[]).map(e=>e.activity+'('+e.end_date+'到期)').join('；')||'无'
+  const diff=(x.diff||[]).map(d=>d.activity+':'+d.before+'→'+d.after).join('；')||'无变化'
+  return [p,x.configSummary||'—',x.perfSummary||'见渠道汇总',exp,diff]
+ })
+ if(rows.length)grid(box,['平台','当前活动配置','单店昨日活动成本','到期提醒','配置变动'],rows)
 }
 function flow(title,hint,body,fields,after,readExtra){
  const verbs={'联合调查':'开始调查','关联实施':'保存并跟踪效果','岗位跟进':'添加跟进任务','确认节点':'保存结论','记录决策':'开始对比','复盘':'保存结论和经验','沉淀经验':'让 AI 记住','追踪异常':'添加排查任务','模型分析':'提交分析请求','设置费率':'保存估算单价','评价分析':'保存评价','选择核查方案':'创建跟进任务','补充材料':'保存资料','改进立项':'添加评估任务'}
