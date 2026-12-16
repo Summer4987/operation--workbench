@@ -249,6 +249,16 @@ class AutoWatchTest(unittest.TestCase):
         self.eleme(at)
         self.assertFalse(self.m.eleme_candidates(at,{}))
 
+    def test_cancelled_recalculation_does_not_page(self):
+        doc=self.eleme()
+        row=doc['stores'][0]
+        row.update(state="error",cancelled=True)
+        self.eleme(stores=doc['stores'])
+        self.assertFalse(self.m.eleme_candidates(NOW,{}))
+        row['state']='reconcile'
+        self.eleme(stores=doc['stores'])
+        self.assertTrue(self.m.eleme_candidates(NOW,{}))
+
     def test_eleme_restriction_running_and_preflight(self):
         for code in ('AUTH','RATE_LIMIT','MANUAL_VERIFICATION'):
             self.eleme(error='访问受限',code=code)

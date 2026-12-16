@@ -44,7 +44,7 @@ def inspect(base,platform,now):
         result['active']+=1
         name=str(row.get('name','未命名'))[:28]
         if (row.get('state') in ('reconcile','error','blocked') or row.get('status') in ('error','pending','offline')
-            or row.get('pending')) and not row.get('cancelled'):
+            or row.get('pending')) and not (not row.get('pending') and row.get('state')!='reconcile' and (row.get('cancelled') or '已取消本轮（调价目标）' in str(row.get('message','')))):
             result['failed'].append(name)
         if now.hour*60+now.minute<990:
             continue
@@ -88,7 +88,14 @@ def evaluate(now,reports,state):
         if state.get("summary") and 1041<=minute<1200 and r['missing'] and not problem:
             problem='本餐开场记录未确认：'+'、'.join(r['missing'])
         if problem:
-            item=incidents.setdefault(key,dict(start=stamp))
+            # A later, unrelated store issue must not prolong an earlier incident.
+            scope=sorted(r['failed']) if not r['problem'] and r['failed'] else ['全国']
+            old=incidents.get(key)
+            if old and not set(old.get('scope',scope)).intersection(scope):
+                incidents.pop(key)
+            item=incidents.setdefault(key,dict(start=stamp,scope=scope))
+            if r['problem']:
+                item['interruption']=True
             if 'alert' not in item and stamp-item['start']>=600:
                 messages.append(f'【推广故障升级】{key}持续十分钟未核实。{problem}。请立即检查平台实际出价，未确认保存勿重复提交。')
                 item['alert']=stamp
@@ -96,7 +103,7 @@ def evaluate(now,reports,state):
             item=incidents.pop(key)
             item.update(end=stamp,platform=key)
             state.setdefault('history',[]).append(item)
-            if item.get('alert') or stamp-item['start']>=120:
+            if item.get('alert') or item.get('interruption'):
                 messages.append(f'【推广巡检恢复】{key}已重新取得完整数据，当前无待核对错误。历时约{(stamp-item["start"])//60}分钟。开场以逐店回读为准。')
     return messages
 

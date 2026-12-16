@@ -227,7 +227,7 @@ def eleme_candidates(current, rows):
     if len(ids)!=16 or "" in ids or (mode["mode"]=="daily" and not set(map(str,mode["shops"])) <= ids):
         return fault("count", "全国门店清单不匹配")
     active = [x for x in stores if not x.get("paused")]
-    if any(x.get("state") in ("error","reconcile") for x in active):
+    if any(x.get("state")=="reconcile" or (x.get("state")=="error" and not x.get("cancelled") and "已取消本轮（调价目标）" not in str(x.get("message",""))) for x in active):
         return fault("verify", "存在运行错误或出价待核对，禁止重复保存")
     if minute >= 1010 and any(x.get("openingPending") for x in active):
         return fault("opening", "晚餐开场降价尚未确认，可能沿用午餐高价")
@@ -247,7 +247,7 @@ def fleet_candidates(current: datetime) -> list[dict[str, Any]]:
         if not isinstance(store, dict) or store.get("paused") is True:
             continue
         is_pending = store.get("status") == "pending" or (type(store.get("pending")) is int and store.get("pending") > 0)
-        is_error = store.get("status") == "error"
+        is_error = store.get("status") == "error" and "已取消本轮（调价目标）" not in str(store.get("message",""))
         if not is_pending and not is_error:
             continue
         result_at = store.get("resultAt")

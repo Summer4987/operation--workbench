@@ -18,6 +18,14 @@ class Safety(unittest.TestCase):
         self.assertIn('13/13',poll(51)[0])
         self.assertEqual(poll(52),[])
 
+    def test_transient_stores_do_not_report_an_unannounced_recovery(self):
+        t=datetime(2026,12,17,18,30)
+        state={}
+        for m,names in [(0,['甲']),(6,['乙']),(10,['乙']),(11,[])]:
+            r={'美团':dict(missing=[],failed=names,problem='')}
+            self.assertFalse(s.evaluate(t+timedelta(minutes=m),r,state))
+        self.assertFalse(state['incidents'])
+
     def test_day_type_floor_and_chase(self):
         self.assertTrue(o.workday(datetime(2026,12,13).date(),{'2026-12-13':'上班'}))
         self.assertFalse(o.workday(datetime(2026,12,14).date(),{'2026-12-14':'休'}))
