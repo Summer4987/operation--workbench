@@ -73,6 +73,13 @@ assert 'advice-box' in panel and 'hub-top' in panel
 assert '昨日中差评' in panel and '昨日直营店顾客投诉' in panel
 brief=json.loads(call(route,{'action':'今日经营'}))
 assert '昨日复盘' in panel and '今天订单变化明显的店' in panel and len(brief['changes'])==2
+assert '今天曾触发提醒' in panel and '任一触发就提醒' in panel
+for group in brief['changes']:
+    if group.get('at'):
+        assert {'comparisons','recovered','pending'}<=group.keys()
+        names=[a['name'] for key in ('alerts','recovered','pending') for a in group[key]]
+        assert len(names)==len(set(names))
+        assert all(a['trend'] in ('持续下滑','正在追回') for a in group['alerts'] if a['risk'])
 assert '今天的推广花费' in panel and '不含 5 家直营店' in panel
 assert set(brief['promotion'])=={'美团','淘宝闪购'}
 print('Sales scope',brief['live'].get('franchiseOnly'),'promotion',[(k,v.get('at'),v.get('count')) for k,v in brief['promotion'].items()])

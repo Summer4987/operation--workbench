@@ -383,32 +383,45 @@ function promotionHome(b,reports={}){
 function changesHome(b,groups){
  const box=panel(b,'今天订单变化明显的店')
  const signed=n=>(n>0?'+':'')+fmt(n)
- const all=[]
+ const all=[],archive=[]
+ const label=d=>d===7?'上周同日':'昨天'
+ const history=a=>(a.history||[]).map(h=>h.time+' 首次触发（较'+label(h.days)+' '+signed(h.orders)+' 单，'+fmt(h.income,2)+' 元）').join(' · ')
+ const comparisons=g=>g.comparisons||[g]
  for(const g of groups){
   const scope=g.direct?'直营店 · 银豹收银':'加盟店 · 美团和淘宝闪购'
   if(g.closing&&!g.closed){
    node(box,'p',scope+'　20 点收店数据尚未到齐'+(g.at?'，最新数据截至 '+g.at:''),g.stale?'neg':'muted')
-   continue
-  }
-  if(!g.at||!g.base||g.stale){
+  }else if(!g.at||!g.base||g.stale){
    node(box,'p',scope+'　'+(!g.at?'数据还没到齐':g.stale?g.at+' 之后没有新数据，先不判断':'没有同一时间的数据可以对比'),'neg')
-   continue
+  }else{
+   sub(box,scope+(g.closed?'　已收店 · 全天累计截至 ':'　')+g.at+'　'+[1,7].map(d=>label(d)+' '+(comparisons(g).find(c=>c.days===d)?.base||'暂无同期数据')).join(' · '))
+   for(const a of g.alerts)all.push({...a,closed:g.closed,scope:g.direct?'直营':'加盟',base:label(a.days||g.days),group:g})
   }
-  sub(box,scope+(g.closed?'　已收店 · 全天累计截至 ':'　')+g.at+' 和'+(g.days===7?'上周同一天 ':'昨天 ')+g.base+' 比'+(g.since?'　最近一段从 '+g.since+' 开始':''))
-  for(const a of g.alerts)all.push({...a,closed:g.closed,scope:g.direct?'直营':'加盟',base:g.days===7?'上周':'昨天'})
+  for(const a of g.recovered||[])archive.push({...a,status:'已恢复'})
+  for(const a of g.pending||[])archive.push({...a,status:'待核实'})
+ }
+ function detail(parent,a){
+  for(const c of comparisons(a.group)){
+   const r=c.rows?.find(r=>r[0]===a.name)
+   if(!r)continue
+   const change=(x,y)=>y?'（'+(x>y?'+':'')+fmt((x-y)*100/y,1)+'%）':''
+   sub(parent,'较'+label(c.days)+'　'+signed(r[1]-r[2])+' 单'+change(r[1],r[2])+'　'+fmt(r[3]-r[4],2)+' 元'+change(r[3],r[4]))
+  }
+  if(a.history?.length)sub(parent,history(a))
  }
  const down=all.filter(a=>a.risk).sort((a,b)=>Number(b.zero)-Number(a.zero)||Number(a.trend==='正在追回')-Number(b.trend==='正在追回')||a.income-b.income)
  const up=all.filter(a=>!a.risk).sort((a,b)=>b.income-a.income)
  function card(parent,a){
-  const severe=a.risk&&(a.zero||a.trend==='差距扩大')
+  const severe=a.risk&&(a.zero||['差距扩大','持续下滑'].includes(a.trend))
   const tone=!a.risk?'is-good':severe?'is-danger':'is-warn'
   const item=node(parent,'div','','alert-card '+tone)
   const row=line(item,true)
   const name=line(row)
   button(name,a.name,()=>profile(a.name),'link store-title')
   node(name,'small',a.scope+' · 和'+a.base+'同一时间比')
-  node(name,'span',a.zero?'平台没有订单':a.trend||(a.risk?'需要看一下':'变好了'),'tag '+(severe?'danger':a.risk?'gold':'ok'))
+  node(name,'span',a.zero?'平台没有订单 · '+a.trend:a.trend||(a.risk?'需要看一下':'变好了'),'tag '+(severe?'danger':a.risk?'gold':'ok'))
   node(row,'strong',signed(a.orders)+' 单　'+(a.income>0?'+':'')+fmt(a.income,2)+' 元','delta-val '+(a.income<0?'neg':'pos'))
+  detail(item,a)
   if(a.closed){
    node(item,'div',plain(a.reason),'finding-lead')
    if(a.risk)sub(item,'收店后可用次日完整日报复核')
@@ -422,22 +435,27 @@ function changesHome(b,groups){
  }
  if(groups.some(g=>g.base&&!g.stale&&(!g.closing||g.closed))){
   node(box,'h3',down.length?'先处理这 '+down.length+' 家':'暂时没有明显下滑的店')
-  down.slice(0,3).forEach(a=>card(box,a))
-  if(down.length>3){
-   const more=fold(box,'还有 '+(down.length-3)+' 家也要留意：'+down.slice(3).map(a=>a.name).join('、'))
-   down.slice(3).forEach(a=>card(more,a))
-  }
+  down.forEach(a=>card(box,a))
   if(up.length){
    const better=fold(box,'明显变好：'+up.map(a=>a.name+' '+signed(a.orders)+' 单').join('、'))
    up.forEach(a=>card(better,a))
   }
  }
+ if(archive.length){
+  node(box,'h3','今天曾触发提醒')
+  for(const a of archive){
+   const item=line(box)
+   button(item,a.name,()=>profile(a.name),'link store-title')
+   node(item,'span',a.status,'tag '+(a.status==='已恢复'?'ok':'gold'))
+   sub(item,history(a))
+  }
+ }
  const rules=fold(box,'怎么判断的？看每家店的对比')
- sub(rules,'什么时候会提醒：到现在为止的订单多了或少了 5 单以上、且变化超过 20%；或收入变化 150 元以上、且超过 20%。另外，单个平台少了 5 单以上且降了 30%，或最近一次采集少了 5 单以上且降了 35%，也会提醒。对比的时间点前后差 5 分钟以内都算同一时间。')
- sub(rules,'直营店优先和上周同一天比，没有记录就和昨天比。银豹的总数和各渠道数字分开看，不能相加。推广花费只用来帮忙找原因。')
- for(const g of groups)if(g.rows?.length){
-  sub(rules,(g.direct?'直营':'加盟')+' · '+g.at+' 对比 '+g.base)
-  grid(rules,['门店','今天订单','对比时订单','今天收入','对比时收入'],g.rows.map(([s,n,k,y,z])=>[s,n,k,fmt(y,2),fmt(z,2)]))
+ sub(rules,'什么时候会提醒：到现在为止的订单多了或少了 5 单以上、且变化达到 20%；或收入变化 150 元以上、且达到 20%。另外，单个平台少了 5 单以上且降了 30%，或最近一次采集少了 5 单以上且降了 35%，也会提醒。对比的时间点前后差 5 分钟以内都算同一时间。')
+ sub(rules,'加盟和直营分别对比昨天和上周同日，任一触发就提醒。差距缩小时显示正在追回，仍达预警线且没有缩小时显示持续下滑。已恢复表示本轮不再触发预警，记录保留到当天结束。银豹的总数和各渠道数字分开看，不能相加。推广花费只用来帮忙找原因。')
+ for(const g of groups)for(const c of comparisons(g))if(c.rows?.length){
+  sub(rules,(g.direct?'直营':'加盟')+' · '+g.at+' 对比 '+label(c.days)+' '+c.base)
+  grid(rules,['门店','今天订单','对比时订单','今天收入','对比时收入'],c.rows.map(([s,n,k,y,z])=>[s,n,k,fmt(y,2),fmt(z,2)]))
  }
 }
 function dailyHome(b){

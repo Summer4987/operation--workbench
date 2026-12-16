@@ -187,56 +187,101 @@ def scan(folder,now,promo,direct):
     expired=(now-at).total_seconds()>(75 if 13<=at.hour<17 else 45)*60
     result['stale']=not result['closed'] and expired
     result['reviewOnly']=result['closed'] and expired
-    for days in ((7,1) if direct else (7,)):
-        shift=timedelta(days=days)
-        history=snapshots(folder,at.date()-shift,direct)
-        old=nearest(history,at-shift)
-        if old:
-            break
-    else:
-        return result
-    result.update(base=old.strftime('%m-%d %H:%M'),days=days)
-    recent=snapshots(folder,at.date(),direct)
-    prior=None
-    for t in sorted(recent,reverse=True):
-        if 1200<=(at-t).total_seconds()<=4500:
-            prev=nearest(history,t-shift)
-            if prev:
-                prior=(history[prev],recent[t])
-                result['since']=t.strftime('%H:%M')
-                break
-    aligned=[(t,nearest(history,t-shift)) for t in sorted(recent) if t<at]
-    aligned=[(t,u) for t,u in aligned if u]+[(at,old)]
-    for name,row in rows.items():
-        ref=history[old][name]
-        pair0=tuple(x[name]['total'][0] for x in prior) if prior else None
-        peers=((history[old][k],v) for k,v in rows.items() if k!=name)
-        alert=explain(name,ref,row,pair0,promo,at,peers)
-        if alert and not result['stale']:
-            if alert['risk']:
-                checks=[]
-                for channel in PLAT:
-                    series=[]
-                    for t,u in aligned:
-                        curr=(rows if t==at else recent[t])[name]['channels'].get(channel)
-                        past=history[u][name]['channels'].get(channel)
-                        if curr and past:
-                            series.append((t,curr[0],past[0]))
-                    if not series or series[-1][0]!=at:
-                        continue
-                    _,n,m=series[-1]
-                    if n>=m:
-                        continue
-                    segments=[((b-a)-(d-c),t,v) for (t,a,c),(v,b,d) in zip(series,series[1:])
-                              if b>=a and d>=c and timedelta(minutes=20)<=v-t<=timedelta(minutes=75)]
-                    if segments and min(segments)[0]<0:
-                        loss,t,v=min(segments)
-                        checks.append(f'{channel}差距扩大最多在 {t:%H:%M}–{v:%H:%M}，该段少 {-loss} 单。')
-                    if channel=='美团':
-                        import fieldcheck
-                        checks+=fieldcheck.facts(folder.parent.parent,name,str(at.date()),str(old.date()),at.hour*60+at.minute)
-                alert['checks']=checks
-                alert['asof']=str(at)
-            result['alerts'].append(alert)
-        result['rows'].append([name,row['total'][0],ref['total'][0],row['total'][1]/100,ref['total'][1]/100])
+    # Replay today's valid pairs so a refresh or a service restart keeps the first warning.
+    recent={t:r for t,r in snapshots(folder,at.date(),direct).items() if t<at}
+    recent[at]=rows
+    result.update(comparisons=[],recovered=[],pending=[])
+    active={}
+    past={}
+    for days in (7,1):
+        history=snapshots(folder,at.date()-timedelta(days=days),direct)
+        compare_day(folder,at,recent,history,days,promo,result,active,past)
+    available={c['days'] for c in result['comparisons']}
+    for name in rows:
+        signals=active.get(name,[])
+        risks=[a for a in signals if a['risk']]
+        previous=past.get(name,[])
+        if risks:
+            a=min(risks,key=lambda x:(not x['zero'],x['income'],x['orders']))
+            a['trend']='正在追回' if all(x['trend']=='正在追回' for x in risks) else '持续下滑'
+            a['reason']=('较昨天同期，' if a['days']==1 else '较上周同期，')+a['reason']
+        elif previous:
+            missing=result['stale'] or (result['closing'] and not result['closed']) or any(x['days'] not in available for x in previous)
+            bucket='pending' if missing else 'recovered'
+            result[bucket].append(dict(name=name,history=previous))
+            continue
+        elif signals:
+            a=max(signals,key=lambda x:x['income'])
+        else:
+            continue
+        a['history']=previous
+        result['alerts'].append(a)
     return result
+
+
+def compare_day(folder,at,recent,history,days,promo,result,active,past):
+    shift=timedelta(days=days)
+    aligned=[]
+    first=set()
+    for t in sorted(recent):
+        old=nearest(history,t-shift)
+        if not old:
+            continue
+        prior=next(((history[u],recent[v]) for v,u in reversed(aligned)
+                    if 1200<=(t-v).total_seconds()<=4500 and u<old),None)
+        aligned.append((t,old))
+        rows=recent[t]
+        current=t==at
+        if current:
+            comparison=dict(days=days,base=old.strftime('%m-%d %H:%M'),rows=[])
+            result['comparisons'].append(comparison)
+            if 'base' not in result:
+                result.update(comparison)
+        for name,row in rows.items():
+            ref=history[old][name]
+            pair0=tuple(x[name]['total'][0] for x in prior) if prior else None
+            peers=((history[old][k],v) for k,v in rows.items() if k!=name) if current else ()
+            alert=explain(name,ref,row,pair0,promo if current else {},t,peers)
+            if alert and alert['risk'] and name not in first:
+                first.add(name)
+                past.setdefault(name,[]).append(dict(days=days,time=t.strftime('%H:%M'),
+                                                     orders=alert['orders'],income=alert['income']))
+            if not current:
+                continue
+            comparison['rows'].append([name,row['total'][0],ref['total'][0],row['total'][1]/100,ref['total'][1]/100])
+            if not alert or result['stale']:
+                continue
+            alert['days']=days
+            if alert['risk'] and prior and alert['trend']!='正在追回':
+                prev,cur=(x[name] for x in prior)
+                if alert['income']<0 and alert['orders']>=0 and row['total'][1]-ref['total'][1]>cur['total'][1]-prev['total'][1]:
+                    alert['trend']='正在追回'
+            if alert['risk']:
+                add_checks(alert,folder,name,at,old,aligned,recent,history)
+            active.setdefault(name,[]).append(alert)
+
+
+def add_checks(alert,folder,name,at,old,aligned,recent,history):
+    checks=[]
+    for channel in PLAT:
+        series=[]
+        for t,u in aligned:
+            curr=recent[t][name]['channels'].get(channel)
+            past=history[u][name]['channels'].get(channel)
+            if curr and past:
+                series.append((t,curr[0],past[0]))
+        if not series or series[-1][0]!=at:
+            continue
+        _,n,m=series[-1]
+        if n>=m:
+            continue
+        segments=[((b-a)-(d-c),t,v) for (t,a,c),(v,b,d) in zip(series,series[1:])
+                  if b>=a and d>=c and timedelta(minutes=20)<=v-t<=timedelta(minutes=75)]
+        if segments and min(segments)[0]<0:
+            loss,t,v=min(segments)
+            checks.append(f'{channel}差距扩大最多在 {t:%H:%M}–{v:%H:%M}，该段少 {-loss} 单。')
+        if channel=='美团':
+            import fieldcheck
+            checks+=fieldcheck.facts(folder.parent.parent,name,str(at.date()),str(old.date()),at.hour*60+at.minute)
+    alert['checks']=checks
+    alert['asof']=str(at)

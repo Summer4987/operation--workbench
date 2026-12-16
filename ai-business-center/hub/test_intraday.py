@@ -48,6 +48,32 @@ class Watch(unittest.TestCase):
             (folder/'2026-12-08.jsonl').write_text(doc('2026-12-08','12:32',30))
             self.assertEqual(it.scan(folder,now,{},True)['days'],7)
 
+    def test_two_periods(self):
+        from unittest.mock import patch
+        now=datetime(2026,12,16,14,1)
+        def point(day,hour,n):
+            return now.replace(day=day,hour=hour),{'滨江':row(n//2,n-n//2)}
+        with TemporaryDirectory() as d, patch.object(it,'frame') as frame, patch.object(it,'snapshots') as snapshots:
+            folder=Path(d)
+            (folder/'latest.json').write_text('{}')
+            data={9:dict([point(9,13,47),point(9,14,49)]),
+                  15:dict([point(15,13,55),point(15,14,61)]),
+                  16:dict([point(16,13,38)])}
+            snapshots.side_effect=lambda f,day,direct:data[day.day]
+            def run(n):
+                frame.return_value=point(16,14,n)
+                return it.scan(folder,now,{},False)
+            a,=run(44)['alerts']
+            self.assertEqual((a['days'],a['orders'],a['trend']),(1,-17,'持续下滑'))
+            self.assertEqual(run(47)['alerts'][0]['trend'],'正在追回')
+            a,=run(38)['alerts']
+            self.assertEqual(len(a['history']),2)
+            self.assertEqual(run(61)['recovered'][0]['name'],'滨江')
+            del data[15][now.replace(day=15)]
+            self.assertTrue(run(61)['pending'])
+            self.assertFalse(run(61)['recovered'])
+            self.assertEqual(run(38)['alerts'][0]['days'],7)
+
     def test_close(self):
         import dispatch
         from unittest.mock import patch

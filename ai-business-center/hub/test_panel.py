@@ -78,6 +78,19 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
       draw()
     }''')
     assert '差距扩大' in page.inner_text('#business')
+    page.evaluate('''()=>{
+      const g=briefData.changes[0]
+      g.comparisons=[{days:1,base:'12-14 11:30',rows:[['清河',24,30,625,800]]},{days:7,base:g.base,rows:[['清河',24,26,625,700]]}]
+      g.alerts[0].days=1
+      g.alerts[0].trend='正在追回'
+      g.recovered=[{name:'滨江',history:[{days:7,time:'11:01',orders:-6,income:-160}]}]
+      draw()
+    }''')
+    text=page.inner_text('#business')
+    assert all(x in text for x in ['正在追回','较昨天','较上周同日','已恢复','11:01 首次触发'])
+    page.set_viewport_size(dict(width=375,height=810))
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.set_viewport_size(dict(width=1250,height=810))
     page.evaluate('''()=>{Object.assign(briefData.changes[0],{closing:true,closed:true,at:"20:01",base:"12-08 20:01"})
       briefData.changes.push({direct:true,closing:true,at:"19:31",stale:true,alerts:[]})
       draw()}''')
