@@ -73,10 +73,46 @@ def classify(texts):
     return issues
 
 
+def cache_key(texts, sources):
+    return hashlib.sha256(json.dumps([PROMPT, texts, sources], ensure_ascii=False).encode()).hexdigest()
+
+
+def archived_issues(data, folder, cache, texts, sources):
+    """Recheck the original evidence before linking a cached issue after lookback."""
+    from customer_message_data import project_scope
+    original = {'scopes': {}}
+    for file in (folder / 'captures').glob('*.json'):
+        raw = json.loads(file.read_text())
+        scope = raw['store'] + '|' + raw['platform']
+        original['scopes'][scope] = project_scope(raw, data['target_date'])
+    old_texts, old_sources = inputs(original)
+    if cache_key(old_texts, old_sources) != cache['key']:
+        return None
+
+    def identity(snapshot, source, lines):
+        scope, index = source
+        session = snapshot['scopes'][scope]['sessions'][index]
+        return scope, session.get('id'), tuple(lines)
+
+    matched = {}
+    for code, source in old_sources.items():
+        key = identity(original, source, old_texts[code])
+        if key[1]:
+            matched[key] = code if key not in matched else None
+    issues = {}
+    for code, source in sources.items():
+        previous = matched.get(identity(data, source, texts[code]))
+        if previous is None:
+            issues[source] = None  # Changed or new evidence requires manual review.
+        elif previous in cache['issues']:
+            issues[source] = cache['issues'][previous]
+    return issues
+
+
 def analysis(data, folder: Path, generate=False):
     """Never block publishing on model failure. Only the latest snapshot may incur a call."""
     texts, sources = inputs(data)
-    key = hashlib.sha256(json.dumps([PROMPT, texts, sources], ensure_ascii=False).encode()).hexdigest()
+    key = cache_key(texts, sources)
     file = folder / 'complaints.json'
     try:
         cache = json.loads(file.read_text())
@@ -86,6 +122,8 @@ def analysis(data, folder: Path, generate=False):
         issues = cache['issues']
     elif not texts:
         issues = {}
+    elif not generate and cache.get('key') and 'issues' in cache:
+        return archived_issues(data, folder, cache, texts, sources)
     elif not generate or (cache.get('key') == key and time.time() - cache.get('failed', 0) < 600):
         return None
     else:

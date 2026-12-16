@@ -591,6 +591,11 @@ def health_class(row: dict, avg_order_conversion: float) -> tuple[str, str]:
 
 
 STORE_SLUGS = {
+    "朝阳门店": "chaoyangmen",
+    "银泰城店": "yintaicheng",
+    "万象城店": "wanxiangcheng",
+    "金融城店": "jinrongcheng",
+    "保利中心店": "baolizhongxin",
     "安贞": "anzhen",
     "中关村": "zhongguancun",
     "清河": "qinghe",

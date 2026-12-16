@@ -27,13 +27,6 @@ LEGACY_ROOT = Path.home() / "Documents" / "New project" / "business-report-dashb
 LEGACY_CHAIN_RAW_DIR = LEGACY_ROOT / "data" / "raw"
 LEGACY_DIRECT_RAW_DIR = LEGACY_ROOT / "data" / "direct" / "raw"
 LEGACY_DATA_DIR = LEGACY_ROOT / "data"
-DIRECT_STORE_SLUGS = {
-    "朝阳门店": "chaoyangmen",
-    "银泰城店": "yintaicheng",
-    "万象城店": "wanxiangcheng",
-    "金融城店": "jinrongcheng",
-    "保利中心店": "baolizhongxin",
-}
 UNIFIED_COLUMNS = [
     "date",
     "platform",
@@ -220,7 +213,6 @@ def read_eleme_with_retry(path, config, alias_lookup):
 def process(eleme_path: Path | None = None, meituan_path: Path | None = None) -> dict:
     config = load_config()
     alias_lookup = base.build_alias_lookup(config)
-    base.STORE_SLUGS.update(DIRECT_STORE_SLUGS)
 
     fallback_records = []
     for path in sorted((DATA_DIR / "direct" / "business_fallback").glob("*.json")):

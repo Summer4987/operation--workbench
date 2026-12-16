@@ -304,7 +304,7 @@ if [[ "$DEPLOY_MODE" == "full" ]]; then
 
   ssh "${SSH_OPTS[@]}" "$SERVER" "mkdir -p '$REMOTE_DIR/business-report-dashboard/data'"
   if [[ "$PUBLISH_FRANCHISE_DAILY" == "1" ]]; then
-    rsync -az --delete \
+    rsync -az --delete --exclude='/direct-dashboard/' --exclude='/data/' \
       -e "ssh ${SSH_OPTS[*]}" \
       "$STAGE_DIR/business-report-dashboard/dashboard/" \
       "$SERVER:$REMOTE_DIR/business-report-dashboard/"
@@ -405,7 +405,7 @@ else
       "$SERVER:$REMOTE_DIR/data/"
   fi
   if [[ "$PUBLISH_FRANCHISE_DAILY" == "1" ]]; then
-    rsync -az --delete --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+    rsync -az --delete --exclude='/direct-dashboard/' --exclude='/data/' --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
       -e "ssh ${SSH_OPTS[*]}" \
       "$STAGE_DIR/business-report-dashboard/dashboard/" \
       "$SERVER:$REMOTE_DIR/business-report-dashboard/"

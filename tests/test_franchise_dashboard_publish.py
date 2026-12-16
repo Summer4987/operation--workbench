@@ -38,6 +38,13 @@ class FranchiseDashboardPublishTests(unittest.TestCase):
         dashboard.assert_called_once()
         stores.assert_called_once()
 
+    def test_standalone_renderer_and_nested_reports(self):
+        module = load_processor()
+        names = ("朝阳门店","银泰城店","万象城店","金融城店","保利中心店")
+        self.assertEqual([module.store_slug(n) for n in names],
+                         ["chaoyangmen","yintaicheng","wanxiangcheng","jinrongcheng","baolizhongxin"])
+        self.assertEqual(DEPLOY_SCRIPT.read_text().count("--exclude='/direct-dashboard/' --exclude='/data/'"), 2)
+
     def test_workbench_publish_regenerates_and_verifies_franchise_dashboard(self):
         script = DEPLOY_SCRIPT.read_text(encoding="utf-8")
 

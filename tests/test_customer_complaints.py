@@ -45,3 +45,25 @@ class ComplaintTests(unittest.TestCase):
         self.assertIn("淘宝闪购采集不完整", html)
         self.assertIn("漏送&lt;牛排&gt;", html)
         self.assertIn('data-case="0"', html)
+
+    def test_lookback_links_only_same_session_scope_and_evidence(self):
+        import json
+        import copy
+        scope = self.data['scopes']['甲|美团']
+        scope.update(store='甲', platform='美团')
+        scope['sessions'][0]['id'] = 'stable'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ai,'classify',return_value={'1':'漏牛排'}) as call:
+            folder = Path(tmp)
+            (folder/'captures').mkdir()
+            (folder/'captures'/'raw.json').write_text(json.dumps(scope))
+            ai.analysis(self.data, folder, generate=True)
+            updated = copy.deepcopy(self.data)
+            sessions = updated['scopes']['甲|美团']['sessions']
+            sessions.insert(0,dict(sessions[0], id='other'))
+            with patch('customer_message_data.project_scope',side_effect=lambda raw,day:raw):
+                self.assertEqual(ai.analysis(updated, folder), {('甲|美团',0):None, ('甲|美团',1):'漏牛排'})
+                sessions[1]['messages'][-1]['content']='换了内容'
+                self.assertIsNone(ai.analysis(updated,folder)[('甲|美团',1)])
+                (folder/'captures'/'raw.json').unlink()
+                self.assertIsNone(ai.analysis(updated,folder))
+            call.assert_called_once()
