@@ -379,7 +379,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.wait_for_selector('#business h2:has-text("同活动跨门店横向对比")')
     act_txt=page.inner_text('#business')
     assert '美团全时段追补' in act_txt and '清河' in act_txt and '+3.0 元' in act_txt
-    assert '淘宝爆红包追加（固定/智能）' in act_txt and '固定通用1元+新客1元' in act_txt
+    assert '淘宝爆单红包（含追加）' in act_txt and '追加：智能最高1.5元(1:1)；固定通用1元+新客1元' in act_txt
     click('减配送费')
     assert '美团商补/美补' in page.inner_text('#business') and '商¥4.1 / 美¥2' in page.inner_text('#business')
     click('店铺满减')

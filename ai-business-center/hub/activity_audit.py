@@ -39,18 +39,24 @@ def _format_configs(cfgs):
         ('manjian', '满减'),
         ('delivery_discount', '减配'),
         ('platform_voucher', '大券'),
-        ('platform_voucher_extra', '淘宝追补'),
         ('product_discount', '折扣'),
         ('fixed_price', '一口价'),
         ('new_customer', '新客'),
         ('coupon', '券/收藏'),
         ('quick_delivery', '急送'),
     ]
+    extra = cfgs.get('platform_voucher_extra')
+    extra_sum = extra.get('summary') if isinstance(extra, dict) else ''
     parts = []
     for key, label in order:
         item = cfgs.get(key)
         if isinstance(item, dict) and item.get('summary'):
-            parts.append(f"{label}：{item['summary']}")
+            val = item['summary']
+            if key == 'platform_voucher' and extra_sum:
+                val = f"{val} + 追加：{extra_sum}"
+            parts.append(f"{label}：{val}")
+    if extra_sum and not (isinstance(cfgs.get('platform_voucher'), dict) and cfgs['platform_voucher'].get('summary')):
+        parts.append(f"大券：追加：{extra_sum}")
     return '；'.join(parts)
 
 
@@ -290,6 +296,12 @@ def overview(root):
         elif (mt or {}).get('source') == 'meituan_direct' and not mt_pv:
             special_parts.append('独立账号实盘生效')
         mt_base = mt_pv.get('base_range') or ('独立账号(见实盘)' if (mt or {}).get('source') == 'meituan_direct' else '未采集')
+        ele_expire = _fmt_expire(ele_pv)
+        ele_extra_expire = _fmt_expire(ele_pve) if ele_pve else '—'
+        if ele_pve and ele_pve.get('end_date') and ele_pv.get('end_date') and ele_pve.get('end_date') != ele_pv.get('end_date'):
+            ele_expire_display = f"红包 {ele_pv['end_date']} / 追加 {ele_pve['end_date']}"
+        else:
+            ele_expire_display = ele_extra_expire if ele_pve else ele_expire
         voucher_rows.append({
             'store': s,
             'state': pair_state,
@@ -300,8 +312,8 @@ def overview(root):
             'eleVoucher': ele_pv.get('summary') or '未采集',
             'eleExtra': ele_pve.get('summary') or '无追加',
             'eleExtraAmount': round(ele_extra_amt, 2),
-            'eleExtraExpire': _fmt_expire(ele_pve) if ele_pve else '—',
-            'eleExpire': _fmt_expire(ele_pv),
+            'eleExtraExpire': ele_extra_expire,
+            'eleExpire': ele_expire_display,
             'note': '；'.join(all_notes[:2]) or '正常',
             'sortKey': (mt_topup or 0) + (mt_new_topup or 0) + ele_extra_amt,
         })

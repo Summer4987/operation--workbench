@@ -835,9 +835,9 @@ function activityBoard(b){
  const data=a.compare||{}
  const fmtYuan=v=>v==null?'—':(v===0?'0 元':'+'+fmt(v,1)+' 元')
  if(activityCompareTab==='voucher'){
-  sub(cmp,'默认按双平台券追补总力度从高到低排序。美团升级神券 2.0 追补公式：max(全时段门槛追补, 时段追补) + 新客追补；淘宝爆单红包在阶梯爆涨(5-22元)基础上叠加「固定追加 / 智能追加（括号内为商补:平台补）」。')
+  sub(cmp,'默认按双平台券追补总力度从高到低排序。美团升级神券 2.0 追补公式：max(全时段门槛追补, 时段追补) + 新客追补；淘宝爆单红包已与「固定追加 / 智能追加（括号内为商补:平台补）」合并展示。')
   grid(cmp,
-   ['门店','状态','美团基础档','美团全时段追补','美团新客追补','美团特殊补贴 / 实盘','淘宝爆单红包','淘宝爆红包追加（固定/智能）','淘宝追加到期'],
+   ['门店','状态','美团基础档','美团全时段追补','美团新客追补','美团特殊补贴 / 实盘','淘宝爆单红包（含追加）','淘宝到期'],
    (data.voucher||[]).map(r=>[
     td=>button(td,r.store+' ↗',()=>profile(r.store)),
     td=>stateTag(td,r.state),
@@ -845,9 +845,12 @@ function activityBoard(b){
     fmtYuan(r.mtTopup),
     fmtYuan(r.mtNewTopup),
     r.mtSpecial,
-    r.eleVoucher,
-    r.eleExtra||'无追加',
-    r.eleExtraExpire||r.eleExpire
+    td=>{
+     node(td,'div',r.eleVoucher||'—')
+     const ex=r.eleExtra&&r.eleExtra!=='无追加'?('追加：'+r.eleExtra):'追加：无'
+     node(td,r.eleExtra&&r.eleExtra!=='无追加'?'strong':'small',ex)
+    },
+    r.eleExpire
    ]))
  }else if(activityCompareTab==='delivery'){
   sub(cmp,'优先显示存在缺失或即将到期风险的门店，其余按美团立减额度从高到低排序。留意「未开自动延期」与平台补贴拆分。')
@@ -900,7 +903,7 @@ function activityBoard(b){
  // 4. 全门店 16 店活动在线总表
  const mat=fold(b,'全品牌 16 店活动总览表（异常店排最前）',false)
  grid(mat,
-  ['门店','在线状态','美团神券 / 追补','美团减配','淘宝大券','淘宝减配','状态与提醒'],
+  ['门店','在线状态','美团神券 / 追补','美团减配','淘宝爆单红包（含追加）','淘宝减配','状态与提醒'],
   (a.matrix||[]).map(r=>[
    td=>button(td,r.store+' ↗',()=>profile(r.store)),
    td=>stateTag(td,r.state),
