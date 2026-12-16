@@ -284,12 +284,12 @@ const labelsMetric={income:'收入',orders:'订单',profit:'订单毛利',spend:
 const embedded=window.self!==window.top
 const shellMode=embedded&&new URLSearchParams(location.search).get('shell')==='1'
 const hashVal=()=>location.hash||''
-let embedMode=hashVal()==='#embed-today'?'today':hashVal()==='#embed-recap'?'recap':''
+let embedMode=hashVal()==='#embed-today'?'today':hashVal()==='#embed-today-issues'?'today-issues':hashVal()==='#embed-today-promo'?'today-promo':hashVal()==='#embed-recap'?'recap':''
 if(embedded)document.body.classList.add('in-workbench')
 if(embedMode)document.body.classList.add('in-embed')
 else if(shellMode)document.body.classList.add('in-unified-shell')
 const hashTabMap={'#tab=门店':'门店','#tab=活动':'活动','#tab=协作':'协作','#tab=决策追踪':'决策追踪','#tools':'技能中心'}
-if(embedMode==='today')tab='今日'
+if(embedMode.startsWith('today'))tab='今日'
 else if(embedMode==='recap')tab='复盘'
 else if(hashTabMap[hashVal()])tab=hashTabMap[hashVal()]
 function notifyParent(msg){
@@ -505,9 +505,10 @@ function promotionReview(b,r){
    if(!low.length&&!high.length)sub(box,'各店消耗与预算基本一致。')
    renderPromoCompactSummary(box,high,'消耗超预算',true,yuan)
    renderPromoCompactSummary(box,low,'消耗未达预算（有盈余）',false,yuan)
-   const gridFold=fold(box,'展开'+p+'分门店消耗一览（'+(x.rows.length+(x.excluded?.length||0))+' 店）')
+   const promoDedicated=embedMode==='today-promo'
+   const gridFold=fold(box,'展开'+p+'分门店消耗一览（'+(x.rows.length+(x.excluded?.length||0))+' 店）',promoDedicated)
    renderSpendGrid(gridFold,[...x.rows,...(x.excluded||[])],yuan)
-   const detail=fold(box,'展开'+p+'逐店原因、建议与消耗明细表')
+   const detail=fold(box,'展开'+p+'逐店原因、建议与消耗明细表',promoDedicated&&(high.length+low.length)<=6)
    renderPromoReasonGroup(detail,high,'消耗超预算 · 逐店原因与建议',true,yuan)
    renderPromoReasonGroup(detail,low,'消耗未达预算（有盈余）· 逐店原因与建议',false,yuan)
    grid(detail,['门店','实际消耗','预算','差额','调价次数','情况','时间'],x.rows.map(a=>[a.name,yuan(a.spend),yuan(a.plan),(a.gap>0?'+':'')+yuan(a.gap),a.edits??'—',a.label,a.at]))
@@ -549,7 +550,7 @@ function promotionHome(b,reports={}){
    node(box,'div',(gap===0?'与预算持平':(gap<0?'较预算有盈余 ':'较预算超支 ')+yuan(Math.abs(gap))+' 元')+' · '+fast.length+' 家超预算，'+slow.length+' 家有盈余','promo-summary')
    renderPromoCompactSummary(box,fast,'消耗超预算',true,yuan)
    renderPromoCompactSummary(box,slow,'消耗未达预算（有盈余）',false,yuan)
-   const gridFold=fold(box,'展开'+platform+'分门店消耗一览（'+rows.length+' 店）')
+   const gridFold=fold(box,'展开'+platform+'分门店消耗一览（'+rows.length+' 店）',embedMode==='today-promo')
    renderSpendGrid(gridFold,rows,yuan)
   }else sub(box,stale?'暂时没有新数据，展开可以看上次的记录。':'现在没有正在推广的门店。')
   if(paused.length)node(box,'div','已暂停：'+paused.map(x=>x.name).join('、'),'sub promo-meta')
@@ -685,7 +686,7 @@ function dailyHome(b){
  const {today,day,live:l={},chat:c={},direct={},franchise={}}=briefData
  if(!today){node(b,'p','经营数据暂时无法读取，请刷新。','neg');return}
  const dateTime=s=>s?.slice(5,16).replace('T',' ')||'未更新'
- const isEmbedToday=embedMode==='today'
+ const isEmbedToday=embedMode.startsWith('today')
  const isEmbedRecap=embedMode==='recap'
  if(!isEmbedToday&&!isEmbedRecap){
   const top=node(b,'div','','section-head')
@@ -738,8 +739,14 @@ function dailyHome(b){
   }
  }
  if(tab==='今日'){
+  if(embedMode==='today-promo'){
+   briefData.recap?promotionReview(b,briefData.recap):promotionHome(b,briefData.promotion)
+   return
+  }
   changesHome(b,briefData.changes||[])
-  briefData.recap?promotionReview(b,briefData.recap):promotionHome(b,briefData.promotion)
+  if(embedMode!=='today-issues'){
+   briefData.recap?promotionReview(b,briefData.recap):promotionHome(b,briefData.promotion)
+  }
   activityStatusHome(b)
   return
  }
@@ -748,24 +755,26 @@ function dailyHome(b){
  const chats=c.rows||[]
  const covered=(direct.count||0)+(franchise.count||0)
 
- // 1. Top priority: Store operational重点问题（不再被差评原文淹没）
- const summary=panel(b,'')
- const sumHead=node(summary,'div','','card-head')
- node(sumHead,'h2',day.slice(5)+' · 门店重点问题与行动建议')
- if(y){
-  button(sumHead,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
-  const dayAlerts=(board.alerts||[]).filter(a=>a.day===day)
-  if(!dayAlerts.length)sub(summary,'昨日各门店未触发订单大幅下滑、负毛利或单均暴跌预警；可切到「看门店」查看全品牌 14 天联合趋势。')
-  for(const a of dayAlerts){
-   const r=node(summary,'div','','issue-card')
-   const head=line(r,true)
-   const titleGroup=line(head)
-   button(titleGroup,a.store+' · '+a.platform,()=>profile(a.store),'link store-title')
-   if(a.title)node(titleGroup,'span',plain(a.title),'tag gold')
-   if(a.task)button(head,'查看调查任务',()=>refresh(a.task,true),'link')
-   finding(r,a)
-  }
- }else sub(summary,'昨天的报表还没到。')
+ // 1. Top priority: Store operational重点问题（独立模式显示；嵌入外层经营复盘时跳过，避免与经营复盘总览重复）
+ if(!isEmbedRecap){
+  const summary=panel(b,'')
+  const sumHead=node(summary,'div','','card-head')
+  node(sumHead,'h2',day.slice(5)+' · 门店重点问题与行动建议')
+  if(y){
+   button(sumHead,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
+   const dayAlerts=(board.alerts||[]).filter(a=>a.day===day)
+   if(!dayAlerts.length)sub(summary,'昨日各门店未触发订单大幅下滑、负毛利或单均暴跌预警；可切到「看门店」查看全品牌 14 天联合趋势。')
+   for(const a of dayAlerts){
+    const r=node(summary,'div','','issue-card')
+    const head=line(r,true)
+    const titleGroup=line(head)
+    button(titleGroup,a.store+' · '+a.platform,()=>profile(a.store),'link store-title')
+    if(a.title)node(titleGroup,'span',plain(a.title),'tag gold')
+    if(a.task)button(head,'查看调查任务',()=>refresh(a.task,true),'link')
+    finding(r,a)
+   }
+  }else sub(summary,'昨天的报表还没到。')
+ }
 
  // 2. Concise grouped feedback digest (发生了什么 + 建议怎么做; 原文默认收起，看细节去原看板)
  const fbBox=panel(b,'')

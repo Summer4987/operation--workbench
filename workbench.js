@@ -60,14 +60,39 @@ function applyRecapMode() {
   }
 }
 
+let homeMainTab = "issues";
+function applyHomeMainTab() {
+  const panes = {
+    issues: document.getElementById("homeTabIssues"),
+    promo: document.getElementById("homeTabPromo"),
+    stores: document.getElementById("homeTabStores"),
+    week: document.getElementById("homeTabWeek"),
+  };
+  if (homeMainTab === "promo" && !isOwnerAccount) homeMainTab = "issues";
+  for (const [k, el] of Object.entries(panes)) {
+    if (el) el.hidden = k !== homeMainTab;
+  }
+  document.querySelectorAll("[data-home-tab]").forEach((btn) => {
+    const active = btn.dataset.homeTab === homeMainTab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  if (isOwnerAccount) {
+    if (homeMainTab === "issues") {
+      const f = document.getElementById("homeAiFrame");
+      if (f && !f.getAttribute("src") && f.dataset.embedSrc) f.src = resolveEmbeddedUrl(f.dataset.embedSrc);
+    } else if (homeMainTab === "promo") {
+      const f = document.getElementById("homeAiPromoFrame");
+      if (f && !f.getAttribute("src") && f.dataset.embedSrc) f.src = resolveEmbeddedUrl(f.dataset.embedSrc);
+    }
+  }
+}
+
 function loadOwnerEmbedFrames() {
   if (!isOwnerAccount) return;
   const activeHash = window.location.hash.replace("#", "") || "home";
   if (activeHash === "home") {
-    const frame = document.getElementById("homeAiFrame");
-    if (frame && !frame.getAttribute("src") && frame.dataset.embedSrc) {
-      frame.src = resolveEmbeddedUrl(frame.dataset.embedSrc);
-    }
+    applyHomeMainTab();
   } else if (activeHash === "business-recap") {
     applyRecapMode();
   }
@@ -108,7 +133,8 @@ async function detectOwnerAccess() {
 window.addEventListener("message", (event) => {
   if (event.origin !== window.location.origin || !event.data || typeof event.data !== "object") return;
   if (event.data.type === "xiong-hub-height") {
-    const id = event.data.mode === "today" ? "homeAiFrame" : event.data.mode === "recap" ? "recapAiFrame" : "";
+    const map = { today: "homeAiFrame", "today-issues": "homeAiFrame", "today-promo": "homeAiPromoFrame", recap: "recapAiFrame" };
+    const id = map[event.data.mode] || "";
     const frame = id ? document.getElementById(id) : null;
     if (frame && Number(event.data.height) > 100) {
       frame.style.height = `${Math.ceil(Number(event.data.height)) + 16}px`;
@@ -2672,7 +2698,15 @@ function bindInteractiveControls() {
   closeBtn?.addEventListener("click", closeMobileSidebar);
   backdrop?.addEventListener("click", closeMobileSidebar);
 
-  // Home focus tabs (2nd screen: store table OR 7-day comparison in one card)
+  // Home main tabs (keeps Today within 1.5 screens: Issues | Promo Spend | Store Ranking | 7-Day Compare)
+  document.querySelectorAll("[data-home-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      homeMainTab = btn.dataset.homeTab || "issues";
+      applyHomeMainTab();
+    });
+  });
+
+  // Home store ranking sub-filters
   document.querySelectorAll("[data-home-focus]").forEach((btn) => {
     btn.addEventListener("click", () => {
       homeFocusTab = btn.dataset.homeFocus || "top";
@@ -2680,12 +2714,7 @@ function bindInteractiveControls() {
         b.classList.toggle("active", b === btn);
         b.setAttribute("aria-pressed", String(b === btn));
       });
-      const focusBody = document.getElementById("homeFocusBody");
-      const weekBody = document.getElementById("homeWeekBrief");
-      const showWeek = homeFocusTab === "week";
-      if (focusBody) focusBody.hidden = showWeek;
-      if (weekBody) weekBody.hidden = !showWeek;
-      if (!showWeek) renderHomeDashboard();
+      renderHomeDashboard();
     });
   });
 

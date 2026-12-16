@@ -1922,8 +1922,10 @@ h1, h2, h3, p {
 .embedded-ai-panel {margin-top:4px}
 .embedded-ai-panel[hidden] {display:none!important}
 .auto-embed-frame {width:100%;min-height:180px;height:360px;border:0;display:block;background:transparent}
-.recap-mode-bar {display:flex;align-items:center;justify-content:flex-start;margin-bottom:12px}
-.recap-mode-bar[hidden] {display:none!important}
+.recap-mode-bar,.home-tab-bar {display:flex;align-items:center;justify-content:flex-start;margin:2px 0 4px}
+.recap-mode-bar[hidden],.home-tab-bar[hidden],.home-tab-pane[hidden] {display:none!important}
+.home-tab-pane {display:flex;flex-direction:column;gap:14px}
+.home-tab-bar .seg-tabs button[hidden] {display:none!important}
 .quick-centers[hidden] {display:none!important}
 @media(max-width:900px){
  .topbar:has(.workspace-switch:not([hidden])) {display:grid;grid-template-columns:1fr auto;gap:9px;align-items:center}

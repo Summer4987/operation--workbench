@@ -74,11 +74,27 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'), (href, width)
             assert p.locator('.nav a.active').first.get_attribute('href') == '#home'
 
-        # Verify embedded AI Today panel renders on #home without duplicate nav
+        # Verify Today 4-tab layout: Issues | Promo Spend | Store Ranking | 7-Day Compare
         p.wait_for_selector('#homeAiLive:visible')
         home_ai = p.frame_locator('#homeAiFrame')
         home_ai.locator('#business:has-text("今天订单变化明显的店")').wait_for()
         assert home_ai.locator('#sections').is_hidden()
+        p.locator('[data-home-tab="promo"]').click()
+        p.wait_for_selector('#homeTabPromo:visible')
+        p.frame_locator('#homeAiPromoFrame').locator('#business:has-text("推广消耗")').wait_for()
+        p.locator('[data-home-tab="stores"]').click()
+        p.wait_for_selector('#homeTabStores:visible')
+        p.locator('[data-home-tab="week"]').click()
+        p.wait_for_selector('#homeTabWeek:visible')
+        p.locator('[data-home-tab="issues"]').click()
+
+        # Verify Business Recap second tab only shows feedback digest (no duplicate store issues)
+        p.locator('.workspace-switch a[href="#business-recap"]').click()
+        p.wait_for_selector('#recapModeBar:visible')
+        p.locator('[data-recap-mode="ai"]').click()
+        recap_ai = p.frame_locator('#recapAiFrame')
+        recap_ai.locator('#business:has-text("顾客投诉与中差评归类简报")').wait_for()
+        assert '门店重点问题与行动建议' not in recap_ai.locator('#business').inner_text()
 
         # Verify Tool Warehouse (#skills) under 小工具仓库
         p.goto(base + '#skills')
