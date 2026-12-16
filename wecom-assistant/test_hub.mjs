@@ -28,3 +28,18 @@ test('Antigravity 私聊仅在授权后读取匹配背景',async()=>{
   assert.equal((await hubAnswer(b,{WECOM_MEMORY_MODEL_CONSENT:'1'},null,py)).text,'Antigravity 只读分析\n3');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('个人微信私聊支持待办核对与完成回复，空输出自动回落中枢',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hub-todo-'));
+ try{
+  const hubPy=path.join(dir,'hub.py');
+  fs.writeFileSync(hubPy,'import json\nprint(json.dumps({"text":"来自中枢"}))');
+  const helperPy=path.join(dir,'brief.py');
+  fs.writeFileSync(helperPy,'import sys\nq=sys.stdin.read().strip()\nif q in ("核对","留 1 3，2 已完成","完成 1"):\n print("已处理:"+q)\n');
+  assert.equal((await hubAnswer({channel:'external',text:'核对'},{},null,hubPy,helperPy)).text,'已处理:核对');
+  assert.equal((await hubAnswer({channel:'external',text:'留 1 3，2 已完成'},{},null,hubPy,helperPy)).text,'已处理:留 1 3，2 已完成');
+  assert.equal((await hubAnswer({channel:'external',text:'完成 1'},{},null,hubPy,helperPy)).text,'已处理:完成 1');
+  assert.equal((await hubAnswer({channel:'external',text:'忽略 99'},{},null,hubPy,helperPy)).text,'来自中枢');
+  assert.equal((await hubAnswer({channel:'external',text:'值守：完成 1'},{},null,hubPy,helperPy)).text,'来自中枢');
+  assert.deepEqual(await hubAnswer({channel:'group',text:'核对'},{},null,hubPy,helperPy),{});
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

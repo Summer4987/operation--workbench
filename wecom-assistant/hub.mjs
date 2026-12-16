@@ -7,12 +7,19 @@ import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {llm,settings} from './core.mjs';
 
-export async function hubAnswer(payload,config=settings(),call=llm,entry=path.join(os.homedir(),'Library/Application Support/xiong-operation/hub-release/ai-business-center/hub/hub.py')){
+const PERSONAL_QUERY_RE=/待办|日程|行程|约了|答应|遗漏|忘记处理|安排了什么|有什么安排|要去哪里|去哪|有什么事|查记忆|回忆|上次.*(?:价格|谈|说)|微信记录|极米记得/;
+const PERSONAL_REVIEW_RE=/^(?:请|帮我)?(?:查看|看看|看下|打开)?(?:微信)?(?:待办)?(?:核对|待确认|候选|待核对)(?:一下|清单|列表|待办|事项)?[？?。!]?$|核对待办|候选待办|待确认待办/;
+const PERSONAL_TRIAGE_RE=/(?:^|[，,；;。 ])(?:只?留|保留|确认|加入待办|加入|忽略|删掉?|删除|取消|不要|去掉|完成|已完成|办完了?|搞定了?|做好了?|已处理|销项)(?:了)?\s*[0-9一二三四五六七八九十]|[0-9一二三四五六七八九十]\s*(?:号|项)?\s*(?:只?留|保留|确认|是真的|是待办|加入待办|加入|还没完成|没完成|未完成|忽略|不是待办|删掉?|删除|不要|去掉|取消|已完成|完成了?|办完了?|搞定了?|做好了?|已处理)|^(?:全部|全都|全|都)(?:保留|留|确认|忽略|不要|完成|已完成|办完|搞定)(?:了)?[。!]?$/;
+
+export async function hubAnswer(payload,config=settings(),call=llm,entry=path.join(os.homedir(),'Library/Application Support/xiong-operation/hub-release/ai-business-center/hub/hub.py'),helper=path.join(os.homedir(),'Library/Application Support/xiong-operation/daily-memory-release/tools/daily_memory/brief.py')){
   if(!['external','owner','official'].includes(payload.channel)) return {};
   // The external route is the independently verified personal WeChat private chat.
-  if(payload.channel==='external' && !/^(值守|记住|建个|新建|创建|增加|Antigravity|反重力)/i.test(payload.text.trim()) &&
-     /待办|日程|行程|约了|答应|遗漏|忘记处理|安排了什么|有什么安排|要去哪里|去哪|有什么事|查记忆|回忆|上次.*(?:价格|谈|说)|微信记录|极米记得/.test(payload.text)){
-    const helper=path.join(os.homedir(),'Library/Application Support/xiong-operation/daily-memory-release/tools/daily_memory/brief.py');
+  const trimmed=String(payload.text||'').trim();
+  const isPersonal=payload.channel==='external'
+    && !/^(值守|记住|建个|新建|创建|增加|Antigravity|反重力|DeepSeek)/i.test(trimmed)
+    && !/\bT[0-9A-F]{10}\b/i.test(trimmed)
+    && (PERSONAL_QUERY_RE.test(trimmed) || PERSONAL_REVIEW_RE.test(trimmed) || PERSONAL_TRIAGE_RE.test(trimmed));
+  if(isPersonal){
     if(fs.existsSync(helper)){
       try{
         const job=promisify(execFile)('/usr/bin/python3',['-B',helper,'ask'],{timeout:30000,maxBuffer:32768});
