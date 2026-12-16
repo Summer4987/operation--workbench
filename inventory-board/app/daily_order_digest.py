@@ -1,6 +1,6 @@
-"""15:30 daily-supply order digest: one Excel for the 24 hours ending at 15:00.
+"""15:30 daily-supply order digest: one Excel for the 24 hours ending at 15:30.
 
-Window: previous day 15:00 (inclusive) to today 15:00 (exclusive), Beijing time.
+Window: previous day 15:30 (inclusive) to today 15:30 (exclusive), Beijing time.
 Source of truth: successful cloud_order outbound imports, minus orders later cancelled
 by scripts/cancel_outbound_order.py ("取消恢复-<原文件名>"). Each order's own workbook is
 read back, so the digest carries exactly the rows that were sent to stock.
@@ -25,7 +25,7 @@ CANCEL_PREFIX = "取消恢复-"
 
 def window(now: datetime | None = None) -> tuple[datetime, datetime]:
     now = (now or datetime.now().astimezone())
-    end = now.replace(hour=15, minute=0, second=0, microsecond=0)
+    end = now.replace(hour=15, minute=30, second=0, microsecond=0)
     if now < end:
         end -= timedelta(days=1)
     return end - timedelta(days=1), end
@@ -71,7 +71,7 @@ def _lines(order: dict, output_dir: Path) -> list[OrderLine]:
         lines.append(OrderLine(
             store_name=order["store_name"], sku=sku, product_name=str(values[1] or ""), spec=str(values[2] or ""),
             unit=str(values[3] or ""), warehouse="", quantity=quantity, address=str(values[5] or ""),
-            contact=str(values[6] or ""), phone=str(values[7] or ""), source_text="15:00日配汇总"))
+            contact=str(values[6] or ""), phone=str(values[7] or ""), source_text="15:30日配汇总"))
     return lines
 
 
@@ -99,7 +99,7 @@ def build(now: datetime | None = None, output_dir: Path = OUTPUT_DIR, template_p
             text += f"\n注意：{len(missing)} 单的原始文件缺失，请人工核对。"
         return {"status": "empty", "text": text, "orders": len(orders), "missing": missing}
     generated = _generate_outbound_order_from_lines(lines, [], template_path, output_dir)
-    filename = f"熊小小日配汇总_{end:%Y%m%d}_1500.xlsx"
+    filename = f"熊小小订单模板_{end:%Y%m%d_%H%M}.xlsx"
     final = output_dir / filename
     shutil.move(generated["file"], final)
     text = "\n".join([

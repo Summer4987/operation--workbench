@@ -2129,7 +2129,7 @@ def _notify_order_submit(result: dict, filename: str, download_url: str = "", fi
 
 
 def send_daily_order_digest(now: datetime | None = None) -> dict:
-    """15:30 job: one Excel for all 日配 orders since yesterday 15:00, to the robot group and the backup group."""
+    """15:30 job: one Excel for all 日配 orders since yesterday 15:30, to the robot group and the backup group."""
     digest = daily_order_digest.build(now)
     text = digest["text"]
     file_url = ""

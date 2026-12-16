@@ -20,17 +20,26 @@ def load_window():
 
 
 class DigestWindowTests(unittest.TestCase):
-    def test_run_at_1500_covers_previous_24h(self):
+    def test_run_at_1530_covers_previous_24h(self):
         window = load_window()
-        start, end = window(datetime(2026, 12, 2, 15, 0, 5, tzinfo=CST))
-        self.assertEqual(end, datetime(2026, 12, 2, 15, 0, tzinfo=CST))
-        self.assertEqual(start, datetime(2026, 12, 1, 15, 0, tzinfo=CST))
+        start, end = window(datetime(2026, 12, 2, 15, 30, 0, tzinfo=CST))
+        self.assertEqual(end, datetime(2026, 12, 2, 15, 30, tzinfo=CST))
+        self.assertEqual(start, datetime(2026, 12, 1, 15, 30, tzinfo=CST))
 
-    def test_before_1500_uses_yesterdays_window(self):
+    def test_before_1530_uses_yesterdays_window(self):
         window = load_window()
-        start, end = window(datetime(2026, 12, 2, 9, 0, tzinfo=CST))
-        self.assertEqual(end, datetime(2026, 12, 1, 15, 0, tzinfo=CST))
-        self.assertEqual(start, datetime(2026, 11, 30, 15, 0, tzinfo=CST))
+        start, end = window(datetime(2026, 12, 2, 15, 29, tzinfo=CST))
+        self.assertEqual(end, datetime(2026, 12, 1, 15, 30, tzinfo=CST))
+        self.assertEqual(start, datetime(2026, 11, 30, 15, 30, tzinfo=CST))
+
+
+    def test_early_service_start_does_not_send_previous_digest(self):
+        spec = importlib.util.spec_from_file_location("entry", ROOT / "inventory-board/scripts/send_daily_order_digest.py")
+        entry = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(entry)
+        entry.datetime = types.SimpleNamespace(now=lambda tz: datetime(2026, 12, 16, 15, 29, 59, tzinfo=tz))
+        entry.service = lambda prop: self.fail("early run accessed service")
+        entry.main()
 
 
 if __name__ == "__main__":
