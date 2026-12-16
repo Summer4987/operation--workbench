@@ -31,6 +31,7 @@ RUNTIME = Path.home() / "Library/Application Support/xiong-operation/production"
 COST_INPUT = RUNTIME.parent / "order-margin-inputs/20261127.json"
 COST_ADDITIONS = SOURCE / "config/order_margin_cost_additions.json"
 CORN_JUICE_COST = Decimal("5")
+HALF_AVOCADO_COST = Decimal("4")
 TZ = ZoneInfo("Asia/Shanghai")
 NEW_STORES_START = "2026-11-30"
 NEW_STORES = {"光谷店": "franchise", "万松园店": "franchise", "五一广场店": "franchise"}
@@ -78,7 +79,7 @@ class Costs:
             additional_groups = additions["groups"]
             version.update(b"\0")
             version.update(COST_ADDITIONS.read_bytes())
-        version.update(f"\0玉米汁={CORN_JUICE_COST}".encode())
+        version.update(f"\0玉米汁={CORN_JUICE_COST}\0牛油果半颗={HALF_AVOCADO_COST}".encode())
         self.version = version.hexdigest()[:12]
         self.lookups = {}
         for group, size in (("direct", 37), ("company", 36), ("franchise", 36)):
@@ -99,6 +100,8 @@ class Costs:
         match = plain(name)
         if "玉米汁" in match:
             return CORN_JUICE_COST
+        if "牛油果半颗" in match or "半颗牛油果" in match:
+            return HALF_AVOCADO_COST
         # 选购指南是菜单说明，各门店均按零成本计入订单。
         if match in {"牛排饭选购指南", "牛排饭选购指南⬇"}:
             return Decimal(0)

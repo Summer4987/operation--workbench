@@ -67,3 +67,19 @@ x2
             compute(fee, "14.00")
         with self.assertRaises(ValueError):
             compute("其他支出\n未知\n", "14.00")
+
+    def test_half_avocado_uniform_cost(self):
+        costs = daily.Costs.__new__(daily.Costs)
+        costs.lookups = {
+            group: (
+                {"牛油果泡菜牛排饭": daily.Decimal("15.56")},
+                {"牛油果泡菜牛排饭": daily.Decimal("15.56")},
+                [(daily.plain("牛油果泡菜牛排饭"), "牛油果泡菜牛排饭", daily.Decimal("15.56"))],
+                {daily.plain("牛油果泡菜牛排饭"): daily.Decimal("15.56")},
+            )
+            for group in set(daily.STORES.values())
+        }
+        for store in daily.STORES:
+            for name in ["牛油果半颗", "牛油果（半颗）", "牛油果(半颗)", "加一份牛油果半颗", "半颗牛油果"]:
+                self.assertEqual(costs.unit(name, store), 4)
+            self.assertEqual(costs.unit("牛油果泡菜牛排饭", store), daily.Decimal("15.56"))
