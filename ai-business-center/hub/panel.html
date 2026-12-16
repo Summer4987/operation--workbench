@@ -192,6 +192,31 @@ td button:hover,.link:hover{background:transparent;color:var(--brand-hover);text
 .plan-list li{margin:4px 0}
 .plan-guard{font-size:12px;line-height:1.5;color:var(--muted);border-top:1px solid var(--line-soft);padding-top:8px;margin-top:auto}
 .perf-cell{font-size:12px;color:var(--ink-2);line-height:1.45;white-space:normal;min-width:155px;text-align:left}
+#toolbox{background:var(--surface);color:var(--muted);border-color:var(--line);padding:6px 11px;min-height:32px;font-size:12.5px;box-shadow:var(--shadow-xs)}
+#toolbox:hover,#toolbox.active{border-color:var(--brand);color:var(--brand);background:var(--brand-soft)}
+.spend-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0 8px}
+.spend-chip{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;gap:2px;cursor:pointer;text-align:left;min-width:0;transition:border-color .15s ease}
+.spend-chip:hover{border-color:var(--brand);background:var(--brand-soft)}
+.spend-chip .sc-top{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px}
+.spend-chip .sc-name{font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spend-chip .sc-val{font-size:11.5px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spend-chip.is-over{border-left:3px solid var(--amber);background:#fffdf5}
+.spend-chip.is-under{border-left:3px solid var(--red);background:#fff9f9}
+.spend-chip.is-ok{border-left:3px solid var(--ok)}
+.spend-chip.is-muted{opacity:.72;background:var(--surface-2)}
+.reason-list{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.reason-item{padding:8px 11px;border-radius:8px;font-size:12.5px;line-height:1.52;border:1px solid var(--red-line);border-left:3px solid var(--red);background:var(--red-soft);color:var(--ink)}
+.reason-item.is-over{border-color:var(--amber-line);border-left-color:var(--amber);background:var(--amber-soft)}
+.reason-item strong{color:var(--ink);font-weight:700}
+.reason-item .ri-plan{display:block;color:var(--ink-2);margin-top:2px}
+.ops-strip{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}
+.ops-pill{font-size:12px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:3px 8px;line-height:1.45}
+.partial-card{padding:10px 13px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line);border-left:3.5px solid var(--brand);margin:8px 0 12px;font-size:13px;line-height:1.58}
+.partial-card strong{color:var(--ink)}
+.brief-cell{font-size:12.5px;line-height:1.48;white-space:normal;min-width:190px;text-align:left}
+.brief-cell .bc-line{color:var(--ink-2);font-size:12px;margin-top:3px}
+.filter-pills{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 10px}
+.filter-pills button{min-height:30px;padding:4px 10px;font-size:12.5px}
 
 dialog input[type=date]{appearance:none;min-height:38px}
 #flow .row,#modal .row{position:sticky;bottom:-24px;background:var(--surface);border-top:1px solid var(--line-soft);padding:12px 0 4px;margin-top:14px;justify-content:flex-end}
@@ -208,6 +233,7 @@ label input[type=checkbox]{display:inline;width:auto;margin-right:8px}
  .money{grid-template-columns:1fr 1fr;gap:10px}
  .promoCols{grid-template-columns:minmax(0,1fr)}
  .plan-grid{grid-template-columns:minmax(0,1fr)}
+ .spend-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .joint-bars{gap:3px}
  .jbar .roi-pill{font-size:9px;padding:1px 2px}
  .jbar small{font-size:10px}
@@ -250,7 +276,8 @@ const labelsMetric={income:'收入',orders:'订单',profit:'订单毛利',spend:
 const embedded=window.self!==window.top
 if(embedded)document.body.classList.add('in-workbench')
 let teamData={},director={},storeView='',ledgerOpen=false,analysisOpen=false
-let store='',period=30,channelFilter='全部',costProvider='全部',activityCompareTab='voucher',storePlatTab=''
+let store='',period=30,channelFilter='全部',costProvider='全部',activityCompareTab='voucher',storePlatTab='',storeBriefFilter='全部'
+if($('toolbox'))$('toolbox').onclick=()=>go('技能中心')
 const fmt=(x,n=0)=>x==null?'—':Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n})
 const percent=x=>x==null?'—':(x>0?'+':'')+fmt(x,1)+'%'
 const delta=(a,b)=>a!=null&&b>0?(a/b-1)*100:null
@@ -286,8 +313,8 @@ function profile(name){
 }
 function ledger(name){
  if(board.profiles.some(x=>x.store===name)){store=name;storeView=name}
- ledgerOpen=true;go('门店')
- $('ledger').scrollIntoView()
+ ledgerOpen=true;go('技能中心')
+ setTimeout(()=>$('ledger')?.scrollIntoView({block:'start'}),30)
 }
 const openPromo=new Set()
 function openBoard(hash){
@@ -332,11 +359,42 @@ function nextAction(p,w){
 function promoBoxClass(platform){
  return 'promoBox '+(platform==='美团'?'platform-mt':platform==='淘宝闪购'?'platform-el':'')
 }
+function renderSpendGrid(box,rows,yuan){
+ if(!rows||!rows.length)return
+ const gridWrap=node(box,'div','','spend-grid')
+ for(const x of rows){
+  const isMuted=x.gap==null
+  const cls=isMuted?'is-muted':x.gap>=500?'is-over':x.gap<=-500?'is-under':'is-ok'
+  const chip=node(gridWrap,'button','','spend-chip '+cls)
+  chip.type='button'
+  chip.onclick=()=>profile(x.name)
+  const top=node(chip,'div','','sc-top')
+  node(top,'span',x.name,'sc-name')
+  const gapStr=isMuted?x.label:(x.gap>=500?'超¥'+yuan(x.gap):x.gap<=-500?'余¥'+yuan(Math.abs(x.gap)):'达标')
+  node(top,'small',gapStr,x.gap<=-500?'neg':x.gap>=500?'':'pos')
+  node(chip,'div',x.spend!=null?'¥'+yuan(x.spend)+(x.plan?' / ¥'+yuan(x.plan):''):'—','sc-val')
+ }
+}
+function renderPromoReasonGroup(box,list,title,isOver,yuan){
+ if(!list.length)return
+ const wrap=node(box,'div','','reason-list')
+ node(wrap,'strong',title+'（'+list.length+' 家）')
+ for(const a of list){
+  const item=node(wrap,'div','','reason-item'+(isOver?' is-over':''))
+  const head=line(item,true)
+  button(head,a.name+' · '+(isOver?'超预算 ¥':'有盈余 ¥')+yuan(Math.abs(a.gap)),()=>profile(a.name),'link')
+  if(a.spend!=null&&a.plan)node(head,'small','已消耗 ¥'+yuan(a.spend)+' / 预算 ¥'+yuan(a.plan))
+  const reason=a.aiReason||a.assignment?.finding||promoAction(a)
+  const plan=a.aiPlan||a.assignment?.plan||''
+  node(item,'div','原因：'+plain(reason))
+  if(plan)node(item,'span','建议：'+plain(plan),'ri-plan')
+ }
+}
 function promotionReview(b,r){
  const lunch=r.meal==='lunch',meal=lunch?'午餐':'晚餐'
- const area=panel(b,r.day.slice(5)+' · '+meal+'推广复盘')
+ const area=panel(b,r.day.slice(5)+' · '+meal+'推广消耗复盘')
  sub(area,(r.at?r.at+' 出的最终结果':'餐段刚结束的临时数据，'+(lunch?'13:15':'20:15')+' 出最终结果')+
-  (lunch?' · 统计整个午餐的花费':' · 晚餐只算午餐结束后新花的钱（含下午）'))
+  (lunch?' · 统计整个午餐的消耗与预算':' · 晚餐只算午餐结束后新增消耗')+' · 由推广 AI 直接定位超预算与有盈余原因')
  const cols=node(area,'div','','promoCols'),yuan=n=>n==null?'—':fmt(n/100,2)
  for(const [p,x] of Object.entries(r.reports)){
   const box=node(cols,'section','',promoBoxClass(p)),head=line(box,true)
@@ -346,51 +404,41 @@ function promotionReview(b,r){
    const score=line(box,true);score.classList.add('promo-score')
    node(score,'b','¥'+yuan(x.spend))
    const target=node(score,'span','','promo-target')
-   node(target,'span','计划 ¥'+yuan(x.plan))
+   node(target,'span','预算 ¥'+yuan(x.plan))
    node(target,'span',fmt(x.spend/x.plan*100,1)+'%','promo-pct')
    node(node(box,'div','','promoTrack'),'i','').style.width=Math.min(100,x.spend/x.plan*100)+'%'
    const interrupted=x.rows.filter(a=>a.label.includes('盘中记录'))
-   if(interrupted.length)node(box,'div','这几家推广中途数据断了，需要看一下：'+interrupted.map(a=>a.name+' · '+a.label).join('、'),'promo-callout')
+   if(interrupted.length)node(box,'div','盘中数据中断：'+interrupted.map(a=>a.name+' · '+a.label).join('、'),'promo-callout')
    const low=x.rows.filter(a=>a.gap<=-500),high=x.rows.filter(a=>a.gap>=500).reverse()
-   node(box,'div',(x.spend<x.plan?'比计划少花 ':x.spend>x.plan?'比计划多花 ':'和计划一样')+(x.spend===x.plan?'':yuan(Math.abs(x.spend-x.plan))+' 元'),'promo-summary')
-   if(!low.length&&!high.length)sub(box,'各店花费都和计划差不多。')
-   for(const [list,label,fast] of [[low,'花少了',false],[high,'花多了',true]])if(list.length){
-    const call=node(box,'div','','promo-callout'+(fast?' is-fast':''))
-    node(call,'strong',label+' · '+list.slice(0,3).map(a=>a.name).join('、')+(list.length>3?'等 '+list.length+' 店':''))
-    const a=list[0]
-    node(call,'div',a.name+'差得最多。'+(a.assignment?plain(a.assignment.finding+a.assignment.plan):promoAction(a)))
-   }
-   const checks=x.rows.filter(a=>a.assignment)
-   if(checks.length){
-    const issues=fold(box,'各店原因和建议')
-    for(const a of checks){
-     const item=node(issues,'div','','entry')
-     node(item,'b',a.name);nextAction(item,a.assignment)
-    }
-   }
-   const detail=fold(box,'查看'+p+'每家店的明细')
-   grid(detail,['门店','实际花费','计划','差额','调价次数','情况','时间'],x.rows.map(a=>[a.name,yuan(a.spend),yuan(a.plan),yuan(a.gap),a.edits??'—',a.label,a.at]))
-  }else sub(box,'上一餐的数据还没收到，暂时没法比较。')
-  if(x.excluded.length)node(box,'div','没算进去：'+x.excluded.map(a=>a.name+'（'+a.label+(a.spend?'，已花 ¥'+yuan(a.spend):'')+'）').join('、'),'sub promo-meta')
+   node(box,'div',(x.spend<x.plan?'较预算有盈余 ':x.spend>x.plan?'较预算超支 ':'与预算持平')+(x.spend===x.plan?'':yuan(Math.abs(x.spend-x.plan))+' 元')+' · '+high.length+' 家超预算，'+low.length+' 家有盈余','promo-summary')
+   if(!low.length&&!high.length)sub(box,'各店消耗与预算基本一致。')
+   renderPromoReasonGroup(box,high,'消耗超预算 · 原因与建议',true,yuan)
+   renderPromoReasonGroup(box,low,'消耗未达预算（有盈余）· 原因与建议',false,yuan)
+   node(box,'h3','分门店消耗一览（点店名看详情）')
+   renderSpendGrid(box,[...x.rows,...(x.excluded||[])],yuan)
+   const detail=fold(box,'查看'+p+'每家店的消耗明细表')
+   grid(detail,['门店','实际消耗','预算','差额','调价次数','情况','时间'],x.rows.map(a=>[a.name,yuan(a.spend),yuan(a.plan),(a.gap>0?'+':'')+yuan(a.gap),a.edits??'—',a.label,a.at]))
+  }else sub(box,'上一餐的消耗数据还没收到，暂时没法比较。')
+  if(x.excluded.length)node(box,'div','未计入预算汇总：'+x.excluded.map(a=>a.name+'（'+a.label+(a.spend?'，已消耗 ¥'+yuan(a.spend):'')+'）').join('、'),'sub promo-meta')
  }
 }
 function promoAction(a){
  if(a.label.includes('盘中记录'))return (a.phase||'推广中途没有记录。')+'先看推广是不是一直在正常跑，暂时不判断出价高低。'
  if(a.label==='余额耗尽')return '账户余额用完了。先看几点用完的、现在恢复没有，再看调价有没有用。'
- if(a.label.includes('封顶'))return '出价已经到最高还是花不出去，可能是时间或人流不够，不建议再加价。'
- if(a.label.includes('不增'))return '快结束时花费一直没涨，先看推广是不是停了、平台数据有没有更新。'
- return a.gap<0?'对比开始和快结束时的花费，找出从几点开始落后，再决定下一餐的开场出价。':'看看是哪个时段花得太快，下一餐前半段可以考虑放慢一点。'
+ if(a.label.includes('封顶'))return '出价已经到最高还是消耗不出去，可能是时段流量或曝光不够，不建议再加价。'
+ if(a.label.includes('不增'))return '快结束时消耗一直没涨，先看推广是不是停了、平台数据有没有更新。'
+ return a.gap<0?'对比开场和后段消耗，找出从几点开始落后，再评估下一餐开场出价。':'核对哪个时段消耗过快，下一餐前半段适当放缓节奏。'
 }
 function promotionHome(b,reports={}){
- const area=panel(b,'今天的推广花费 · 直营 5 家＋加盟 11 家')
- sub(area,'看各店到现在实际花了多少、按计划应该花多少。暂停的、数据超过 15 分钟没更新的，单独列出来。')
+ const area=panel(b,'今日推广消耗与归因 · 直营 5 家＋加盟 11 家')
+ sub(area,'直接按「消耗超预算 / 消耗未达预算（有盈余）」由推广 AI 给出原因和建议，下方紧凑列出各店已消耗金额。')
  const cols=node(area,'div','','promoCols')
  const yuan=n=>n==null?'—':fmt(n/100,2)
  for(const platform of ['美团','淘宝闪购']){
   const report=reports[platform],box=node(cols,'section','',promoBoxClass(platform))
   const head=line(box,true);head.classList.add('promo-head')
   node(head,'strong',platform,'promo-name')
-  if(!report?.at){sub(box,'今天的推广数据还没到');continue}
+  if(!report?.at){sub(box,'今天的推广消耗数据还没到');continue}
   const {at,stale,rows,spend,plan,count}=report
   node(head,'small',(stale?'上次更新 ':'更新于 ')+at+' · 有数据 '+count+'/16 家',stale?'neg':'')
   const paused=rows.filter(x=>x.label.includes('暂停'))
@@ -399,23 +447,24 @@ function promotionHome(b,reports={}){
    const score=line(box,true);score.classList.add('promo-score')
    node(score,'b','¥'+yuan(spend))
    const target=node(score,'span','','promo-target')
-   node(target,'span','到现在应花 ¥'+yuan(plan))
+   node(target,'span','分时预算 ¥'+yuan(plan))
    node(target,'span',fmt(spend/plan*100,1)+'%','promo-pct')
    const bar=node(box,'div','','promoTrack')
    node(bar,'i','').style.width=Math.min(100,spend/plan*100)+'%'
    const gap=spend-plan
    const slow=rows.filter(x=>x.label==='偏慢'),fast=rows.filter(x=>x.label==='偏快')
-   node(box,'div',(gap===0?'和计划持平':(gap<0?'少花了 ':'多花了 ')+yuan(Math.abs(gap))+' 元')+' · '+slow.length+' 家花得慢，'+fast.length+' 家花得快','promo-summary')
-   for(const [list,title,isFast] of [[slow,'花得慢',false],[fast,'花得快',true]]){
-    if(list.length)node(box,'div',title+'：'+list.slice(0,2).map(x=>x.name+' '+yuan(Math.abs(x.gap))+' 元').join('、'),'promo-callout'+(isFast?' is-fast':''))
-   }
+   node(box,'div',(gap===0?'与预算持平':(gap<0?'较预算有盈余 ':'较预算超支 ')+yuan(Math.abs(gap))+' 元')+' · '+fast.length+' 家超预算，'+slow.length+' 家有盈余','promo-summary')
+   renderPromoReasonGroup(box,fast,'消耗超预算 · 原因与建议',true,yuan)
+   renderPromoReasonGroup(box,slow,'消耗未达预算（有盈余）· 原因与建议',false,yuan)
+   node(box,'h3','分门店消耗一览（点店名看详情）')
+   renderSpendGrid(box,rows,yuan)
   }else sub(box,stale?'暂时没有新数据，展开可以看上次的记录。':'现在没有正在推广的门店。')
-  if(paused.length)node(box,'div','已暂停：'+paused.map(x=>x.name+(x.spend?'（已花 ¥'+yuan(x.spend)+'）':'')).join('、'),'sub promo-meta')
+  if(paused.length)node(box,'div','已暂停：'+paused.map(x=>x.name+(x.spend?'（已消耗 ¥'+yuan(x.spend)+'）':'')).join('、'),'sub promo-meta')
   if(issues.length)node(box,'div',issues.length>4?issues.length+' 家店数据不全，看下方明细。':issues.map(x=>x.name+' '+x.label).join('、'),'sub promo-meta')
-  const detail=fold(box,'查看'+platform+'每家店的花费和出价',openPromo.has(platform))
+  const detail=fold(box,'查看'+platform+'每家店的消耗和出价明细',openPromo.has(platform))
   detail.ontoggle=()=>{if(detail.isConnected)detail.open?openPromo.add(platform):openPromo.delete(platform)}
-  sub(detail,(platform==='美团'?'时间是每家店数据更新的时间。':'时间是这次统计的时间。')+'和计划差 5 元以上，就算花得快或花得慢。单位：元。')
-  grid(detail,['门店','已花','应花','差额','出价','情况','时间'],rows.map(x=>[
+  sub(detail,(platform==='美团'?'时间是每家店数据更新的时间。':'时间是这次统计的时间。')+'与分时预算差 5 元以上记为超预算或有盈余。单位：元。')
+  grid(detail,['门店','已消耗','分时预算','差额','出价','情况','时间'],rows.map(x=>[
    x.name+(x.direct?' · 直营':' · 加盟'),yuan(x.spend),x.gap==null?'—':yuan(x.plan),
    (x.gap>0?'+':'')+yuan(x.gap),yuan(x.bid),x.label,x.at||'—']))
  }
@@ -423,7 +472,7 @@ function promotionHome(b,reports={}){
 function changesHome(b,groups){
  const box=panel(b,'今天订单变化明显的店')
  const signed=n=>(n>0?'+':'')+fmt(n)
- const all=[],archive=[]
+ const all=[],archive=[],partials=[]
  const label=d=>d===7?'上周同日':'昨天'
  const history=a=>(a.history||[]).map(h=>h.time+' 首次触发（较'+label(h.days)+' '+signed(h.orders)+' 单，'+fmt(h.income,2)+' 元）').join(' · ')
  const comparisons=g=>g.comparisons||[g]
@@ -437,8 +486,25 @@ function changesHome(b,groups){
    sub(box,scope+(g.closed?'　已收店 · 全天累计截至 ':'　')+g.at+'　'+[1,7].map(d=>label(d)+' '+(comparisons(g).find(c=>c.days===d)?.base||'暂无同期数据')).join(' · '))
    for(const a of g.alerts)all.push({...a,closed:g.closed,scope:g.direct?'直营':'加盟',base:label(a.days||g.days),group:g})
   }
+  for(const pc of g.partialClosed||[])partials.push(pc)
   for(const a of g.recovered||[])archive.push({...a,status:'已恢复'})
   for(const a of g.pending||[])archive.push({...a,status:'待核实'})
+ }
+ if(partials.length){
+  node(box,'h3','单平台未营业（已排除零单平台，独立评估另一平台表现）')
+  for(const pc of partials){
+   const card=node(box,'div','','partial-card')
+   const top=line(card,true)
+   const left=line(top)
+   button(left,pc.name,()=>profile(pc.name),'link store-title')
+   node(left,'span',pc.closedPlatform+' 0单/停业（已排除）','tag')
+   node(top,'strong',pc.openPlatform+'独立：'+fmt(pc.openOrders)+' 单 · ¥'+fmt(pc.openIncome,2))
+   const parts=(pc.comparisons||[]).map(c=>{
+    const dir=c.deltaOrders>0?'增长':c.deltaOrders<0?'下滑':'持平'
+    return '较'+label(c.days)+' '+signed(c.deltaOrders)+' 单'+(c.deltaPct!=null?'（'+percent(c.deltaPct)+'）':'')+'，'+dir
+   })
+   node(card,'div',pc.openPlatform+'独立走势：'+(parts.length?parts.join(' ｜ '):'暂无同期可比数据')+'。'+pc.closedNote)
+  }
  }
  function detail(parent,a){
   for(const c of comparisons(a.group)){
@@ -458,20 +524,27 @@ function changesHome(b,groups){
   const row=line(item,true)
   const name=line(row)
   button(name,a.name,()=>profile(a.name),'link store-title')
-  node(name,'small',a.scope+' · 和'+a.base+'同一时间比')
+  node(name,'small',a.scope+(a.independentPlatform?' · 仅看'+a.independentPlatform:'')+' · 比'+a.base)
   node(name,'span',a.zero?'平台没有订单 · '+a.trend:a.trend||(a.risk?'需要看一下':'变好了'),'tag '+(severe?'danger':a.risk?'gold':'ok'))
   node(row,'strong',signed(a.orders)+' 单　'+(a.income>0?'+':'')+fmt(a.income,2)+' 元','delta-val '+(a.income<0?'neg':'pos'))
-  detail(item,a)
+  if(a.partialClosed)sub(item,a.partialClosed)
+  if(a.opsFeedback?.clues?.length){
+   const strip=node(item,'div','','ops-strip')
+   node(strip,'span','运营经理反馈','tag')
+   for(const clue of a.opsFeedback.clues)node(strip,'span',clue,'ops-pill')
+  }
   if(a.closed){
    node(item,'div',plain(a.reason),'finding-lead')
    if(a.risk)sub(item,'收店后可用次日完整日报复核')
   }else if(a.assignment)nextAction(item,a.assignment)
   else{
    node(item,'div',plain(a.reason),'finding-lead')
-   if(a.risk)sub(item,'AI 正在分析原因，稍后自动显示')
-   else advice(item,plain(a.action))
+   advice(item,plain(a.action||'先核对门店页面可售商品、配送时长与实时转化。'))
   }
-  if(a.evidence)sub(fold(item,'查看判断依据'),a.evidence)
+  if(a.opsFeedback?.note&&a.risk)sub(item,a.opsFeedback.note)
+  const more=fold(item,'查看判断依据与分日数据')
+  detail(more,a)
+  if(a.evidence)sub(more,a.evidence)
  }
  const closedStores=groups.flatMap(g=>g.closedStores||[])
  if(closedStores.length)sub(box,'全天零单，暂停营业：'+closedStores.join('、'))
@@ -494,7 +567,7 @@ function changesHome(b,groups){
  }
  const rules=fold(box,'怎么判断的？看每家店的对比')
  sub(rules,'什么时候会提醒：到现在为止的订单多了或少了 5 单以上、且变化达到 20%；或收入变化 150 元以上、且达到 20%。另外，单个平台少了 5 单以上且降了 30%，或最近一次采集少了 5 单以上且降了 35%，也会提醒。对比的时间点前后差 5 分钟以内都算同一时间。')
- sub(rules,'加盟和直营分别对比昨天和上周同日，任一触发就提醒。差距缩小时显示正在追回，仍达预警线且没有缩小时显示持续下滑。已恢复表示本轮不再触发预警，记录保留到当天结束。银豹的总数和各渠道数字分开看，不能相加。推广花费只用来帮忙找原因。')
+ sub(rules,'加盟和直营分别对比昨天和上周同日，任一触发就提醒。单平台 0 单/停业的门店自动排除零单平台，独立评估另一营业平台。差距缩小时显示正在追回，仍达预警线且没有缩小时显示持续下滑。已恢复表示本轮不再触发预警，记录保留到当天结束。银豹的总数和各渠道数字分开看，不能相加。')
  for(const g of groups)for(const c of comparisons(g))if(c.rows?.length){
   sub(rules,(g.direct?'直营':'加盟')+' · '+g.at+' 对比 '+label(c.days)+' '+c.base)
   grid(rules,['门店','今天订单','对比时订单','今天收入','对比时收入'],c.rows.map(([s,n,k,y,z])=>[s,n,k,fmt(y,2),fmt(z,2)]))
@@ -508,8 +581,15 @@ function dailyHome(b){
  const top=node(b,'div','','section-head')
  node(top,'h2',tab==='今日'?today.slice(5)+' · 今日经营':day.slice(5)+' · 昨日复盘')
  const salesScope=l.franchiseOnly?'加盟店 · ':''
- if(tab==='复盘')sub(top,'前一天的评价和客服消息，每天早上 8 点开始收集')
- else sub(top,l.at?'美团和淘宝闪购 · 截至 '+l.at.slice(11)+' · '+Object.keys(l.stores).length+(l.franchiseOnly?' 家加盟店，不含 5 家直营店（直营店在右边单独算）':' 家门店'):'今天的实时数据还没到齐')
+ if(tab==='复盘'){
+  const topAct=line(top)
+  sub(topAct,'先看门店核心异常与行动建议，再看客诉/差评归类简报（原对话与图片可直达原看板）')
+  button(topAct,'去品牌经营复盘 →',()=>openBoard('#business-recap'),'link')
+ }else{
+  const topAct=line(top)
+  sub(topAct,l.at?'美团和淘宝闪购 · 截至 '+l.at.slice(11)+' · '+Object.keys(l.stores).length+(l.franchiseOnly?' 家加盟店，不含 5 家直营店（直营店在右边单独算）':' 家门店'):'今天的实时数据还没到齐')
+  button(topAct,'去品牌经营复盘 →',()=>openBoard('#business-recap'),'link')
+ }
  const stats=node(b,'div','','money')
  function stat(title,value,desc,cls=''){
   const card=panel(stats,'');if(cls)card.classList.add(cls)
@@ -546,89 +626,18 @@ function dailyHome(b){
  const reviews=[...(direct.rows||[]).map(x=>({...x,isDirect:true})),...(franchise.rows||[]).map(x=>({...x,isDirect:false}))].sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(a.reply)-Number(b.reply)||a.stars-b.stars)
  const chats=c.rows||[],pending=reviews.filter(x=>x.reply===false).length
  const covered=(direct.count||0)+(franchise.count||0)
- const groupCount=[...new Set(chats.map(x=>x.store))].map(name=>[name,chats.filter(x=>x.store===name).length]).filter(x=>x[1]>1)
  stat('昨日中差评（1–3 星）· 全部门店',covered?reviews.length+' 条':'待更新',covered?pending+' 条还没回复 · '+reviews.filter(x=>x.blocked).length+' 条不计入评分':'评价还没收集')
  stat('昨日直营店顾客投诉',c.count?chats.length+' 组':'待更新',c.count?chats.filter(x=>x.urgent).length+' 组要优先处理 · 按聊天对话算':'客服消息还没收集')
- const urgent=[...chats,...reviews].filter(x=>x.urgent)
- if(urgent.length){
-  const box=panel(b,'先处理这些顾客反馈 · '+day.slice(5))
-  box.classList.add('risk')
-  for(const x of urgent){
-   const excerpt=x.customer||x.content||''
-   node(box,'p',x.store+' · '+x.platform+'　'+(x.topic||'高风险反馈')+(excerpt?'：'+excerpt.slice(0,120)+(excerpt.length>120?'…':''):'')+'。'+x.check+'。')
-  }
- }
- const patterns=new Map()
- for(const x of reviews){
-  if(!x.topic||!x.food)continue
-  const key=x.food+' · '+x.topic
-  if(!patterns.has(key))patterns.set(key,new Set())
-  patterns.get(key).add(x.store)
- }
- for(const [key,names] of patterns)if(names.size>1){
-  const cross=panel(b,'多家店有同样的问题 · '+key)
-  node(cross,'div',[...names].join('、')+'。建议一起查查进货批次和制作过程，看是不是同一个原因。')
- }
- const cols=node(b,'div','','cols')
- const left=panel(cols,''),right=panel(cols,'')
- const leftHead=node(left,'div','','card-head')
- node(leftHead,'h2','顾客投诉 · '+day.slice(5))
- const leftLinks=node(leftHead,'div','','feedback-links')
- button(leftLinks,'查看原聊天与截图 →',()=>openBoard('#direct-messages'),'link')
- const rightHead=node(right,'div','','card-head')
- node(rightHead,'h2','中差评 · '+day.slice(5))
- const rightLinks=node(rightHead,'div','','feedback-links')
- button(rightLinks,'直营评价 →',()=>openBoard('#direct-reviews'),'link')
- button(rightLinks,'全部评价 →',()=>openBoard('#reviews'),'link')
- sub(left,'直营 5 家店 · 已收到 '+(c.count||0)+'/10 份 · '+dateTime(c.at))
- sub(left,'已自动过滤开票、改备注与单前叮嘱，展示脱敏后的顾客原话和门店回复；涉及图片请点右上角看原聊天。')
- sub(right,'直营和加盟 · 已收到 '+covered+'/32 份 · 直营 '+dateTime(direct.at)+' · 加盟 '+dateTime(franchise.at))
- if(covered<32||c.count!==10)node(b,'div','顾客反馈还没收齐，下面只算已经收到的门店。','feedback-warn')
- function entry(p,x,label,kind){
-  const block=node(p,'div','','entry')
-  const row=line(block,true)
-  node(row,'strong',x.store+' · '+x.platform+(x.stars?' · '+x.stars+' 星':''))
-  const tags=node(row,'span','','entry-tags')
-  if(x.hasMedia)node(tags,'span','含图片/截图','tag')
-  node(tags,'span',label,x.urgent?'tag danger':x.reply===false?'tag gold':'tag')
-  const metaParts=[x.dish,x.food&&(!x.dish||!x.dish.includes(x.food))?x.food:'',x.topic].filter(Boolean)
-  if(metaParts.length)node(block,'div',metaParts.join(' · '),'finding-lead')
-  if(kind==='chat'){
-   if(x.customer){
-    const q=node(block,'div','','feedback-quote')
-    node(q,'b','顾客：')
-    q.append(x.customer)
-   }
-   const rep=node(block,'div','','feedback-reply')
-   node(rep,'b','门店回复：')
-   rep.append(x.merchant||'暂未见门店人工回复')
-   if(x.hasMedia){
-    const mediaRow=line(block)
-    button(mediaRow,'含图片/截图，去消息复盘看原图 →',()=>openBoard('#direct-messages'),'link')
-   }
-  }else if(x.content){
-   const q=node(block,'div','','feedback-quote')
-   node(q,'b','评价：')
-   q.append(x.content)
-  }else{
-   const empty=node(block,'div','','feedback-empty')
-   node(empty,'span','顾客仅打分或仅上传图片（无文字评价）')
-   button(empty,'去评价看板看原图 →',()=>openBoard(x.isDirect?'#direct-reviews':'#reviews'),'link')
-  }
-  if(x.assignment){advice(block,plain(x.assignment.plan));sub(block,x.assignment.role+' 已看过这条反馈 · 售后有没有办好，还要另外确认')}
-  else if(!x.urgent&&x.topic)sub(block,plain(x.check))
- }
- for(const [name,count] of groupCount)node(left,'strong',name+'有 '+count+' 组顾客反馈，建议一起看。')
- for(const x of chats)entry(left,x,x.response,'chat')
- if(!chats.length)sub(left,c.count?'收到的消息里没有发现明显负反馈。':'昨天的客服消息还没收到。')
- for(const x of reviews)entry(right,x,(x.reply===false?'还没回复':x.reply?'已回复':'不确定有没有回复')+(x.blocked?' · 不计入评分':''),'review')
- if(!reviews.length)sub(right,covered?'收到的评价里没有中差评。':'昨天的评价还没收到。')
+
+ // 1. Top priority: Store operational重点问题（不再被差评原文淹没）
  const summary=panel(b,'')
  const sumHead=node(summary,'div','','card-head')
- node(sumHead,'h2',day.slice(5)+' · 门店重点问题')
+ node(sumHead,'h2',day.slice(5)+' · 门店重点问题与行动建议')
  if(y){
   button(sumHead,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
-  for(const a of board.alerts||[])if(a.day===day){
+  const dayAlerts=(board.alerts||[]).filter(a=>a.day===day)
+  if(!dayAlerts.length)sub(summary,'昨日各门店未触发订单大幅下滑、负毛利或单均暴跌预警；可切到「看门店」查看全品牌 14 天联合趋势。')
+  for(const a of dayAlerts){
    const r=node(summary,'div','','issue-card')
    const head=line(r,true)
    const titleGroup=line(head)
@@ -638,8 +647,139 @@ function dailyHome(b){
    finding(r,a)
   }
  }else sub(summary,'昨天的报表还没到。')
+
+ // 2. Concise grouped feedback digest (发生了什么 + 建议怎么做; 原文默认收起，看细节去原看板)
+ const fbBox=panel(b,'')
+ const fbHead=node(fbBox,'div','','card-head')
+ node(fbHead,'h2',day.slice(5)+' · 顾客投诉与中差评归类简报')
+ const fbLinks=node(fbHead,'div','','feedback-links')
+ button(fbLinks,'直营消息复盘 →',()=>openBoard('#direct-messages'),'link')
+ button(fbLinks,'直营评价看板 →',()=>openBoard('#direct-reviews'),'link')
+ button(fbLinks,'全部评价看板 →',()=>openBoard('#reviews'),'link')
+ sub(fbBox,'直营消息 '+(c.count||0)+'/10 份（'+dateTime(c.at)+'） · 全店评价 '+covered+'/32 份（'+dateTime(direct.at)+'） · 只汇总问题归类与建议，看原文和图片请点右上角原看板。')
+ if(covered<32||c.count!==10)node(fbBox,'div','顾客反馈还没收齐，下面只算已经收到的门店。','feedback-warn')
+
+ const urgent=[...chats,...reviews].filter(x=>x.urgent)
+ if(urgent.length){
+  const riskBox=node(fbBox,'div','','alert-card is-danger')
+  node(riskBox,'strong','需优先核查的高风险反馈（'+urgent.length+' 起）')
+  for(const x of urgent){
+   node(riskBox,'div',x.store+' · '+x.platform+' · '+(x.food?x.food+' / ':'')+(x.topic||'高风险反馈')+' → '+(x.assignment?plain(x.assignment.plan):plain(x.check||'优先留存凭证并核查同批次食材/售后处理'))+'。','finding-lead')
+  }
+ }
+
+ const patterns=new Map()
+ for(const x of reviews){
+  if(!x.topic||!x.food)continue
+  const key=x.food+' · '+x.topic
+  if(!patterns.has(key))patterns.set(key,new Set())
+  patterns.get(key).add(x.store)
+ }
+ for(const [key,names] of patterns)if(names.size>1){
+  const cross=node(fbBox,'div','','alert-card is-warn')
+  node(cross,'strong','多家店共性问题 · '+key+'（'+[...names].join('、')+'）')
+  node(cross,'div','建议统一排查进货批次和标准出品流程，确认是否为同源问题。')
+ }
+
+ const allFb=[...chats.map(x=>({...x,_kind:'客诉'})),...reviews.map(x=>({...x,_kind:'中差评'}))]
+ const topicMap=new Map()
+ for(const x of allFb){
+  const key=x.topic||(x.content||x.customer?'未分类文字反馈':'仅打分/附图（无文字）')
+  if(!topicMap.has(key))topicMap.set(key,{topic:key,count:0,stores:new Set(),unreplied:0,urgent:0,advice:''})
+  const g=topicMap.get(key)
+  g.count++
+  g.stores.add(x.store.replace(/店$/,''))
+  if(x.reply===false)g.unreplied++
+  if(x.urgent)g.urgent++
+  if(!g.advice)g.advice=x.assignment?plain(x.assignment.plan):plain(x.check||'去原看板查看详情并核实门店回复。')
+ }
+ const grouped=[...topicMap.values()].sort((a,b)=>b.urgent-a.urgent||b.count-a.count)
+ if(grouped.length){
+  grid(fbBox,['问题归类','数量','涉及门店','建议怎么做'],grouped.map(g=>[
+   g.topic+(g.urgent?'（含高风险）':'')+(g.unreplied?' · '+g.unreplied+'条未回':''),
+   g.count+' 起',
+   [...g.stores].join('、'),
+   td=>node(td,'div',g.advice,'brief-cell')
+  ]))
+ }else{
+  sub(fbBox,'收到的客诉与评价里暂无明显负反馈。')
+ }
+
+ if(allFb.length){
+  const rawFold=fold(fbBox,'展开原始客诉与中差评明细（共 '+allFb.length+' 条，建议直接去原看板看原图与对话）')
+  grid(rawFold,['来源','门店 · 平台','主题 / 状态','摘要','建议'],allFb.map(x=>{
+   const text=(x.customer||x.content||'顾客仅打分或仅上传图片').slice(0,90)
+   const status=x._kind==='客诉'?(x.response||'客诉'):(x.reply===false?'未回复':'已回复')
+   return [
+    x._kind,
+    x.store+' · '+x.platform+(x.stars?' '+x.stars+'★':''),
+    (x.topic||'低分反馈')+' · '+status,
+    td=>node(td,'div',text+(x.merchant?'｜店复：'+x.merchant.slice(0,50):''),'brief-cell'),
+    td=>node(td,'div',x.assignment?plain(x.assignment.plan):plain(x.check||'—'),'brief-cell')
+   ]
+  }))
+ }
 }
-const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['协作','待办和任务'],['门店','看门店'],['活动','门店活动'],['决策追踪','看效果'],['技能中心','运营工具']]
+const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['门店','看门店'],['活动','门店活动'],['协作','AI 待办'],['决策追踪','长期复盘']]
+function storeJointBrief(b){
+ const advMap=board.storeAdvisor||{}
+ const list=(board.profiles||[]).map(p=>({profile:p,adv:advMap[p.store]})).filter(x=>x.adv)
+ if(!list.length)return
+ const box=panel(b,'')
+ const head=node(box,'div','','card-head')
+ node(head,'h2','全品牌 16 店联合分析简报（近 7 天订单 × 推广 ROI × 活动）')
+ sub(head,'点门店名进入 14 天联动趋势与推广/活动改进方案；带阶段标签的门店已按对应策略核算。')
+
+ const bucketOf=adv=>{
+  const codes=['美团','淘宝闪购'].map(p=>adv.channels?.[p]?.quadrant?.code)
+  if(codes.some(c=>['activity_hazard','margin_erosion','conversion_leak'].includes(c)))return '优先处理'
+  if(codes.some(c=>['expensive_traffic','traffic_shortage'].includes(c)))return '调优推广'
+  if(codes.some(c=>c==='scale_up'))return '可放量'
+  return '平稳/暂停'
+ }
+ const counts={'全部':list.length,'优先处理':0,'调优推广':0,'可放量':0,'平稳/暂停':0}
+ for(const x of list)counts[bucketOf(x.adv)]++
+ const pills=node(box,'div','','filter-pills')
+ for(const key of ['全部','优先处理','调优推广','可放量','平稳/暂停']){
+  button(pills,key+'（'+counts[key]+'）',()=>{storeBriefFilter=key;draw()},storeBriefFilter===key?'primary':'')
+ }
+ const rankOrder={'优先处理':0,'调优推广':1,'可放量':2,'平稳/暂停':3}
+ const filtered=list
+  .filter(x=>storeBriefFilter==='全部'||bucketOf(x.adv)===storeBriefFilter)
+  .sort((a,b)=>rankOrder[bucketOf(a.adv)]-rankOrder[bucketOf(b.adv)]||a.profile.store.localeCompare(b.profile.store,'zh'))
+
+ const shortLabel={
+  activity_hazard:'活动隐患',margin_erosion:'毛利止损',conversion_leak:'进店漏桶',
+  traffic_shortage:'流量收窄',expensive_traffic:'买流偏贵',scale_up:'可放量',
+  promo_paused:'主动暂停',stable:'平稳',no_data:'缺数'
+ }
+ const renderPlatCell=(td,ch)=>{
+  const wrap=node(td,'div','','brief-cell')
+  if(!ch){wrap.textContent='—';return}
+  const q=ch.quadrant||{},k=ch.kpi||{}
+  const top=node(wrap,'div','','row')
+  const cls=q.level==='danger'?'tag danger':q.level==='warn'?'tag gold':q.level==='good'?'tag ok':'tag'
+  node(top,'span',shortLabel[q.code]||q.label||'—',cls)
+  const nums=[]
+  if(k.dailyOrders!=null)nums.push('日均'+fmt(k.dailyOrders,0)+'单'+(k.ordersPct!=null?'('+percent(k.ordersPct)+')':''))
+  if(k.roi!=null)nums.push('ROI '+fmt(k.roi,1))
+  if(k.netProfit!=null)nums.push('净毛利¥'+fmt(k.netProfit,0))
+  node(top,'span',nums.join(' · ')||'—')
+  node(wrap,'div','推：'+(ch.promoPlan?.direction||'—')+' ｜ 活：'+(ch.activityPlan?.direction||'—'),'bc-line')
+ }
+ grid(box,['门店 / 阶段','美团（近7天 · 定位与方向）','淘宝闪购（近7天 · 定位与方向）','昨日预警'],filtered.map(({profile:p,adv})=>{
+  const alertCount=(board.alerts||[]).filter(a=>a.store===p.store).length
+  return [
+   td=>{
+    button(td,p.store+' ↗',()=>profile(p.store))
+    if(adv.stage?.allowShortTermLoss)node(td,'div',adv.stage.stage,'tag gold')
+   },
+   td=>renderPlatCell(td,adv.channels?.['美团']),
+   td=>renderPlatCell(td,adv.channels?.['淘宝闪购']),
+   alertCount?td=>node(td,'span',alertCount+' 项','tag danger'):'正常'
+  ]
+ }))
+}
 function draw(){
  const nav=$('sections')
  nav.replaceChildren()
@@ -647,6 +787,7 @@ function draw(){
   const btn=button(nav,label,()=>key==='协作'?tasks():go(key),tab===key?'active':'')
   if(tab===key)btn.setAttribute('aria-current','page')
  }
+ if($('toolbox'))$('toolbox').classList.toggle('active',tab==='技能中心')
  const b=$('business');b.replaceChildren()
  $('original').hidden=tab!=='协作'
  if(['今日','复盘'].includes(tab)&&briefData.today){dailyHome(b);return}
@@ -672,7 +813,19 @@ function draw(){
   return
  }
  if(tab==='技能中心'){
+  const th=node(b,'div','','section-head')
+  node(th,'h2','工具仓库 · AI 技能、对账与系统维护')
+  sub(th,'低频工具与后台核对统一收纳在这里，日常看数决策只需看顶部 6 个核心页面。')
   skillsPanel(b)
+  const book=fold(b,'补资料和对账',ledgerOpen)
+  book.id='ledger';book.classList.add('utility-fold')
+  detailsPage(book,false)
+  const analysis=fold(b,'AI 的分析结果和费用',analysisOpen)
+  analysis.id='analysis';analysis.classList.add('utility-fold')
+  models(analysis)
+  for(const el of [analysis,book])el.ontoggle=()=>{
+   if(el.isConnected){analysisOpen=analysis.open;ledgerOpen=book.open}
+  }
   const system=fold(b,'自动任务有没有出错？')
   detailsPage(system,true)
   evolutionPanel(system)
@@ -701,28 +854,19 @@ function draw(){
  const row=node(b,'div','','section-head')
  choose(row,'门店',['所有门店',...board.profiles.map(x=>x.store)],storeView||'所有门店',v=>profile(v==='所有门店'?'':v))
  sub(row,board.day+' · 美团和淘宝闪购')
- const analysis=fold(b,'AI 的分析结果和费用',analysisOpen)
- analysis.id='analysis';analysis.classList.add('utility-fold')
- models(analysis)
- const book=fold(b,'补资料和对账',ledgerOpen)
- book.id='ledger';book.classList.add('utility-fold')
- detailsPage(book,false)
- for(const el of [analysis,book])el.ontoggle=()=>{
-  if(el.isConnected){analysisOpen=analysis.open;ledgerOpen=book.open}
- }
  if(storeView)stores(b)
  else{
+  storeJointBrief(b)
   signals(b)
   allStores(b)
   activityAuditOverview(b)
   graph(fold(b,'最近 14 天的订单变化'),board.trend)
-
  }
 
 }
 function showAnalysis(){
- costProvider='全部';period=30;analysisOpen=true;go('门店')
- $('analysis').scrollIntoView()
+ costProvider='全部';period=30;analysisOpen=true;go('技能中心')
+ setTimeout(()=>$('analysis')?.scrollIntoView({block:'start'}),30)
 }
 function metrics(b,t){
  const boxes=node(b,'div','','money'),last=t.at(-1),prev=t.at(-8)

@@ -78,6 +78,44 @@ def detect_paused_from_memories(records, today=None):
     return paused
 
 
+def detect_closed_platforms(records, today=None):
+    """Extract active owner-confirmed single-platform temporary closure notes for today."""
+    closed = {}
+    if not today:
+        return closed
+    y, m, d = [int(x) for x in today.split('-')]
+    day_pats = [
+        today,
+        f'{m}月{d}日',
+        f'{m}月{d:02d}日',
+        f'{d}日',
+    ]
+    for rec in records or []:
+        if rec.get('kind') != 'memory' or rec.get('status') != '有效':
+            continue
+        if rec.get('expires') and rec['expires'] < today:
+            continue
+        text = f"{rec.get('title', '')} {rec.get('content', '')}"
+        if '停业' not in text and '休店' not in text and '关店' not in text:
+            continue
+        # Match today's date explicitly (e.g., "2026年12月15日、16日")
+        if not any(pat in text for pat in day_pats):
+            continue
+        plats = []
+        if '美团' in text and '仅限淘宝' not in text:
+            plats.append('美团')
+        if ('淘宝' in text or '闪购' in text or '饿了么' in text) and '仅限美团' not in text:
+            plats.append('淘宝闪购')
+        if not plats:
+            plats = list(ix.PLATFORMS)
+        scope_text = f"{rec.get('scope', '')} {text}"
+        for s in ix.STORES:
+            if s in scope_text:
+                for p in plats:
+                    closed[(s, p)] = f"依据记忆 {rec.get('id', '')}：当日停业"
+    return closed
+
+
 def _load_bid_reviews(root, day):
     """Load recent 14 days of bid_ai lunch/dinner reviews for per-meal pacing evidence."""
     by_day = defaultdict(list)  # (store, platform, day) -> [event strings]

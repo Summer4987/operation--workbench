@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.goto(hub.ORIGIN+hub.BASE)
     def click(text):
         if text in ['自动任务有没有出错？','补资料和对账','AI 的分析结果和费用']:
-            click('运营工具' if text.startswith('自动') else '看门店')
+            click('工具仓库')
             el=page.locator('summary').filter(has_text=text).first
             if not el.evaluate('s=>s.parentElement.open'):el.click()
             return
@@ -43,11 +43,11 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.wait_for_selector('#business :text("今天订单变化明显的店")')
     assert '推广' in page.locator('#business article').first.inner_text()
     page.evaluate('''()=>{
-      briefData.recap={day:"2026-12-14",meal:"dinner",at:"20:15",reports:{美团:{plan:10000,spend:9000,excluded:[],rows:[{name:"清河",gap:-1000,label:"未达计划",edits:3}]}}}
+      briefData.recap={day:"2026-12-14",meal:"dinner",at:"20:15",reports:{美团:{plan:10000,spend:9000,excluded:[],rows:[{name:"清河",spend:9000,plan:10000,gap:-1000,label:"未达计划",edits:3,aiReason:"当前消耗低于分时预算，可能开场出价偏保守。",aiPlan:"核对开场出价和投放覆盖。"}]}}}
       draw()
     }''')
-    assert '晚餐推广复盘' in page.locator('#business article').first.inner_text()
-    assert '清河差得最多' in page.inner_text('#business')
+    assert '晚餐推广消耗复盘' in page.locator('#business article').first.inner_text()
+    assert '消耗未达预算（有盈余）' in page.inner_text('#business') and '清河' in page.inner_text('#business')
     assert '昨日中差评' not in page.inner_text('#business')
     click('昨日复盘')
     page.wait_for_selector('#business :text("昨日中差评")')
@@ -60,24 +60,27 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
       draw()
     }''')
     recap_text=page.inner_text('#business')
-    assert '小番茄有臭腥味' in recap_text and '抱歉已核实批次' in recap_text
-    assert '送达超时，餐完全冷掉了' in recap_text
-    assert '顾客仅打分或仅上传图片' in recap_text
+    assert recap_text.index('门店重点问题与行动建议') < recap_text.index('顾客投诉与中差评归类简报')
+    assert '疑似变质或异味' in recap_text and '餐品温度低' in recap_text
     assert '每单收入变化 -18.3%' in recap_text
+    page.get_by_text('展开原始客诉与中差评明细').click()
+    assert '小番茄有臭腥味' in page.inner_text('#business') and '送达超时，餐完全冷掉了' in page.inner_text('#business')
     page.set_viewport_size(dict(width=375,height=810))
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.set_viewport_size(dict(width=1250,height=810))
     click('今日经营')
     page.evaluate('''()=>{
       briefData.recap=null
-      briefData.changes=[{at:"11:31",base:"12-08 11:32",days:7,alerts:[{name:"清河",risk:true,trend:"差距扩大",orders:-6,income:-175,reason:"美团少了 6 单",action:"核对主餐",evidence:"本段新增 2 单"}]}]
+      briefData.changes=[{at:"11:31",base:"12-08 11:32",days:7,partialClosed:[{name:"五一广场",closedPlatform:"美团",closedNote:"依据记忆：美团当日停业",openPlatform:"淘宝闪购",openOrders:36,openIncome:980,comparisons:[{days:1,deltaOrders:6,deltaPct:20.0}]}],alerts:[{name:"清河",risk:true,trend:"差距扩大",orders:-6,income:-175,reason:"美团少了 6 单",action:"核对主餐",evidence:"本段新增 2 单",opsFeedback:{platform:"美团",clues:["美团实时推广消耗落后预算 ¥10（曝光可能偏弱）"],note:"盘中暂未实时抓取页面曝光与转化率"}}]}]
       briefData.live={at:"2026-12-15 11:31",stores:{安贞:22},franchiseOnly:true,orders:22,income:420}
       briefData.promotion={美团:{at:"11:30",spend:2000,plan:3000,count:1,rows:[
-       {name:"银泰城",direct:true,gap:-1000,spend:2000,plan:3000,bid:50,label:"偏慢",at:"11:28"},
+       {name:"银泰城",direct:true,gap:-1000,spend:2000,plan:3000,bid:50,label:"偏慢",at:"11:28",aiReason:"当前消耗低于分时预算，可能开场出价偏保守。",aiPlan:"核对开场出价。"},
        {name:"五一广场",label:"暂停巡检",gap:null}]}}
       draw()
     }''')
     assert '差距扩大' in page.inner_text('#business')
+    assert '单平台未营业' in page.inner_text('#business') and '淘宝闪购独立走势' in page.inner_text('#business')
+    assert '运营经理反馈' in page.inner_text('#business')
     page.evaluate('''()=>{
       const g=briefData.changes[0]
       g.comparisons=[{days:1,base:'12-14 11:30',rows:[['清河',24,30,625,800]]},{days:7,base:g.base,rows:[['清河',24,26,625,700]]}]
@@ -96,17 +99,17 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
       draw()}''')
     content=page.inner_text('#business')
     assert '已收店 · 全天累计截至 20:01' in content and '20 点收店数据尚未到齐' in content and '先不判断' not in content
-    page.get_by_text('查看判断依据',exact=True).click()
+    page.get_by_text('查看判断依据与分日数据',exact=True).click()
     assert '本段新增 2 单' in page.inner_text('#business')
     assert '加盟店 · 今天订单' in page.inner_text('#business')
     assert '不含 5 家直营店' in page.inner_text('#business')
-    page.get_by_text('查看美团每家店的花费和出价').click()
+    page.get_by_text('查看美团每家店的消耗和出价明细').click()
     page.get_by_text('银泰城 · 直营',exact=True).wait_for()
-    assert '少花了 10.00 元' in page.inner_text('#business')
+    assert '较预算有盈余 10.00 元' in page.inner_text('#business')
     page.set_viewport_size(dict(width=375,height=810))
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.set_viewport_size(dict(width=1250,height=810))
-    click('待办和任务')
+    click('AI 待办')
     page.select_option('#filter','系统记录')
     page.wait_for_selector('#detail h2:text-is("测试更新")')
     assert not page.locator('#actions button').count()
@@ -129,7 +132,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     fill(progress='整理完成',next='确认活动时间')
     page.wait_for_selector('#detail:has-text("确认活动时间")')
     page.reload()
-    click('待办和任务')
+    click('AI 待办')
     click('我来做')
     fill()
     click('提交结果')
@@ -167,7 +170,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     click('不再使用')
     fill(note='到期')
     page.wait_for_selector('#detail:has-text("已失效")')
-    for label in ['看门店','AI 的分析结果和费用','看效果']:
+    for label in ['看门店','AI 的分析结果和费用','长期复盘']:
         click(label)
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),label
     click('＋ 记录一项调整')
@@ -189,6 +192,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.locator('button:text-is("请 AI 分析原因")').first.click()
     confirm()
     page.wait_for_selector('text=排队中')
+    click('看门店')
     page.locator('button:text-is("请 AI 分析原因")').first.click()
     page.select_option('#fbody [name=mode]','复核')
     confirm()
@@ -201,11 +205,8 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     for rating in ('我采纳了建议','我没有采纳'):
         click(rating)
         confirm()
-    page.get_by_label('平台筛选').select_option('美团')
-    page.get_by_label('平台筛选').select_option('全部')
     page.get_by_label('日期范围').select_option('今天')
     page.get_by_label('模型筛选').select_option('全部')
-    page.get_by_text('哪些问题会自动排查？').click()
     page.get_by_text('查看或修改费用估算单价').click()
     click('设置 Codex 单价')
     for k in ['input','cache','output']:
@@ -215,6 +216,12 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.wait_for_selector('text=1 / 1 / 1 元每百万')
     click('设置 Antigravity 单价')
     click('取消')
+    click('看门店')
+    assert '全品牌 16 店联合分析简报' in page.inner_text('#business')
+    assert '补资料和对账' not in page.inner_text('#business')
+    page.get_by_label('平台筛选').select_option('美团')
+    page.get_by_label('平台筛选').select_option('全部')
+    page.get_by_text('哪些问题会自动排查？').click()
     page.locator('button:text-is("看这家店的数据")').first.click()
     page.get_by_text('逐日明细').click()
     page.get_by_label('门店',exact=True).select_option('所有门店')
@@ -231,8 +238,8 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.locator('#fbody [name=content]').fill('核对午间时段')
     confirm()
     page.wait_for_selector('#detail:has-text("核对午间时段")')
-    click('待办和任务')
-    assert page.locator('#sections button').count()==7
+    click('AI 待办')
+    assert page.locator('#sections button').count()==6
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     click('＋ 查一家店')
     page.locator('select[name=scope]').select_option('清河')
@@ -243,7 +250,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         investigate.process(conn,hub,srv.root.parent/'production',None,lambda _:True)
         team.tick(conn,hub,srv.root.parent/'production',lambda _:True)
     page.reload()
-    click('待办和任务')
+    click('AI 待办')
     page.wait_for_selector('#detail #actions')
     click('还有疑问，接着查')
     fill(note='淘宝呢？只查美团？')
@@ -269,12 +276,12 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.get_by_text('想针对某一项深查？').first.click()
     page.get_by_text('跟进单 · ',exact=False).first.click()
     page.wait_for_selector('#detail #actions')
-    click('看效果')
+    click('长期复盘')
     assert page.locator('#learning').is_hidden()
     page.get_by_text('推广出价的调整记录',exact=True).click()
     page.wait_for_selector('#learning')
     page.get_by_text('推广出价的调整记录',exact=True).click()
-    click('待办和任务')
+    click('AI 待办')
     page.get_by_text('项没查清').first.click()
     for control in page.locator('#detail button').filter(has_text='填 ').all():
         control.click()
@@ -288,7 +295,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.locator('#fbody [name=step]').select_option(label='产品经理')
     confirm()
     page.wait_for_selector('#detail:has-text("产品经理核实")')
-    click('待办和任务')
+    click('AI 待办')
     page.locator('button:text-is("我已改店，记下看效果")').first.click()
     page.locator('#fbody [name=reason]').fill('测试')
     page.locator('#fbody [name=goal]').fill('模拟观察')
@@ -300,13 +307,13 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         item['checks'][0].update(status='待复盘',detail='订单 10 → 12')
         center.write(conn,'team-cases',cases)
     page.reload()
-    click('待办和任务')
+    click('AI 待办')
     click('查看已做的调整')
     page.get_by_text('第 3、7、14 天的变化').first.click()
     click('写下第 3 天的结果')
     page.locator('#fbody [name=note]').fill('测试第 3 天的结果')
     confirm()
-    click('待办和任务')
+    click('AI 待办')
     import director
     with hub.connect(srv.root) as conn:
         director.tick(conn,hub,srv.root.parent/'production',True)
@@ -332,7 +339,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         page.wait_for_selector('#alert:has-text("资料已保存")')
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     assert not errors,errors
-    click('运营工具')
+    click('工具仓库')
     page.wait_for_selector('.skillbox h2:has-text("你想做什么？")')
     selector=page.get_by_label('技能名称')
     assert selector.locator('option').count()==80

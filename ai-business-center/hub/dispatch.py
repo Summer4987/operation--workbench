@@ -5,17 +5,19 @@ from datetime import datetime
 
 import center
 import daily_brief
+import hub
 import intraday
 import promotion
+import store_advisor
 
 
-def read(root,stamp):
+def read(root,stamp,closed_platforms=None):
     at=datetime.fromisoformat(stamp)
     brief=daily_brief.read(root,stamp[:10])
     brief['promotion']=promotion.read(root.parent.parent,at)
     brief['recap']=promotion.recap(root,root.parent.parent,at)
     folder=root/'outputs/realtime_order_income'
-    brief['changes']=[intraday.scan(folder,at,brief['promotion'],direct) for direct in (False,True)]
+    brief['changes']=[intraday.scan(folder,at,brief['promotion'],direct,closed_platforms=closed_platforms) for direct in (False,True)]
     closed={s for g in brief['changes'] for s in g.get('closedStores',[])}
     for r in brief['promotion'].values():
         if not r or not closed:
@@ -108,12 +110,95 @@ def solve(key,a):
     if a.get('phase'):
         return a['phase'],('回查偏慢开始时的出价和投放状态，下餐在同一时点复查。' if a['gap']<0 else '核对是否过早消耗，下一餐在相同时段复查余量。')
     if a['gap']<0:
-        return '实际花费低于计划。','分段对照开场和后段消耗，确认落后从哪个时段开始再评估开场价。'
-    return '消耗快于计划。','检查是否提前耗尽，评估下餐放缓前段投放，保留高峰预算。'
+        bid_txt=f"（当前出价 ¥{a['bid']/100:.2f}）" if a.get('bid') else ''
+        return f'当前消耗低于分时预算{bid_txt}，可能开场出价偏保守或时段流量不足。','核对开场与当前时段出价、可投覆盖范围，必要时微调开场价。'
+    bid_txt=f"（当前出价 ¥{a['bid']/100:.2f}）" if a.get('bid') else ''
+    return f'消耗超出分时预算{bid_txt}，前半段节奏偏快或点击单价偏高。','核对是否过早烧完预算，下餐前半段放缓节奏、保留高峰余量。'
+
+
+def _enrich_promo_reasons(brief):
+    """Ensure every over-budget or under-budget store has an immediate AI promo reason & plan."""
+    recap=brief.get('recap')
+    for container,meal_tag in ((recap.get('reports') if recap else None, (recap or {}).get('meal','lunch')),
+                               (brief.get('promotion'), 'live')):
+        if not isinstance(container,dict):
+            continue
+        for plat,rep in container.items():
+            if not isinstance(rep,dict):
+                continue
+            for row in rep.get('rows') or []:
+                gap=row.get('gap')
+                if gap is None:
+                    continue
+                if abs(gap)<500 and row.get('label') in ('正常','接近计划'):
+                    continue
+                if row.get('assignment'):
+                    row['aiReason']=row['assignment'].get('finding','')
+                    row['aiPlan']=row['assignment'].get('plan','')
+                else:
+                    finding,plan=solve((brief.get('today',''),'推广',row.get('name',''),plat,'推广经理'),row)
+                    row['aiReason']=finding
+                    row['aiPlan']=plan
+
+
+def _enrich_ops_feedback(brief,board):
+    """Attach concise Ops Manager baseline feedback (funnel + activity + promo) to intraday declining stores."""
+    profiles={p['store']:p for p in (board.get('profiles') or [])}
+    series=board.get('storeSeries') or {}
+    promo=brief.get('promotion') or {}
+    for g in brief.get('changes') or []:
+        for a in g.get('alerts') or []:
+            if not a.get('risk'):
+                continue
+            name=a.get('name','')
+            # Guess primary declining platform
+            reason=a.get('reason','')
+            plat=a.get('independentPlatform') or ('美团' if '美团' in reason and '淘宝闪购' not in reason else '淘宝闪购' if '淘宝闪购' in reason and '美团' not in reason else '美团')
+            clues=[]
+            # 1. Promo spend check
+            prow=next((r for r in (promo.get(plat) or {}).get('rows',[]) if r.get('name')==name),None)
+            if prow:
+                if prow.get('label') in ('已暂停','暂停巡检'):
+                    clues.append(f'{plat}推广当前{prow["label"]}')
+                elif prow.get('gap') is not None and prow['gap']<=-500:
+                    clues.append(f'{plat}实时推广消耗落后预算 ¥{abs(prow["gap"])/100:.0f}（曝光可能偏弱）')
+                elif prow.get('gap') is not None and prow['gap']>=500:
+                    clues.append(f'{plat}推广消耗超预算 ¥{prow["gap"]/100:.0f} 但单量反降（优先查转化）')
+                elif prow.get('gap') is not None:
+                    clues.append(f'{plat}推广消耗正常跟进')
+            # 2. Yesterday funnel baseline (impressions / visit / order conversion)
+            prof=profiles.get(name)
+            ch=next((c for c in (prof or {}).get('channels',[]) if c.get('name')==plat),None)
+            if ch:
+                day_m,wk_m=ch.get('day') or {},ch.get('week') or {}
+                imp0,imp1=wk_m.get('impressions'),day_m.get('impressions')
+                vc0,vc1=wk_m.get('visit_conversion'),day_m.get('visit_conversion')
+                oc0,oc1=wk_m.get('order_conversion'),day_m.get('order_conversion')
+                weak=[]
+                if imp0 and imp1 and imp1<imp0*0.9:
+                    weak.append(f'曝光偏弱({(imp1/imp0-1)*100:+.0f}%)')
+                if vc0 and vc1 and vc1<vc0-0.01:
+                    weak.append(f'进店率偏低({vc1*100:.1f}%)')
+                if oc0 and oc1 and oc1<oc0-0.015:
+                    weak.append(f'下单率偏低({oc1*100:.1f}%)')
+                if weak:
+                    clues.append('参考昨日漏斗：'+'、'.join(weak))
+                elif oc1 is not None and vc1 is not None:
+                    clues.append(f'昨日基线：进店率 {vc1*100:.1f}%、下单率 {oc1*100:.1f}%')
+            # 3. Activity change clue
+            act_diffs=(((series.get(name) or {}).get(plat) or {}).get('activity') or {}).get('diffs') or []
+            if act_diffs:
+                clues.append('近期活动变动：'+act_diffs[0].get('activity',''))
+            a['opsFeedback']={
+                'platform':plat,
+                'clues':clues,
+                'note':'盘中暂未实时抓取页面曝光与转化率，以上结合实时消耗与昨日漏斗基线给出优先排查方向。',
+            }
 
 
 def process(db,root,stamp):
-    brief=read(root,stamp)
+    closed_platforms=store_advisor.detect_closed_platforms(hub.latest(db),stamp[:10])
+    brief=read(root,stamp,closed_platforms=closed_platforms) if closed_platforms else read(root,stamp)
     records=center.read(db,'role-orders',{})
     changed=False
     for key,a in sources(brief):
@@ -132,7 +217,8 @@ def process(db,root,stamp):
 
 
 def view(db,root,stamp):
-    b=read(root,stamp)
+    closed_platforms=store_advisor.detect_closed_platforms(hub.latest(db),stamp[:10])
+    b=read(root,stamp,closed_platforms=closed_platforms) if closed_platforms else read(root,stamp)
     records=center.read(db,'role-orders',{})
     active={}
     for key,a in sources(b,display=True):
@@ -141,5 +227,8 @@ def view(db,root,stamp):
         if token==work.get('token'):
             active[ident]=work
             a['assignment']=work
+    _enrich_promo_reasons(b)
+    board=center.read(db,'board',{})
+    _enrich_ops_feedback(b,board)
     b['assignments']=list(active.values())
     return b

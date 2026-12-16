@@ -172,9 +172,10 @@ def explain(name,a,b,prior,promo,at,peers=()):
                 evidence='。'.join(evidence),zero=bool(stopped))
 
 
-def scan(folder,now,promo,direct):
+def scan(folder,now,promo,direct,closed_platforms=None):
     now=now.replace(tzinfo=None)
-    result=dict(direct=direct,alerts=[],rows=[],closing=now.hour>=20)
+    closed_platforms=closed_platforms or {}
+    result=dict(direct=direct,alerts=[],rows=[],closing=now.hour>=20,partialClosed=[])
     try:
         at,rows=frame(json.loads((folder/'latest.json').read_text()),direct)
         if at.date()!=now.date() or at>now+timedelta(minutes=2):
@@ -187,6 +188,20 @@ def scan(folder,now,promo,direct):
     expired=(now-at).total_seconds()>(75 if 13<=at.hour<17 else 45)*60
     result['stale']=not result['closed'] and expired
     result['reviewOnly']=result['closed'] and expired
+    # Detect single-platform closure (0 orders on one platform while the other platform operates normally)
+    partial_map={}
+    if not direct:
+        for name,r in rows.items():
+            chs=r.get('channels') or {}
+            if len(chs)!=2:
+                continue
+            zeros=[k for k,v in chs.items() if v[0]==0]
+            opens=[k for k,v in chs.items() if v[0]>0]
+            if len(zeros)==1 and len(opens)==1:
+                zp,op=zeros[0],opens[0]
+                note=closed_platforms.get((name,zp))
+                if note or (at.hour>=14 and chs[op][0]>=3):
+                    partial_map[name]=(zp,op,note or f'{zp}今日截至 {at:%H:%M} 为 0 单（视为未营业，已排除）')
     # Replay today's valid pairs so a refresh or a service restart keeps the first warning.
     recent={t:r for t,r in snapshots(folder,at.date(),direct).items() if t<at}
     recent[at]=rows
@@ -195,9 +210,27 @@ def scan(folder,now,promo,direct):
     past={}
     for days in (7,1):
         history=snapshots(folder,at.date()-timedelta(days=days),direct)
-        compare_day(folder,at,recent,history,days,promo,result,active,past)
+        compare_day(folder,at,recent,history,days,promo,result,active,past,partial_map)
     available={c['days'] for c in result['comparisons']}
     result['closedStores']=[n for n,r in rows.items() if result['closed'] and r['total'][0]==0]
+    # Build independent performance summary for the operating platform of single-platform-closed stores
+    for name,(zp,op,note) in partial_map.items():
+        cur_orders,cur_income=rows[name]['channels'][op]
+        comps=[]
+        for days in (1,7):
+            hist=snapshots(folder,at.date()-timedelta(days=days),direct)
+            old_t=nearest(hist,at-timedelta(days=days))
+            if not old_t or name not in hist[old_t] or op not in hist[old_t][name]['channels']:
+                continue
+            bo,bi=hist[old_t][name]['channels'][op]
+            do,di=cur_orders-bo,round((cur_income-bi)/100,2)
+            pct=round(do*100/bo,1) if bo>0 else None
+            comps.append(dict(days=days,base=old_t.strftime('%m-%d %H:%M'),
+                              baseOrders=bo,deltaOrders=do,deltaPct=pct,
+                              baseIncome=round(bi/100,2),deltaIncome=di))
+        result['partialClosed'].append(dict(
+            name=name,closedPlatform=zp,closedNote=note,openPlatform=op,
+            openOrders=cur_orders,openIncome=round(cur_income/100,2),comparisons=comps))
     for name in rows:
         if name in result['closedStores']:
             continue
@@ -222,7 +255,13 @@ def scan(folder,now,promo,direct):
     return result
 
 
-def compare_day(folder,at,recent,history,days,promo,result,active,past):
+def _only_channel(row, ch):
+    pair_val=row['channels'][ch]
+    return dict(total=pair_val,channels={ch:pair_val})
+
+
+def compare_day(folder,at,recent,history,days,promo,result,active,past,partial_map=None):
+    partial_map=partial_map or {}
     shift=timedelta(days=days)
     aligned=[]
     first=set()
@@ -242,9 +281,22 @@ def compare_day(folder,at,recent,history,days,promo,result,active,past):
                 result.update(comparison)
         for name,row in rows.items():
             ref=history[old][name]
-            pair0=tuple(x[name]['total'][0] for x in prior) if prior else None
-            peers=((history[old][k],v) for k,v in rows.items() if k!=name) if current else ()
-            alert=explain(name,ref,row,pair0,promo if current else {},t,peers)
+            if name in partial_map:
+                zp,op,_=partial_map[name]
+                if op not in row.get('channels',{}) or op not in ref.get('channels',{}):
+                    continue
+                eval_row=_only_channel(row,op)
+                eval_ref=_only_channel(ref,op)
+                pair0=(prior[0][name]['channels'][op][0],prior[1][name]['channels'][op][0]) if (prior and op in prior[0][name].get('channels',{}) and op in prior[1][name].get('channels',{})) else None
+                peers=((history[old][k],v) for k,v in rows.items() if k!=name) if current else ()
+                alert=explain(name,eval_ref,eval_row,pair0,promo if current else {},t,peers)
+                if alert:
+                    alert['partialClosed']=f'{zp}未营业（已排除），以下仅按{op}独立核算'
+                    alert['independentPlatform']=op
+            else:
+                pair0=tuple(x[name]['total'][0] for x in prior) if prior else None
+                peers=((history[old][k],v) for k,v in rows.items() if k!=name) if current else ()
+                alert=explain(name,ref,row,pair0,promo if current else {},t,peers)
             if alert and alert['risk'] and name not in first:
                 first.add(name)
                 past.setdefault(name,[]).append(dict(days=days,time=t.strftime('%H:%M'),
@@ -257,7 +309,12 @@ def compare_day(folder,at,recent,history,days,promo,result,active,past):
             alert['days']=days
             if alert['risk'] and prior and alert['trend']!='正在追回':
                 prev,cur=(x[name] for x in prior)
-                if alert['income']<0 and alert['orders']>=0 and row['total'][1]-ref['total'][1]>cur['total'][1]-prev['total'][1]:
+                if name in partial_map:
+                    op=partial_map[name][1]
+                    if op in prev.get('channels',{}) and op in cur.get('channels',{}):
+                        if alert['income']<0 and alert['orders']>=0 and row['channels'][op][1]-ref['channels'][op][1]>cur['channels'][op][1]-prev['channels'][op][1]:
+                            alert['trend']='正在追回'
+                elif alert['income']<0 and alert['orders']>=0 and row['total'][1]-ref['total'][1]>cur['total'][1]-prev['total'][1]:
                     alert['trend']='正在追回'
             if alert['risk']:
                 add_checks(alert,folder,name,at,old,aligned,recent,history)

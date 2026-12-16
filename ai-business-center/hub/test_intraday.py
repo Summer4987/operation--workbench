@@ -115,6 +115,33 @@ class Watch(unittest.TestCase):
                 g=it.scan(folder,now,{},direct)
                 self.assertTrue(g['closing'] and g['stale'] and not g['closed'])
 
+    def test_partial_closed_independent_platform(self):
+        from unittest.mock import patch
+        now=datetime(2026,12,16,15,5)
+        with TemporaryDirectory() as d, patch.object(it,'frame') as frame, patch.object(it,'snapshots') as snapshots:
+            folder=Path(d)
+            (folder/'latest.json').write_text('{}')
+            # 昨天五一广场 美团 25 单、淘宝 30 单；今天美团停业 0 单、淘宝涨到 40 单
+            snapshots.side_effect=lambda f,day,direct:{
+                datetime(day.year,day.month,day.day,15,1):{'五一广场':row(25,30)}
+            } if day.day!=16 else {}
+            frame.return_value=datetime(2026,12,16,15,1),{'五一广场':row(0,40)}
+            r=it.scan(folder,now,{},False,closed_platforms={('五一广场','美团'):'依据记忆：美团当日停业'})
+            # 不应因美团 0 单报整店下滑
+            self.assertFalse(any(a['risk'] for a in r['alerts']))
+            # 应独立评估淘宝闪购增长
+            self.assertEqual(len(r['partialClosed']),1)
+            pc=r['partialClosed'][0]
+            self.assertEqual((pc['name'],pc['closedPlatform'],pc['openPlatform'],pc['openOrders']),('五一广场','美团','淘宝闪购',40))
+            self.assertEqual(pc['comparisons'][0]['deltaOrders'],10)
+            # 若淘宝闪购自身大幅下滑（30 -> 15），则仅按淘宝独立预警
+            frame.return_value=datetime(2026,12,16,15,1),{'五一广场':row(0,15)}
+            r2=it.scan(folder,now,{},False,closed_platforms={('五一广场','美团'):'依据记忆：美团当日停业'})
+            self.assertEqual(len(r2['alerts']),1)
+            self.assertTrue(r2['alerts'][0]['risk'])
+            self.assertEqual(r2['alerts'][0]['independentPlatform'],'淘宝闪购')
+            self.assertEqual(r2['alerts'][0]['orders'],-15)
+
 class Checks(unittest.TestCase):
     def test_evidence(self):
         import fieldcheck

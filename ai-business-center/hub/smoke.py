@@ -35,8 +35,8 @@ assert 'hub-handoff' in call('/operation-workbench/ops-skills/index.html')
 print('Navigation and skill verified')
 
 panel=call(route)
-assert all(label in panel for label in ['待办和任务','看门店','门店活动','看效果','运营工具','同活动跨门店横向对比'])
-assert all(label in panel for label in ['查一家店','看门店','看效果','给 AI 的要求','补资料和对账','保存资料'])
+assert all(label in panel for label in ['AI 待办','看门店','门店活动','长期复盘','工具仓库','同活动跨门店横向对比'])
+assert all(label in panel for label in ['查一家店','看门店','长期复盘','给 AI 的要求','补资料和对账','保存资料'])
 assert '按下方示例粘贴核验数据' not in panel
 board=json.loads(call(route,{'action':'驾驶舱'}))
 assert len(board['profiles'])==16 and not board['health']
@@ -80,7 +80,7 @@ for group in brief['changes']:
         names=[a['name'] for key in ('alerts','recovered','pending') for a in group[key]]
         assert len(names)==len(set(names))
         assert all(a['trend'] in ('持续下滑','正在追回') for a in group['alerts'] if a['risk'])
-assert '今天的推广花费' in panel and '不含 5 家直营店' in panel
+assert '今日推广消耗与归因' in panel and '不含 5 家直营店' in panel
 assert set(brief['promotion'])=={'美团','淘宝闪购'}
 print('Sales scope',brief['live'].get('franchiseOnly'),'promotion',[(k,v.get('at'),v.get('count')) for k,v in brief['promotion'].items()])
 assert {'today','day','chat','franchise','direct','live'}<=brief.keys()
