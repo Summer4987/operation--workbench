@@ -7,6 +7,7 @@ import center
 import daily_brief
 import hub
 import intraday
+import intraday_funnel
 import promotion
 import store_advisor
 
@@ -143,12 +144,14 @@ def _enrich_promo_reasons(brief):
                     row['aiPlan']=plan
 
 
-def _enrich_ops_feedback(brief,board):
-    """Attach concise Ops Manager baseline feedback (funnel + activity + promo) to intraday declining stores."""
+def _enrich_ops_feedback(brief,board,root=None):
+    """Attach concise Ops Manager baseline + on-demand live funnel feedback to intraday declining stores."""
     profiles={p['store']:p for p in (board.get('profiles') or [])}
     series=board.get('storeSeries') or {}
     promo=brief.get('promotion') or {}
+    today=brief.get('today','')
     for g in brief.get('changes') or []:
+        comp_rows=(g.get('comparisons') or [{}])[0].get('rows') if g.get('comparisons') else g.get('rows')
         for a in g.get('alerts') or []:
             if not a.get('risk'):
                 continue
@@ -157,6 +160,13 @@ def _enrich_ops_feedback(brief,board):
             reason=a.get('reason','')
             plat=a.get('independentPlatform') or ('美团' if '美团' in reason and '淘宝闪购' not in reason else '淘宝闪购' if '淘宝闪购' in reason and '美团' not in reason else '美团')
             clues=[]
+            prof=profiles.get(name)
+            ch=next((c for c in (prof or {}).get('channels',[]) if c.get('name')==plat),None)
+            # 0. On-demand live funnel capture (only collected for sharply declining stores)
+            live_item=intraday_funnel.get_item(root,today,name,plat) if (root and today) else None
+            live_clue=intraday_funnel.format_live_clue(live_item,ch) if live_item else None
+            if live_clue:
+                clues.append(live_clue)
             # 1. Promo spend check
             prow=next((r for r in (promo.get(plat) or {}).get('rows',[]) if r.get('name')==name),None)
             if prow:
@@ -169,9 +179,7 @@ def _enrich_ops_feedback(brief,board):
                 elif prow.get('gap') is not None:
                     clues.append(f'{plat}推广消耗正常跟进')
             # 2. Yesterday funnel baseline (impressions / visit / order conversion)
-            prof=profiles.get(name)
-            ch=next((c for c in (prof or {}).get('channels',[]) if c.get('name')==plat),None)
-            if ch:
+            if ch and not live_clue:
                 day_m,wk_m=ch.get('day') or {},ch.get('week') or {}
                 imp0,imp1=wk_m.get('impressions'),day_m.get('impressions')
                 vc0,vc1=wk_m.get('visit_conversion'),day_m.get('visit_conversion')
@@ -191,10 +199,21 @@ def _enrich_ops_feedback(brief,board):
             act_diffs=(((series.get(name) or {}).get(plat) or {}).get('activity') or {}).get('diffs') or []
             if act_diffs:
                 clues.append('近期活动变动：'+act_diffs[0].get('activity',''))
+            eligible=intraday_funnel.qualifies_for_probe(a,comp_rows)
+            if live_item and live_item.get('status')=='ok':
+                note='已针对该异常跌量门店完成按需盘中实测（正常门店不触发盘中采集）。'
+            elif live_item and live_item.get('status') in ('auth_blocked','busy','no_funnel_fields','unavailable'):
+                note=live_item.get('note') or '本次按需采集未返回盘中漏斗字段，已保留昨日基线。'
+            elif eligible:
+                note='已达大幅跌量线，支持针对这家店按需采集盘中实时曝光与转化率（正常门店不采集）。'
+            else:
+                note='未达大幅跌量线，按规则不采集盘中页面，以上结合实时消耗与昨日漏斗基线判断。'
             a['opsFeedback']={
                 'platform':plat,
                 'clues':clues,
-                'note':'盘中暂未实时抓取页面曝光与转化率，以上结合实时消耗与昨日漏斗基线给出优先排查方向。',
+                'note':note,
+                'probeEligible':eligible,
+                'liveStatus':(live_item or {}).get('status',''),
             }
 
 
@@ -216,6 +235,11 @@ def process(db,root,stamp):
     if changed:
         with db:
             center.write(db,'role-orders',records)
+    # On-demand intraday funnel probe: strictly only for sharply declining stores, max 1 per tick.
+    try:
+        intraday_funnel.auto_trigger_for_brief(root,brief,stamp)
+    except Exception:
+        pass
 
 
 def view(db,root,stamp):
@@ -231,6 +255,6 @@ def view(db,root,stamp):
             a['assignment']=work
     _enrich_promo_reasons(b)
     board=center.read(db,'board',{})
-    _enrich_ops_feedback(b,board)
+    _enrich_ops_feedback(b,board,root)
     b['assignments']=list(active.values())
     return b

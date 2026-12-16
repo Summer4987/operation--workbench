@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>熊小小AI管理系统</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='b' x1='8' y1='4' x2='56' y2='62' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23252C3D'/%3E%3Cstop offset='100%25' stop-color='%2311151E'/%3E%3C/linearGradient%3E%3ClinearGradient id='g' x1='16' y1='12' x2='48' y2='54' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23F7DFAA'/%3E%3Cstop offset='50%25' stop-color='%23DDA955'/%3E%3Cstop offset='100%25' stop-color='%23B07428'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23b)'/%3E%3Cpath fill-rule='evenodd' clip-rule='evenodd' d='M19.5 14C15.36 14 12 17.36 12 21.5C12 23.62 12.88 25.54 14.3 26.9C13.46 29.26 13 31.86 13 34.6C13 44.8 20.6 51.5 32 51.5C43.4 51.5 51 44.8 51 34.6C51 31.86 50.54 29.26 49.7 26.9C51.12 25.54 52 23.62 52 21.5C52 17.36 48.64 14 44.5 14C41.88 14 39.58 15.35 38.24 17.39C36.32 16.79 34.22 16.45 32 16.45C29.78 16.45 27.68 16.79 25.76 17.39C24.42 15.35 22.12 14 19.5 14ZM32 29.5C27.4 29.5 24 33.1 24 38.2C24 43.1 27.5 46.2 32 46.2C36.5 46.2 40 43.1 40 38.2C40 33.1 36.6 29.5 32 29.5Z' fill='url(%23g)'/%3E%3Cpath d='M28.4 35.2C28.4 34.2 29.3 33.6 32 33.6C34.7 33.6 35.6 34.2 35.6 35.2C35.6 36.6 33.4 38.6 32 38.6C30.6 38.6 28.4 36.6 28.4 35.2Z' fill='url(%23g)'/%3E%3Cpath d='M32 38.2V42.4' stroke='url(%23g)' stroke-width='2.2' stroke-linecap='round'/%3E%3Crect x='1' y='1' width='62' height='62' rx='15' stroke='%23DDA955' stroke-opacity='0.42' stroke-width='2' fill='none'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./workbench.css?v=20261214-clear" />
+    <link rel="stylesheet" href="./workbench.css?v=20261216-unified" />
     <link rel="stylesheet" href="./business-recap.css?v=20261213e" />
   </head>
   <body>
@@ -50,7 +50,6 @@
               <span class="nav-icon" aria-hidden="true">◉</span>
               <span class="nav-label">品牌经营总览</span>
             </a>
-            <a class="nav-home" href="#hub"><span class="nav-icon" aria-hidden="true">✦</span><span class="nav-label">AI 工作台</span></a>
           </div>
 
           <section class="nav-section" data-nav-group="direct-ops" aria-labelledby="nav-direct-ops">
@@ -132,6 +131,7 @@
               </button>
             </h2>
             <div class="nav-subgroup">
+              <a href="#skills" data-owner-only="1" hidden>AI 工具与对账</a>
               <a href="#floor-plan">门店平面图设计</a>
               <a href="#sales-receipts">销售单生成器</a>
             </div>
@@ -170,6 +170,10 @@
           <nav class="workspace-switch" aria-label="经营总览视图" data-workspace="home">
             <a href="#home" aria-current="page">今日经营</a>
             <a href="#business-recap">经营复盘</a>
+            <a href="#hub-stores" data-owner-only="1" hidden>看门店</a>
+            <a href="#hub-activity" data-owner-only="1" hidden>门店活动</a>
+            <a href="#hub-tasks" data-owner-only="1" hidden>AI 待办</a>
+            <a href="#hub-effects" data-owner-only="1" hidden>长期复盘</a>
           </nav>
           <div class="topbar-meta">
             <span class="sync-pill" id="generatedAt">等待数据</span>
@@ -183,14 +187,20 @@
         </div>
         <nav class="subnav-bar" id="subNavBar" aria-label="当前业务中心分页" hidden></nav>
 
-        <section class="center-section" id="hub" aria-label="AI 工作台" hidden>
-          <iframe class="tool-page-frame" title="AI 工作台" data-tool-src="./hub/"></iframe>
+        <section class="center-section" id="hub" aria-label="AI 经营工作区" hidden>
+          <iframe class="tool-page-frame" id="hubMainFrame" title="AI 经营工作区" data-tool-src="./hub/?shell=1#tab=门店"></iframe>
         </section>
-        <section class="center-section" id="skills" aria-label="AI 运营技能库" hidden>
-          <iframe class="tool-page-frame" title="AI 运营技能库"
-            data-tool-src="./hub/#tools"></iframe>
+        <section class="center-section" id="skills" aria-label="AI 工具与对账" hidden>
+          <div class="section-head" hidden><p>小工具仓库</p><h2>AI 工具与对账</h2></div>
+          <iframe class="tool-page-frame" title="AI 工具与对账"
+            data-tool-src="./hub/?shell=1#tools"></iframe>
         </section>
-        <section class="center-section" id="business-recap" aria-label="AI 经营复盘" hidden><div id="businessRecap">正在加载经营复盘…</div></section>
+        <section class="center-section" id="business-recap" aria-label="AI 经营复盘" hidden>
+          <div id="businessRecap">正在加载经营复盘…</div>
+          <section class="embedded-ai-panel" id="recapAiBrief" data-owner-only="1" hidden>
+            <iframe class="auto-embed-frame" id="recapAiFrame" title="AI 昨日重点问题与客诉归类简报" data-embed-src="./hub/?shell=1#embed-recap"></iframe>
+          </section>
+        </section>
         <!-- 全新品牌经营总览首页 -->
         <section class="home-dashboard" id="home" aria-label="品牌经营总览">
           <section class="home-kpi-grid" id="homeKpiGrid" aria-label="核心经营指标">
@@ -254,6 +264,9 @@
               </article>
             </aside>
           </div>
+          <section class="embedded-ai-panel" id="homeAiLive" data-owner-only="1" hidden>
+            <iframe class="auto-embed-frame" id="homeAiFrame" title="AI 今日推广消耗归因与异常门店监控" data-embed-src="./hub/?shell=1#embed-today"></iframe>
+          </section>
           <nav class="quick-centers" id="homeQuickCenters" aria-label="常用入口"></nav>
         </section>
 
@@ -670,7 +683,7 @@
       <script src="./workbench-data.js?v=20260615-fresh-alerts"></script>
       <script src="./eleme-bidding.js?v=20261212-brand-v14"></script>
     </template>
-    <script src="./workbench.js?v=20261215-defer"></script>
+    <script src="./workbench.js?v=20261216-unified"></script>
     <script src="./order-margin.js?v=20261212-brand-v14"></script>
     <script src="./business-recap.js?v=20261214-clear"></script>
   </body>

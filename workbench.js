@@ -20,9 +20,106 @@ const reportAssets = document.getElementById("reportAssets");
 const reportLoading = document.getElementById("reportLoading");
 let reportsReady = false;
 let reportsLoading = false;
+const HUB_HASH_TABS = {
+  hub: "门店",
+  "hub-stores": "门店",
+  "hub-activity": "活动",
+  "hub-tasks": "协作",
+  "hub-effects": "决策追踪",
+};
+let isOwnerAccount = false;
+let pendingHubStore = "";
+
 function isWorkspace() {
-  return ["#hub", "#skills"].includes(window.location.hash);
+  const h = window.location.hash.replace("#", "");
+  return h === "skills" || Boolean(HUB_HASH_TABS[h]);
 }
+
+function revealOwnerWorkspace() {
+  document.querySelectorAll("[data-owner-only]").forEach((el) => {
+    el.hidden = !isOwnerAccount;
+  });
+  if (isOwnerAccount) {
+    loadOwnerEmbedFrames();
+  }
+}
+
+function loadOwnerEmbedFrames() {
+  if (!isOwnerAccount) return;
+  const activeHash = window.location.hash.replace("#", "") || "home";
+  const pairs = [
+    ["home", document.getElementById("homeAiFrame")],
+    ["business-recap", document.getElementById("recapAiFrame")],
+  ];
+  for (const [key, frame] of pairs) {
+    if (!frame || activeHash !== key) continue;
+    if (!frame.getAttribute("src") && frame.dataset.embedSrc) {
+      frame.src = resolveEmbeddedUrl(frame.dataset.embedSrc);
+    }
+  }
+}
+
+function syncHubFrameTab(tabName, storeName) {
+  const frame = document.getElementById("hubMainFrame");
+  if (!frame) return;
+  const msg = { type: "xiong-hub-switch", tab: tabName };
+  if (storeName !== undefined) msg.store = storeName;
+  if (loadedFrameSet.has(frame) && frame.contentWindow) {
+    try {
+      frame.contentWindow.postMessage(msg, window.location.origin);
+    } catch {}
+  } else {
+    frame.dataset.toolSrc = `./hub/?shell=1#tab=${encodeURIComponent(tabName)}`;
+    frame.addEventListener("load", () => {
+      try {
+        frame.contentWindow?.postMessage(msg, window.location.origin);
+      } catch {}
+    }, { once: true });
+  }
+}
+
+async function detectOwnerAccess() {
+  try {
+    const resp = await fetch("/api/access/me", { credentials: "same-origin" });
+    if (resp.ok) {
+      const data = await resp.json();
+      isOwnerAccount = Boolean(data && data.owner === true);
+    }
+  } catch {
+    isOwnerAccount = false;
+  }
+  revealOwnerWorkspace();
+}
+
+window.addEventListener("message", (event) => {
+  if (event.origin !== window.location.origin || !event.data || typeof event.data !== "object") return;
+  if (event.data.type === "xiong-hub-height") {
+    const id = event.data.mode === "today" ? "homeAiFrame" : event.data.mode === "recap" ? "recapAiFrame" : "";
+    const frame = id ? document.getElementById(id) : null;
+    if (frame && Number(event.data.height) > 100) {
+      frame.style.height = `${Math.ceil(Number(event.data.height)) + 16}px`;
+    }
+  } else if (event.data.type === "xiong-hub-nav") {
+    pendingHubStore = event.data.store || "";
+    const targetHash = event.data.hash || "#hub-stores";
+    if (window.location.hash === targetHash) {
+      if (HUB_HASH_TABS[targetHash.slice(1)]) {
+        syncHubFrameTab(HUB_HASH_TABS[targetHash.slice(1)], pendingHubStore);
+        pendingHubStore = "";
+      }
+    } else {
+      window.location.hash = targetHash;
+    }
+  } else if (event.data.type === "xiong-hub-sync" && event.data.hash) {
+    if (window.location.hash !== event.data.hash) {
+      history.replaceState(null, "", event.data.hash);
+      document.querySelectorAll('.workspace-switch[data-workspace="home"] a').forEach((link) => {
+        if (link.hash === event.data.hash) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
+    }
+  }
+});
 
 const yuan = (value) =>
   `¥${Number(value || 0).toLocaleString("zh-CN", {
@@ -2371,6 +2468,7 @@ function renderHomeFocusBody(rtStores, compareMap, baseline, latestRecords, rtFa
 
 function sectionForHash(hash) {
   if (!hash || hash === "home" || hash === "overview") return null;
+  if (HUB_HASH_TABS[hash]) return document.getElementById("hub");
   const target = document.getElementById(hash);
   if (!target) return null;
   return target.classList.contains("center-section") ? target : target.closest(".center-section");
@@ -2456,11 +2554,12 @@ function closeMobileSidebar() {
 function activatePage() {
   const anchorLinks = navLinks.filter((link) => (link.getAttribute("href") || "").startsWith("#"));
   const requestedHash = window.location.hash.replace("#", "");
+  const isHubTab = Boolean(HUB_HASH_TABS[requestedHash]);
   const activeSection = sectionForHash(requestedHash);
   const showHome = !requestedHash || requestedHash === "home" || (!activeSection && requestedHash !== "overview");
   const showOverview = requestedHash === "overview";
-  const activeHash = showHome ? "home" : showOverview ? "overview" : requestedHash;
-  const parentHash = activeHash === "business-recap" ? "home" : activeHash === "skills" ? "hub" : activeHash;
+  const activeHash = showHome ? "home" : showOverview ? "overview" : (requestedHash === "hub" ? "hub-stores" : requestedHash);
+  const parentHash = (activeHash === "business-recap" || isHubTab) ? "home" : activeHash;
   const activeLink = anchorLinks.find((link) => link.getAttribute("href") === `#${parentHash}`);
   let childLabel = "";
   document.querySelectorAll(".workspace-switch").forEach((nav) => {
@@ -2472,8 +2571,14 @@ function activatePage() {
       } else link.removeAttribute("aria-current");
     });
   });
-  mainView?.classList.toggle("is-ai-workspace",parentHash === "hub");
-  mainView?.classList.toggle("is-recap",activeHash === "business-recap");
+  mainView?.classList.toggle("is-ai-workspace", isHubTab || activeHash === "skills");
+  mainView?.classList.toggle("is-recap", activeHash === "business-recap");
+  if (isHubTab) {
+    const storeToOpen = pendingHubStore;
+    pendingHubStore = "";
+    syncHubFrameTab(HUB_HASH_TABS[requestedHash], storeToOpen !== "" ? storeToOpen : undefined);
+  }
+  loadOwnerEmbedFrames();
   const activeLabel = navLinkLabel(activeLink) || "品牌经营总览";
   const groupName = activeLink?.closest(".nav-section")?.querySelector(".nav-group-toggle > span:first-child")?.textContent?.trim();
 
@@ -2880,3 +2985,4 @@ setInterval(() => {
 
 // Recheck freshness even when an open page has received no new data.
 setInterval(() => { if(!reportsReady)return;renderBalances(); renderPriority(); }, 60000);
+detectOwnerAccess();

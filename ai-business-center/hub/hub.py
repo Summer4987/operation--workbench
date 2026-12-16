@@ -195,6 +195,13 @@ def run(body, root=ROOT, owner=False):
             require(owner,'仅限老板操作')
             import dispatch
             return dispatch.view(db,root.parent/'production',now())
+        if action=='盘中流量核查':
+            require(owner,'仅限老板操作')
+            import insights as ix, intraday_funnel
+            store=field(body,'scope',40)
+            plat=field(body,'platform',20)
+            require(store in ix.STORES and plat in ix.PLATFORMS,'请选择有效门店和平台')
+            return intraday_funnel.trigger_probe(root.parent/'production',store,plat,now(),manual=True)
         if action=='工作背景':
             import dialogue
             return dialogue.shared(latest(db),field(body,'query',380))
