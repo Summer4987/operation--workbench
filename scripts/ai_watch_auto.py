@@ -2,9 +2,10 @@
 """自动值守调度：定时任务失败后自动唤醒 Mac mini 上的 Codex 排查处理，不需要老板在工作助手里喊。
 
 由 launchd `com.summer.operation.ai-watch-auto` 每 2 分钟运行一次。规则见 docs/AI_WATCH_AUTO.md。
-发现失败的两个来源：
+发现失败的来源：
   1. 任务账本 outputs/task_runs/latest.json 里刚失败的任务；
   2. launchd 定时任务最近一次退出码非 0（覆盖不写账本的任务，如 ROI、毛利、时段汇总）。
+  3. 双平台调价状态、淘宝闪购餐前预检及数据时效。
 真正唤醒 Codex 的是 scripts/ai_watch_request.zsh（AI_WATCH_MODE=auto），与企微值守、上午值守共用一把锁。
 上午运营由 morning_ai_watch.zsh 负责，这里不重复处理。
 """
@@ -45,6 +46,7 @@ FAMILIES: dict[str, dict[str, Any]] = {
                        "labels": {"com.summer.operation.promo-period-summary"}, "collect": False},
     "login_expiry": {"name": "美团登录到期检查", "task_ids": set(),
                      "labels": {"com.summer.operation.meituan-login-expiry"}, "collect": False},
+    "eleme_fleet": {"name": "淘宝闪购调价", "task_ids": set(), "labels": set(), "collect": False},
     "longxia_fleet": {"name": "龙虾店长美团调价", "task_ids": set(),
                       "labels": set(), "collect": False, "fleet": True},
 }
@@ -160,6 +162,78 @@ def launchd_candidates(rows: dict[str, tuple[str, str]]) -> list[dict[str, Any]]
     return found
 
 
+ELEME_DIR = FLEET_STATUS_PATH.parent.parent / "xiong-eleme-fleet"
+ELEME_JOB = "com.xiongxiaoxiao.eleme-fleet"
+
+
+def eleme_candidates(current, rows):
+    """Read the actual fleet result, including errors reported with exit status zero."""
+    day = current.strftime("%F")
+    minute = current.hour * 60 + current.minute
+    if not (600 <= minute < 750 or 980 <= minute < 1200):
+        return []
+    mode = read_json(ELEME_DIR / "mode.json", {})
+    if not isinstance(mode, dict) or mode.get("mode") not in ("daily", "live", "pilot"):
+        return []
+    if mode["mode"] == "daily" and (not mode.get("shops") or str(mode.get("startDay")) > day):
+        return []
+    if mode["mode"] == "pilot" and not mode.get("pilotShops"):
+        return []
+    preflight = 980 <= minute < 990
+    start = 980 if preflight else 990 if minute >= 990 else 600
+    phase = {600: "午餐", 980: "晚餐预检", 990: "晚餐"}[start]
+    pid, status = rows.get(ELEME_JOB, ("-", ""))
+    doc = read_json(ELEME_DIR / ("dinner-check.json" if preflight else "eleme-fleet-status.json"), {})
+    if not isinstance(doc, dict):
+        doc = {}
+    stamp = doc.get("generatedAt")
+    now = current.timestamp()
+    since = current.replace(hour=start//60, minute=start%60, second=0, microsecond=0).timestamp()
+    valid = doc.get("day") == day and type(stamp) is int and since*1000 <= stamp <= (now+5)*1000
+    code = doc.get("code") if valid else None
+    error = str(doc.get("error") or "") if valid else ""
+    # The original notifier owns credentials and restriction alerts. No AI browser work.
+    if code in ("AUTH", "RATE_LIMIT", "MANUAL_VERIFICATION") or needs_human(error) or re.search(r"\b429\b|平台限制|风控|安全验证", error):
+        return []
+    try:
+        if int((ELEME_DIR / "restriction-until").read_text()) > now*1000:
+            return []
+    except FileNotFoundError:
+        pass
+    except (ValueError, OSError):
+        return []
+    def fault(kind, detail):
+        return [dict(family="eleme_fleet", source="fleet", human=False,
+                     key=f"eleme|{day}|{phase}|{kind}|{stamp if valid else 'missing'}",
+                     detail=f"淘宝闪购{phase}：{detail}。")]
+    if pid != "-":
+        # A stuck browser must not suppress the independent monitor indefinitely.
+        last = stamp/1000 if valid else since
+        return fault("stale", "任务运行过久，未得到新读数") if now-last > 540 else []
+    if not valid:
+        return fault("stale", "未收到本餐调价任务结果") if now-since >= 180 else []
+    if error:
+        return fault("read", "门店范围未核实为全国" if code=="CONTEXT" or "全国" in error else "点金读数失败")
+    if status not in ("", "0"):
+        return fault("exit", "任务异常退出")
+    if preflight:
+        return [] if doc.get("count")==16 else fault("count", "预检未覆盖全国十六家")
+    if now - stamp/1000 > 420:
+        return fault("stale", "超过七分钟没有新读数")
+    stores = doc.get("stores")
+    if not isinstance(stores, list) or len(stores)!=16 or any(not isinstance(x,dict) for x in stores):
+        return fault("count", "全国门店清单不完整")
+    ids = {str(x.get("shopId") or "") for x in stores}
+    if len(ids)!=16 or "" in ids or (mode["mode"]=="daily" and not set(map(str,mode["shops"])) <= ids):
+        return fault("count", "全国门店清单不匹配")
+    active = [x for x in stores if not x.get("paused")]
+    if any(x.get("state") in ("error","reconcile") for x in active):
+        return fault("verify", "存在运行错误或出价待核对，禁止重复保存")
+    if minute >= 1010 and any(x.get("openingPending") for x in active):
+        return fault("opening", "晚餐开场降价尚未确认，可能沿用午餐高价")
+    return []
+
+
 def fleet_candidates(current: datetime) -> list[dict[str, Any]]:
     doc = read_json(FLEET_STATUS_PATH, {})
     if not isinstance(doc, dict) or doc.get("schema") != 1 or doc.get("day") != current.strftime("%F"):
@@ -219,6 +293,9 @@ def build_request(family: str, items: list[dict[str, Any]]) -> str:
     if row.get("budget"):
         lines.append("这是推广预算：排除原因后直接用预算补跑入口补跑失败门店（脚本自带时间窗口和次数限制），"
                      "不用等老板确认；汇报补了哪些店、结果如何。")
+    elif family == "eleme_fleet":
+        lines.append("先查专用浏览器最新调价记录及十六店覆盖。仅在门店范围异常且无平台限制时，"
+                     "按说明持锁校准专用浏览器，核实下一轮回读。不得直接改价、改预算、重跑调价或重复提交。")
     elif row.get("fleet"):
         lines.append("这是美团龙虾店长盘中调价异常：只读排查门店运行状态、回读日志与平台当前实际出价/页面响应，"
                      "不直接修改平台出价或重复提交；写清楚真实原因、平台是否已生效，以及老板需要确认的最小一步。")
@@ -324,6 +401,31 @@ def auth_notice_exists(current, family):
     return False
 
 
+def notify_missing_round(state, candidates, current):
+    # A missing process cannot send the fleet's first-failure alert. Reserve before sending.
+    import sys
+    for item in candidates:
+        if item["family"]!="eleme_fleet" or item["human"]:
+            continue
+        phase = item["key"].split("|")[2]
+        if "16:50" <= current.strftime("%H:%M") < "17:00" and "|opening|" not in item["key"]:
+            phase = "晚餐开场前仍未核实"
+        elif "|stale|" not in item["key"]:
+            continue
+        seen = state.setdefault("missing_fleet_alert", [])
+        if phase in seen:
+            continue
+        seen.append(phase)
+        write_json(STATE_PATH,state)
+        text = (f"【淘宝闪购调价｜{phase}数据中断】{item['detail']}可能仍沿用上餐出价。"
+                f"请立即核对点金后台实际价格。时间：{current:%F %T}")
+        try:
+            subprocess.run([sys.executable, str(ROOT / "scripts/ops_notify.py")], input=text,
+                           text=True, timeout=35, capture_output=True)
+        except (OSError, subprocess.TimeoutExpired):
+            log("调价中断提醒回执待核实，不自动重发。")
+
+
 def contact(family, auth=False, stage=""):
     import sys
     action = "请在平台官方入口完成登录或验证，勿在群里发送验证码。"
@@ -355,7 +457,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
     rows = launchctl_rows()
     ledger = ledger_candidates(runs, current)
     launches = launchd_candidates(rows)
-    fleet = fleet_candidates(current)
+    fleet = eleme_candidates(current, rows) + fleet_candidates(current)
     # A launchd exit can precede the ledger age threshold. Never route an auth failure to AI.
     for task_id, task in (runs.get("tasks") or {}).items():
         if not isinstance(task, dict) or task.get("status") != "failed":
@@ -378,7 +480,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
         if os.environ.get("WATCH_PRODUCTION")=="1":
             guards=[p for p in ("meituan","eleme") if read_json(ROOT/"outputs/platform_auth_guard"/(p+".json"),{}).get("status")=="blocked"]
             for c in candidates:
-                if guards and c["family"] not in ("period_summary","order_margin","login_expiry"):
+                if guards and (c["family"] != "eleme_fleet" or "eleme" in guards) and c["family"] not in ("period_summary","order_margin","login_expiry"):
                     c["human"]=True
         # Let in-process and scheduled retries finish before spending an AI call.
         if os.environ.get("WATCH_PRODUCTION") == "1":
@@ -391,6 +493,9 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
                         time.time()-observed.setdefault(c["key"], time.time()) >= 110)):
                     ready.append(c)
             candidates = ready
+            if not args.dry_run:
+                if "eleme" not in guards:
+                    notify_missing_round(state, fleet, current)
             result["candidates"] = ready
         margin = [c for c in candidates if c["family"] == "order_margin"]
         if margin or state.get("margin_retry", {}).get("done") is False:
@@ -436,7 +541,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             if not c["human"]:
                 by_family.setdefault(c["family"], []).append(c)
         family_runs = state.setdefault("family_runs", {})
-        for family, items in sorted(by_family.items()):
+        for family, items in sorted(by_family.items(), key=lambda pair: (pair[0]!="eleme_fleet",pair[0])):
             history = family_runs.get(family, [])
             if len(history) >= FAMILY_DAILY_MAX or state.get("runs", 0) >= DAILY_MAX:
                 mark(items, "daily-limit")

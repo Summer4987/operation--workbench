@@ -135,6 +135,7 @@ def finish_review(db,h,job):
 
 # Only local, fixed wording can enter a group message. Model output stays private.
 IMPACT={
+    '淘宝闪购调价':'实际推广出价可能仍沿用上餐价格，请立即核对点金后台与本餐回读',
     '上午运营':'上午运营部分步骤未确认完成，请以上次核实结果为准',
     '私聊值守':'本次报修尚未解决，具体业务范围请看私聊回复',
     '实时采集':'本轮单量和收入未核实，请先看上次成功时间',

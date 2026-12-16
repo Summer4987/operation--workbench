@@ -102,6 +102,16 @@ class Kernel(unittest.TestCase):
         rows.pop(('望京','美团',self.day))
         team.review(c,rows,self.day)
         self.assertEqual(c['checks'][-1]['status'],'缺数据')
+    def test_eleme_repair(self):
+        issue=dict(name='淘宝闪购调价',category='范围',day=hub.now()[:10],platform='淘宝闪购')
+        with self.db:
+            task,text=reliability.repair(self.db,hub,issue,hub.now())
+            repeated,_=reliability.repair(self.db,hub,issue,hub.now())
+        self.assertEqual(task['id'],repeated['id'])
+        self.assertTrue(task['systemWork'])
+        self.assertIn('淘宝闪购调价',text)
+        self.assertIn('上餐价格',text)
+
     def test_emergency_review(self):
         import worker
         from types import SimpleNamespace

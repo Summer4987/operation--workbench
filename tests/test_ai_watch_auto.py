@@ -41,6 +41,7 @@ class AutoWatchTest(unittest.TestCase):
         self.m.STATE_PATH = base / "auto_state.json"
         self.m.RUNS_PATH = base / "runs.json"
         self.m.FLEET_STATUS_PATH = base / "fleet-public-status.json"
+        self.m.ELEME_DIR = base / "eleme"
         self.m.LOCK_DIR = base / "lock"
         self.m.DISABLED_FLAG = base / "disabled"
         self.m.LOG_DIR = base / "logs"
@@ -219,6 +220,85 @@ class AutoWatchTest(unittest.TestCase):
             self.run_once(runs())
             contact.assert_called_once()
         self.assertEqual(self.calls,[])
+
+    def eleme(self, at=NOW, **extra):
+        ids = [str(i) for i in range(16)]
+        self.m.write_json(self.m.ELEME_DIR/'mode.json',dict(mode='daily',startDay='2026-11-01',shops=ids))
+        doc = dict(day=at.strftime('%F'),generatedAt=int(at.timestamp()*1000),
+                   stores=[dict(shopId=i,live=True,state='ok') for i in ids])
+        doc.update(extra)
+        self.m.write_json(self.m.ELEME_DIR/'eleme-fleet-status.json',doc)
+        return doc
+
+    def test_eleme_context_exit_zero_and_recovery(self):
+        self.launchd[self.m.ELEME_JOB] = ('-', '0')
+        self.eleme(error='淘宝闪购门店范围不是全国（当前 123456）',stores=[])
+        with mock.patch.dict('os.environ',WATCH_PRODUCTION='1'):
+            self.assertEqual(self.run_once({'tasks':{}})['family'],'eleme_fleet')
+            self.assertEqual(self.run_once()['candidates'],[])
+            self.assertNotIn('123456',self.calls[0][1])
+            self.assertIn('不得直接改价',self.calls[0][1])
+            self.eleme()
+            self.assertEqual(self.run_once()['candidates'],[])
+
+    def test_eleme_replay_fifteen_failed_ticks(self):
+        for m in [0,5,10,15,20,25,30,33,36,39,42,45,48,51,54]:
+            at = NOW+timedelta(minutes=m)
+            self.eleme(at,error='门店范围不是全国',code='CONTEXT',stores=[])
+            self.assertTrue(self.m.eleme_candidates(at,{}))
+        self.eleme(at)
+        self.assertFalse(self.m.eleme_candidates(at,{}))
+
+    def test_eleme_restriction_running_and_preflight(self):
+        for code in ('AUTH','RATE_LIMIT','MANUAL_VERIFICATION'):
+            self.eleme(error='访问受限',code=code)
+            self.assertFalse(self.m.eleme_candidates(NOW,{}))
+        self.eleme(error='范围',code='CONTEXT')
+        self.assertFalse(self.m.eleme_candidates(NOW,{self.m.ELEME_JOB:('123','1')}))
+        pre=NOW-timedelta(minutes=6)
+        self.assertTrue(self.m.eleme_candidates(pre,{}))
+        self.m.write_json(self.m.ELEME_DIR/'dinner-check.json',dict(day=pre.strftime('%F'),generatedAt=int(pre.timestamp()*1000),count=16))
+        self.assertFalse(self.m.eleme_candidates(pre,{}))
+        (self.m.ELEME_DIR/'restriction-until').write_text(str(int(NOW.timestamp()*1000)+100))
+        self.assertFalse(self.m.eleme_candidates(NOW,{}))
+
+    def test_eleme_stale_alert_even_when_watch_busy(self):
+        self.eleme()
+        self.m.now_local=lambda: NOW+timedelta(minutes=10)
+        self.m.lock_busy=lambda: True
+        self.launchd[self.m.ELEME_JOB]=('123','0')
+        with mock.patch.dict('os.environ',WATCH_PRODUCTION='1'), mock.patch.object(self.m.subprocess,'run') as send:
+            self.run_once({'tasks':{}},dry_run=True)
+            send.assert_not_called()
+            for _ in range(2):
+                self.assertEqual(self.run_once()['action'],'busy')
+            send.assert_called_once()
+            self.assertIn('数据中断',send.call_args.kwargs['input'])
+
+    def test_eleme_unresolved_opening_alert_during_cooldown(self):
+        self.eleme(error='门店范围不是全国',code='CONTEXT')
+        with mock.patch.dict('os.environ',WATCH_PRODUCTION='1'), mock.patch.object(self.m.subprocess,'run') as send:
+            self.run_once({'tasks':{}})
+            send.assert_not_called()
+            self.m.now_local=lambda: NOW+timedelta(minutes=21)
+            self.run_once()
+            self.run_once()
+            send.assert_called_once()
+            self.assertIn('开场前仍未核实',send.call_args.kwargs['input'])
+            self.assertEqual(len(self.calls),1)
+
+    def test_eleme_stale_paused_and_unconfirmed(self):
+        doc=self.eleme()
+        self.assertFalse(self.m.eleme_candidates(NOW,{}))
+        self.assertTrue(self.m.eleme_candidates(NOW+timedelta(minutes=8),{}))
+        at=NOW+timedelta(minutes=20)
+        doc['stores'][0].update(openingPending=True)
+        self.eleme(at,stores=doc['stores'])
+        self.assertIn('沿用',self.m.eleme_candidates(at,{})[0]['detail'])
+        doc['stores'][0]['paused']=True
+        self.eleme(at,stores=doc['stores'])
+        self.assertFalse(self.m.eleme_candidates(at,{}))
+        self.assertFalse(self.m.eleme_candidates(NOW.replace(hour=20),{}))
 
     def test_longxia_fleet_pending_wakes_codex_readonly_and_dedups(self):
         now_ms = int(NOW.timestamp() * 1000)
