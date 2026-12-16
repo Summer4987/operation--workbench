@@ -74,19 +74,18 @@ class VerificationAlerts(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_text())['incidents']['0']['attempts'], 2)
 
     def test_runtime_fault_stays_deduplicated_through_restart_until_verified_read(self):
-        value = status()
-        store = value['stores'][0]
-        store.update(status='error', message='推广页读取超时', snapshotAt=NOW - 60_000)
-        self.assertEqual(notify.process_status(value, self.path, self.send, NOW)['attempted'], 1)
-        value['generatedAt'] = NOW + 15_000
-        store.update(status='running', message='等待下一轮检查', resultAt=None)
-        notify.process_status(value, self.path, self.send, NOW + 15_000)
-        store.update(status='error', message='推广页读取超时', resultAt=NOW + 30_000)
-        self.assertEqual(notify.process_status(value, self.path, self.send, NOW + 30_000)['attempted'], 0)
-        store.update(status='running', message='真实执行检查通过', resultAt=NOW + 45_000, snapshotAt=NOW + 45_000)
-        notify.process_status(value, self.path, self.send, NOW + 45_000)
-        store.update(status='error', message='推广页读取超时', resultAt=NOW + 60_000)
-        self.assertEqual(notify.process_status(value, self.path, self.send, NOW + 60_000)['attempted'], 1)
+        value=status()
+        store=value['stores'][0]
+        store.update(status='error',message='推广页读取超时',snapshotAt=NOW-60000)
+        self.assertEqual(self.poll(value,0),0)
+        store.update(resultAt=NOW+300000)
+        self.assertEqual(self.poll(value,300),0)
+        self.assertEqual(self.poll(value,480),1)
+        self.assertEqual(self.poll(value,510),0)
+        store.update(status='running',resultAt=NOW+520000,snapshotAt=NOW+520000)
+        self.poll(value,520)
+        store.update(status='error',resultAt=NOW+540000)
+        self.assertEqual(self.poll(value,540),0)
 
     def test_stale_invalid_and_nonverification_status_do_not_send_or_clear_state(self):
         value = status();challenge(value)
@@ -116,7 +115,10 @@ class VerificationAlerts(unittest.TestCase):
         value = status()
         value['stores'][0].update(status='error', message='本店读取超过 60 秒（页面脚本：locateTarget / hashframe），已关闭页面并让出队列；登录会话保留')
         result = notify.process_status(value, self.path, self.send, NOW)
-        self.assertEqual(result['attempted'], 1)
+        self.assertEqual(result['attempted'], 0)
+        value['stores'][0].update(resultAt=NOW+180000)
+        self.poll(value,180)
+        self.assertEqual(self.poll(value,360),1)
         self.assertEqual(notify.incident_kind(value['stores'][0]), 'fault')
         text = self.sent[0]
         self.assertIn('门店读取/运行故障', text)
@@ -133,7 +135,11 @@ class VerificationAlerts(unittest.TestCase):
         text = self.sent[0]
         self.assertIn('门店掉线或登录失效，请重新登录', text)
         self.assertIn('当前显示验证码', text)
-        fault_section = text.split('门店：门店1')[1].split('门店：门店2')[0]
+        self.assertNotIn('门店：门店1',text)
+        value['stores'][1].update(resultAt=NOW+180000)
+        self.poll(value,180)
+        self.assertEqual(self.poll(value,360),1)
+        fault_section = self.sent[1]
         self.assertIn('巡检队列复查', fault_section)
         self.assertNotIn('恢复本店', fault_section)
 

@@ -1,0 +1,130 @@
+"""Independent read-only promotion watchdog. Use only local receipts, never submit bids."""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+BASE = Path.home() / 'Library/Application Support'
+ROOT = BASE / 'xiong-operation/production'
+FILES = {'美团': ('xiong-dianjin-fleet-test','fleet-public-status.json','id'),
+         '淘宝闪购': ('xiong-eleme-fleet','eleme-fleet-status.json','shopId')}
+
+
+def load(path):
+    try:
+        row=json.loads(path.read_text())
+        return row if isinstance(row,dict) else {}
+    except (ValueError,OSError):
+        return {}
+
+
+def inspect(base,platform,now):
+    directory,file,field=FILES[platform]
+    folder=base/directory
+    day=str(now.date())
+    at=int(now.timestamp()*1000)
+    doc=load(folder/file)
+    rows=doc.get('stores')
+    result=dict(active=0,paused=0,confirmed=0,missing=[],failed=[],problem='')
+    ids=[str(s.get(field,'')) for s in rows if isinstance(s,dict)] if isinstance(rows,list) else []
+    if (doc.get('day')!=day or type(doc.get('generatedAt'))!=int or
+        not -5000<=at-doc['generatedAt']<=420000 or doc.get('error') or
+        len(ids)!=16 or len(set(ids))!=16 or not all(i.isalnum() for i in ids) or
+        (platform=='淘宝闪购' and doc.get('mode')!='live') or
+        (platform=='美团' and (not doc.get('on') or doc.get('readOnly')))):
+        result['problem']='调价中断或全国十六店数据未核实'
+        return result
+    for row in rows:
+        if row.get('paused') and (platform=='淘宝闪购' or row.get('status')=='inspection_paused'):
+            result['paused']+=1
+            continue
+        result['active']+=1
+        name=str(row.get('name','未命名'))[:28]
+        if (row.get('state') in ('reconcile','error','blocked') or row.get('status') in ('error','pending','offline')
+            or row.get('pending')) and not row.get('cancelled'):
+            result['failed'].append(name)
+        if now.hour*60+now.minute<990:
+            continue
+        state=load(folder/('state-'+str(row[field])+'.json'))
+        snap=state.get('lastSnapshot') or {}
+        key='|'.join(str(snap.get(k,'')) for k in ('accountId','storeId','planId'))+'|'+day+'|dinner'
+        receipt=(state.get('openingBids') or {}).get(key) or {}
+        if (snap.get('day')==day and type(receipt.get('bid'))==int and receipt.get('target')==receipt['bid']
+            and type(receipt.get('at'))==int and int(now.replace(hour=16,minute=30,second=0,microsecond=0).timestamp()*1000)<=receipt['at']<=at
+            and not row.get('pending') and not row.get('openingPending')):
+            result['confirmed']+=1
+        else:
+            result['missing'].append(name)
+    if platform=='淘宝闪购':
+        result['engineWarning']=any(k.startswith(day+'|dinner|pending') for k in load(folder/'notified.json'))
+    return result
+
+
+def evaluate(now,reports,state):
+    minute=now.hour*60+now.minute
+    stamp=int(now.timestamp())
+    messages=[]
+    if 1041<=minute<1065 and not state.get('summary'):
+        lines=['【晚餐推广开场核验】']
+        for platform,r in reports.items():
+            detail=r['problem'] or f"已回读 {r['confirmed']}/{r['active']} 家，暂停跳过 {r['paused']} 家"
+            if r['missing']:
+                detail+='。未确认：'+'、'.join(r['missing'])
+            lines.append(platform+'：'+detail)
+        messages.append('\n'.join(lines))
+        state['summary']=stamp
+    for platform,r in reports.items():
+        key=platform+('午餐' if minute<900 else '晚餐')
+        incidents=state.setdefault('incidents',{})
+        problem=r['problem']
+        if r['failed']:
+            problem='请核对出价：'+'、'.join(r['failed'])
+        if 1010<=minute<1020 and platform=='淘宝闪购' and r['missing'] and not state.get('warning') and not r.get('engineWarning'):
+            messages.append('【淘宝闪购晚餐开场风险】未回读：'+'、'.join(r['missing'])+'。请立即核对是否遗留午餐高价。')
+            state['warning']=stamp
+        if state.get("summary") and 1041<=minute<1200 and r['missing'] and not problem:
+            problem='本餐开场记录未确认：'+'、'.join(r['missing'])
+        if problem:
+            item=incidents.setdefault(key,dict(start=stamp))
+            if 'alert' not in item and stamp-item['start']>=600:
+                messages.append(f'【推广故障升级】{key}持续十分钟未核实。{problem}。请立即检查平台实际出价，未确认保存勿重复提交。')
+                item['alert']=stamp
+        elif key in incidents:
+            item=incidents.pop(key)
+            item.update(end=stamp,platform=key)
+            state.setdefault('history',[]).append(item)
+            if item.get('alert') or stamp-item['start']>=120:
+                messages.append(f'【推广巡检恢复】{key}已重新取得完整数据，当前无待核对错误。历时约{(stamp-item["start"])//60}分钟。开场以逐店回读为准。')
+    return messages
+
+
+def main():
+    now=datetime.now()
+    m=now.hour*60+now.minute
+    if not (603<=m<750 or 993<=m<1200):
+        return
+    reports={k:inspect(BASE,k,now) for k in FILES}
+    if sys.argv[1:]!=['--scheduled']:
+        print(json.dumps(reports,ensure_ascii=False))
+        return
+    folder=ROOT/'outputs/promo_safety'
+    folder.mkdir(parents=True,exist_ok=True)
+    with (folder/'lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        dest=folder/(str(now.date())+'.json')
+        state=load(dest)
+        messages=evaluate(now,reports,state)
+        state.update(at=now.isoformat(),reports=reports)
+        temp=dest.with_suffix('.tmp')
+        temp.write_text(json.dumps(state,ensure_ascii=False))
+        temp.replace(dest)
+        for text in messages:
+            subprocess.run([sys.executable,str(ROOT/'scripts/ops_notify.py')],input=text+now.strftime('\n时间：%F %T'),
+                           text=True,timeout=45,check=True)
+
+
+if __name__=='__main__':
+    main()

@@ -179,7 +179,10 @@ def archive(folder,day,meal,live=False,base=ai.BASE,fleet=ai.FLEET):
             h.append((str(day),events))
         result[key]=dict(name=r.get('name') or '未命名',excluded=excluded,events=events,
                          summary=describe(r,meal) if not excluded else {},rules=[] if excluded else replay(h),
+                         comparableDays=sum(bool(v) for _,v in h),
                          applied=sum(x['learned'] for x in events))
+        item=result[key]
+        item['validation']='排除' if excluded else '通过' if item['rules'] else ('跨日样本不足六天' if item['comparableDays']<6 else '匹配或独立验证未通过')
     doc=dict(version=1,mode='validated' if live else 'preview',day=str(day),
              forDay=str(day+timedelta(days=1)),meal=meal,rows=result)
     if live:

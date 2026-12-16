@@ -154,7 +154,7 @@ def process_status(status, state_path, sender, now=None):
             incident = state['incidents'].setdefault(key, {'firstSeenAt': now, 'attempts': 0, 'sentAt': None, 'nextAttemptAt': now})
             incident['kind'] = kind
             if incident['sentAt'] is None and incident['nextAttemptAt'] <= now:
-                if kind != 'pending':
+                if kind not in ('pending','fault'):
                     due.append(store)
                 elif pending_ready(incident, store, now):
                     pending.append(store)

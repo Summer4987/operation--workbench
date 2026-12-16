@@ -40,6 +40,12 @@ def _in_balance_hold_window(now: datetime | None) -> bool:
 def classify(text, now: datetime | None = None):
     """Return section, immediate message and incident identity. Unknown alerts pass through."""
     head = text.splitlines()[0]
+    if head.startswith("【晚间运营｜推广设置成功】"):
+        return "预算", text, "晚餐预算成功"
+    if head.startswith("【晚餐推广开场核验】"):
+        return "开场", text, "晚餐开场核验"
+    if head.startswith(("【推广巡检恢复】","【推广故障升级】","【淘宝闪购晚餐开场风险】")):
+        return "推广", text, text
     if head.startswith("【推广巡检】"):
         hold_low = _in_balance_hold_window(now)
         urgent = [
@@ -78,7 +84,7 @@ def classify(text, now: datetime | None = None):
         return "故障", "", ""
     for prefix, group in (
         ("【上午运营分类报告", "上午"), ("• ", "上午"),
-        ("【晚间运营｜推广设置成功", "预算"), ("【经营复盘", "复盘"),
+        ("【经营复盘", "复盘"),
         ("【经营调查", "调查"), ("【龙虾店长 ·", "观察"),
         ("【推广午餐汇总", "午餐"), ("【推广晚餐汇总", "晚餐"),
         ("【美团午餐", "午餐观察"),

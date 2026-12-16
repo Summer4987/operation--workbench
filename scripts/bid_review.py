@@ -13,7 +13,7 @@ LABELS = ("继续观察","复查开场偏低","复查开场偏高","复查加价
 
 def summarize(logs, now, meal):
     start,end = (630,750) if meal=="lunch" else (1020,1200)
-    points, edits = [], []
+    points, edits, bases, exhausted = [], [], [], None
     for r in sorted(logs,key=lambda x:x["at"]):
         dt = datetime.fromtimestamp(r["at"]/1000)
         minute = dt.hour*60+dt.minute
@@ -21,6 +21,11 @@ def summarize(logs, now, meal):
             continue
         if r["type"]=="decision" and r.get("simulation") is False and not r.get("message","").startswith("开场") and all(
                 type(r.get(k)) is int for k in ("actual","expected","before")):
+            if type(r.get("mealBase")) is int:
+                bases.append(r["mealBase"])
+            if exhausted is None and (r.get("message","").startswith("今日预算已达到") or
+                    (type(r.get("budget")) is int and r["actual"]>=r["budget"])):
+                exhausted=minute
             points.append([minute,r["actual"],r["expected"],r["before"]])
         if r["type"]=="verified" and all(type(r.get(k)) is int for k in ("before","after")):
             edits.append([minute,r["after"]-r["before"]])
@@ -28,7 +33,8 @@ def summarize(logs, now, meal):
     flags = []
     if points:
         m,x,t,b = points[-1]
-        if t-x>=1000 and x*100<t*85 and b>=110:
+        anchor=bases[-1] if bases else points[0][1] if meal=="dinner" else 0
+        if t-x>=1000 and (x-anchor)*100<(t-anchor)*85 and b>=110:
             flags.append("封顶落后")
         if len(points)>=3 and m-points[-3][0]>=6 and t-x>=500 and all(p[1]==x for p in points[-3:]):
             flags.append("连续读数不增")
@@ -38,7 +44,29 @@ def summarize(logs, now, meal):
             prev = [p for p in points if p[0]<=edits[-1][0]]
             if prev and t-x>=1000 and t-x>prev[-1][2]-prev[-1][1]:
                 flags.append("加价后缺口扩大")
-    return dict(points=points,edits=edits,reversals=reversals,flags=flags)
+    bids=[p[3] for p in points]
+    base=bases[-1] if bases and meal=="dinner" else 0
+    ratio=None
+    if points:
+        actual,target=points[-1][1]-base,points[-1][2]-base
+        if meal=="dinner" and not bases:
+            actual-=points[0][1]
+            target-=points[0][2]
+        if target>0 and actual>=0:
+            ratio=round(actual/target,4)
+    runs=[0,0]
+    streak=0
+    for _,delta in edits:
+        streak=(streak if delta*streak>0 else 0)+(1 if delta>0 else -1)
+        runs[0]=max(runs[0],streak)
+        runs[1]=max(runs[1],-streak)
+    quality=dict(first20Raise=sum(max(0,d) for m,d in edits if m<start+20),
+                 maxBid=max(bids,default=None),minBid=min(bids,default=None),
+                 raiseRun=runs[0],cutRun=runs[1],exhaustedMinute=exhausted,
+                 quickReversals=sum(a[1]*b[1]<0 and b[0]-a[0]<=10 for a,b in zip(edits,edits[1:])),
+                 ceilingMinutes=sum(b[0]-a[0] for a,b in zip(points,points[1:]) if a[3]==b[3]==110 and 0<b[0]-a[0]<=10),
+                 observedPlanRatio=ratio)
+    return dict(points=points,edits=edits,reversals=reversals,flags=flags,quality=quality)
 
 
 def analyze(rows):
@@ -74,6 +102,7 @@ def run(out,now,meal,shops,live,check):
         folder = ai.FLEET if tag=="mt" else ai.BASE/"xiong-eleme-fleet"
         state = ai.meal.load(folder/f"state-{ident}.json")
         r = summarize(state.get("logs",[]),now,meal)
+        r['quality']['openingConfirmed']=any(k.endswith('|'+now.date().isoformat()+'|'+meal) and v.get('at') and v.get('bid')==v.get('target') for k,v in state.get('openingBids',{}).items())
         if check and (not r["flags"] or now.hour*60+now.minute-r["points"][-1][0]>7):
             continue
         rows[key] = dict(r,fundsExhausted=key in empty,name=s.get("name"),lastSnapshot=[s.get(k) for k in ("spend","expected","bid")])
@@ -84,6 +113,10 @@ def run(out,now,meal,shops,live,check):
     advice.update({k:"当餐余额耗尽，排除调价效果评价" for k in rows if k in empty})
     doc = dict(at=now.isoformat(),meal=meal,rows=rows,provider=provider,advice=advice,usage=ai.usage_sink)
     if live and not check:
+        safety=ai.meal.load(out.parent/'promo_safety'/(str(now.date())+'.json'))
+        doc['recoverySeconds']=[x['end']-x['start'] for x in safety.get('history',[]) if x['platform'].endswith('午餐' if meal=='lunch' else '晚餐')]
+        watch=ai.meal.load(out.parent/'ai_watch/auto_state.json')
+        doc['watchRuns']=sum(1 for k in ('eleme_fleet','longxia_fleet') for t in watch.get('family_runs',{}).get(k,[]) if datetime.fromtimestamp(t).date()==now.date() and ((datetime.fromtimestamp(t).hour<15)==(meal=='lunch')))
         calls = [ai.meal.load(out/(prefix+suffix+".json")) for suffix in ("","-exception")]+[doc]
         doc["tokens"] = {k:sum(u.get(k,0) for c in calls for u in c.get("usage",[]))
                          for k in ("input_tokens","cached_input_tokens","output_tokens")}

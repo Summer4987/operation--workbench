@@ -11,7 +11,13 @@ else:
     import longxia_advisor as ai
 
 
-def history(state, now, meal, observations=False):
+def workday(d, calendar):
+    mark=calendar.get(d.isoformat())
+    return "班" in str(mark) if mark else d.weekday()<5
+
+
+def history(state, now, meal, observations=False, calendar=None, raised=None):
+    calendar=calendar or {}
     start = 630 if meal=="lunch" else 1020
     dates = [(now.date()-timedelta(days=n)) for n in range(1,29)]
     days = {d.isoformat():[] for d in dates}
@@ -43,12 +49,22 @@ def history(state, now, meal, observations=False):
         typical = None
         if points:
             typical = round(median(p[3] for p in points))
+            initial=[]
+            for point in points:
+                if point[0]>20 or point[3]!=opened.get(key):
+                    break
+                initial.append(point)
+            if raised is not None and key in opened and max(p[3] for p in points)>=opened[key]+20:
+                raised.add(n)
+            # Prefer 12+ minutes at the actual opening bid. Short runs remain mixed evidence.
+            if initial and initial[-1][0]-(initial[0][0] if meal=="dinner" else 0)>=12:
+                points=initial
             last = points[-1]
             # Dinner totals include lunch. Measure only the increment after the first observation.
             first = points[0] if meal=="dinner" else (0,0,0,0)
             if last[0]-first[0]>=12 and first[0]<=12 and last[1]>first[1] and last[2]>=first[2]:
                 pace = round((last[2]-first[2])/(last[1]-first[1]),2)
-        records.append([n,opened.get(key),pace,typical, int((d.weekday()<5)==(now.weekday()<5))])
+        records.append([n,opened.get(key),pace,typical, int(workday(d,calendar)==workday(now.date(),calendar))])
     return records
 
 
@@ -78,6 +94,8 @@ def rapid_cap_count(state, now, meal, recent):
 
 def prepare(now,meal,data):
     inputs = {}
+    schedule=ai.meal.load(ai.ROOT/'config/promo_budget_overrides.json').get('longxia',{}).get('calendar',{})
+    calendar={**schedule.get('chinaHolidays',{}),**dict.fromkeys(schedule.get('chinaAdjustedWorkdays',{}),'上班')}
     try:
         if __package__:
             from . import bid_learning
@@ -92,12 +110,17 @@ def prepare(now,meal,data):
             raise ValueError("invalid shop")
         folder = ai.FLEET if tag=="mt" else ai.BASE/"xiong-eleme-fleet"
         state=ai.meal.load(folder/f"state-{ident}.json")
-        records = history(state,now,meal)
+        raised=set()
+        records = [r for r in history(state,now,meal,calendar=calendar,raised=raised) if r[4]]
         # The observed bid before an edit and reported consumption are real even in
         # preview rounds. Never use the simulated "after" field as an opening price.
-        observed = history(state,now,meal,observations=True)
+        observed = [r for r in history(state,now,meal,observations=True,calendar=calendar) if r[4]]
         confirmed = sum(r[2] is not None for r in records)
         base = records[0][1] if records else 50
+        snap=state.get("lastSnapshot") or {}
+        low=snap.get("minBid") if tag=="el" and str(snap.get("storeId"))==ident else None
+        floor=low if type(low)==int and 30<=low<=110 and low%10==0 else 30
+        base=max(floor,base)
         if confirmed<3:
             records=observed
         matched = [r for r in records if r[4] and r[2] is not None]
@@ -108,7 +131,8 @@ def prepare(now,meal,data):
         inputs[key] = [tag,base,records[0] if records and records[0][0]==1 else None,
                        len(speeds),round(median(speeds),2) if speeds else None,
                        [r[3] for r in recent],None,None,confirmed,
-                       [[r[1],r[2],r[3]] for r in recent],rapid_cap_count(state,now,meal,recent) if confirmed>=3 else 0,learned.get(key) if confirmed>=3 else None]
+                       [[r[1],r[2],r[3]] for r in recent],rapid_cap_count(state,now,meal,recent) if confirmed>=3 else 0,learned.get(key) if confirmed>=3 and workday(now.date(),calendar)==workday(now.date()-timedelta(days=1),calendar) else None,
+                       floor,any(r[0] in raised and r[2]>1 for r in recent)]
     return inputs
 
 
@@ -146,5 +170,11 @@ def plan(now,meal,inputs,live):
             delta=0
         if delta<0 and speed<=1 and not (yesterday and yesterday[2] is not None and yesterday[2]>1.1):
             delta=0
-        doc["rows"][key]=dict(base=base,bid=max(30,min(110,base+delta*10)),samples=n,speed=speed,confirmed=confirmed,rapidCaps=capped,learning=inputs[key][11] if len(inputs[key])>11 else None)
+        floor=inputs[key][12] if len(inputs[key])>12 else 30
+        protected=len(inputs[key])>13 and inputs[key][13]
+        if confirmed<3 and len(inputs[key])>12:
+            delta=0
+        if delta<0 and protected:
+            delta=0
+        doc["rows"][key]=dict(floor=floor,protected=protected,base=base,bid=max(floor,min(110,base+delta*10)),samples=n,speed=speed,confirmed=confirmed,rapidCaps=capped,learning=inputs[key][11] if len(inputs[key])>11 else None)
     return doc
