@@ -357,8 +357,8 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
           abnormal:[{level:"P0",store:"安贞",platform:"美团",reason:"美团减配送费将于2026-12-30到期(剩2天)"}]},
         compare:{
           voucher:[
-            {store:"清河",state:"正常在线",mtBase:"5-22元",mtTopup:3,mtNewTopup:0,mtSpecial:"—",eleVoucher:"阶梯爆涨(5-22元)",eleExpire:"2026-12-31（未开自动延期）"},
-            {store:"滨江",state:"正常在线",mtBase:"5-22元",mtTopup:1,mtNewTopup:2.5,mtSpecial:"差异化+2元",eleVoucher:"阶梯爆涨+普通红包3元",eleExpire:"2026-12-31（未开自动延期）"}
+            {store:"清河",state:"正常在线",mtBase:"5-22元",mtTopup:3,mtNewTopup:0,mtSpecial:"—",eleVoucher:"阶梯爆涨(5-22元)",eleExtra:"智能最高1.5元(1:1)",eleExtraExpire:"2026-12-31（未开自动延期）",eleExpire:"2026-12-31（未开自动延期）"},
+            {store:"望京",state:"正常在线",mtBase:"5-22元",mtTopup:1,mtNewTopup:2.5,mtSpecial:"差异化+2元",eleVoucher:"阶梯爆涨(5-22元)",eleExtra:"智能最高1.5元(1:1)；固定通用1元+新客1元",eleExtraExpire:"2026-12-31（未开自动延期）",eleExpire:"2026-12-31（未开自动延期）"}
           ],
           delivery:[
             {store:"安贞",state:"关注",mtSummary:"立减4.1元",mtSplit:"全商补或未拆分",mtExpire:"2026-12-30（未开自动延期）",eleSummary:"0-4km减6 / 4-10km减4.5",eleExpire:"2026-12-31（未开自动延期）"},
@@ -379,6 +379,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.wait_for_selector('#business h2:has-text("同活动跨门店横向对比")')
     act_txt=page.inner_text('#business')
     assert '美团全时段追补' in act_txt and '清河' in act_txt and '+3.0 元' in act_txt
+    assert '淘宝爆红包追加（固定/智能）' in act_txt and '固定通用1元+新客1元' in act_txt
     click('减配送费')
     assert '美团商补/美补' in page.inner_text('#business') and '商¥4.1 / 美¥2' in page.inner_text('#business')
     click('店铺满减')

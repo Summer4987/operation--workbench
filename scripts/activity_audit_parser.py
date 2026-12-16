@@ -56,7 +56,7 @@ STORE_ALIASES: tuple[tuple[str, str], ...] = (
     ("银泰城", "银泰城"),
 )
 
-DATE_RE = re.compile(r"(\d{4})[-/](\d{2})[-/](\d{2})")
+DATE_RE = re.compile(r"(\d{4})[-/.](\d{2})[-/.](\d{2})")
 MONEY_RE = re.compile(r"[-+]?\d+(?:,\d{3})*(?:\.\d+)?")
 
 
@@ -431,6 +431,147 @@ def parse_eleme_store_activity_list(text: str) -> dict[str, dict[str, Any]]:
     return out
 
 
+def parse_eleme_redpacket_extra(text: str) -> dict[str, dict[str, Any]]:
+    """解析淘宝闪购「爆单红包 → 活动管理 → 追加出资管理」列表（可合并多页）。
+
+    仅保留「生效中」记录，自动忽略「已结束」「待确认」「已驳回」等记录；
+    支持单店同时生效多条追加（如固定追加 + 智能追加）并自动按活动ID去重。
+    """
+    raw_by_store: dict[str, list[dict[str, Any]]] = {}
+    seen_keys: set[tuple[Any, ...]] = set()
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+
+    for i, ln in enumerate(lines):
+        if "熊小小牛排饭" not in ln:
+            continue
+        store = normalize_store_name(ln)
+        if not store:
+            continue
+        seg: list[str] = []
+        for j in range(i + 1, min(len(lines), i + 24)):
+            if "熊小小牛排饭" in lines[j]:
+                break
+            seg.append(lines[j])
+        if "生效中" not in seg:
+            continue
+
+        status_idx = seg.index("生效中")
+        before_status = seg[:status_idx]
+        after_status = seg[status_idx + 1 :]
+
+        # 活动ID（仅用于多页去重，不写入脱敏快照）
+        act_id = ""
+        for item in before_status:
+            m_id = re.search(r"活动ID\s*(\d+)", item)
+            if m_id:
+                act_id = m_id.group(1)
+                break
+
+        kind = "智能追加" if "智能追加" in before_status else ("固定追加" if "固定追加" in before_status else "追加出资")
+
+        general_amt: float | None = None
+        is_max = False
+        new_amt: float | None = None
+        ratio: str | None = None
+
+        for idx, item in enumerate(before_status):
+            if item == "通用" and idx + 1 < len(before_status):
+                nxt = before_status[idx + 1]
+                m_amt = re.search(r"(最高)?\s*(\d+(?:\.\d+)?)\s*元", nxt)
+                if m_amt:
+                    is_max = bool(m_amt.group(1))
+                    general_amt = float(m_amt.group(2))
+            elif item.startswith("通用") and general_amt is None:
+                m_amt = re.search(r"通用\s*(最高)?\s*(\d+(?:\.\d+)?)\s*元", item)
+                if m_amt:
+                    is_max = bool(m_amt.group(1))
+                    general_amt = float(m_amt.group(2))
+
+            m_new = re.search(r"(?:门店)?新客\s*(?:最高\s*)?(\d+(?:\.\d+)?)\s*元", item)
+            if m_new:
+                new_amt = float(m_new.group(1))
+
+            m_ratio = re.search(r"商家追加[：:]\s*平台补贴\s*=\s*([0-9.]+)\s*[:：]\s*([0-9.]+)", item)
+            if m_ratio:
+                ratio = f"{m_ratio.group(1)}:{m_ratio.group(2)}"
+
+        date_line = ""
+        for item in after_status:
+            if DATE_RE.search(item):
+                date_line = item
+                break
+        start_d, end_d, auto_renew = parse_date_range(date_line)
+
+        dedup_key = (store, act_id) if act_id else (store, kind, general_amt, is_max, new_amt, ratio, start_d, end_d)
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+
+        # 生成简洁稳定的单条摘要
+        if kind == "智能追加":
+            pieces: list[str] = []
+            if general_amt is not None:
+                prefix = "智能最高" if is_max else "智能通用"
+                pieces.append(f"{prefix}{general_amt:g}元")
+            if new_amt is not None:
+                pieces.append(f"新客{new_amt:g}元")
+            label = "+".join(pieces) if pieces else "智能追加"
+            if ratio:
+                label += f"({ratio})"
+        else:
+            pieces = []
+            if general_amt is not None:
+                pieces.append(f"通用{general_amt:g}元")
+            if new_amt is not None:
+                pieces.append(f"新客{new_amt:g}元")
+            label = ("固定" + "+".join(pieces)) if pieces else kind
+            if ratio:
+                label += f"({ratio})"
+
+        raw_by_store.setdefault(store, []).append(
+            {
+                "kind": kind,
+                "label": label,
+                "general_amount": general_amt,
+                "is_max": is_max,
+                "new_customer_amount": new_amt,
+                "ratio": ratio,
+                "start_date": start_d,
+                "end_date": end_d,
+                "auto_renew": auto_renew,
+            }
+        )
+
+    out: dict[str, dict[str, Any]] = {}
+    for store, entries in raw_by_store.items():
+        entries.sort(
+            key=lambda e: (
+                0 if e["kind"] == "智能追加" else 1,
+                -(e["general_amount"] or 0.0),
+                -(e["new_customer_amount"] or 0.0),
+                e["end_date"] or "",
+            )
+        )
+        starts = [e["start_date"] for e in entries if e.get("start_date")]
+        ends = [e["end_date"] for e in entries if e.get("end_date")]
+        smart_max = max((e["general_amount"] for e in entries if e["kind"] == "智能追加" and e["general_amount"] is not None), default=0.0)
+        fixed_gen = round(sum((e["general_amount"] or 0.0) for e in entries if e["kind"] != "智能追加"), 2)
+        new_extra = round(sum((e["new_customer_amount"] or 0.0) for e in entries), 2)
+        max_total = round(sum((e["general_amount"] or 0.0) + (e["new_customer_amount"] or 0.0) for e in entries), 2)
+        out[store] = {
+            "summary": "；".join(e["label"] for e in entries),
+            "smart_max": round(smart_max, 2),
+            "fixed_general": fixed_gen,
+            "new_customer_extra": new_extra,
+            "max_total_amount": max_total,
+            "start_date": min(starts) if starts else None,
+            "end_date": min(ends) if ends else None,
+            "auto_renew": all(e["auto_renew"] for e in entries) if entries else False,
+            "entries": entries,
+        }
+    return out
+
+
 def parse_eleme_marketing_effect(text: str, year_hint: int | None = None) -> dict[str, Any]:
     """解析淘宝闪购「营销中心 → 营销效果」页面文本（全国汇总或单店）。"""
     s = text or ""
@@ -501,6 +642,7 @@ def evaluate_expirations(configs: dict[str, Any], ref_day: str) -> list[dict[str
         "manjian": "店铺满减",
         "delivery_discount": "减配送费",
         "platform_voucher": "平台大券",
+        "platform_voucher_extra": "爆单红包追加出资",
         "new_customer": "门店新客立减",
         "coupon": "优惠券/关注有礼",
         "quick_delivery": "1对1急送",
@@ -545,6 +687,7 @@ def compute_config_diff(
         "delivery_discount": "减配送费",
         "product_discount": "折扣商品",
         "platform_voucher": "平台大券",
+        "platform_voucher_extra": "爆单红包追加出资",
         "fixed_price": "一口价/超抢手",
         "new_customer": "门店新客立减",
         "coupon": "优惠券/关注有礼",

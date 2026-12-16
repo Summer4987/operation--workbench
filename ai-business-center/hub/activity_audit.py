@@ -39,6 +39,7 @@ def _format_configs(cfgs):
         ('manjian', '满减'),
         ('delivery_discount', '减配'),
         ('platform_voucher', '大券'),
+        ('platform_voucher_extra', '淘宝追补'),
         ('product_discount', '折扣'),
         ('fixed_price', '一口价'),
         ('new_customer', '新客'),
@@ -143,15 +144,21 @@ def advice_for(root, store, platform, day, order_conv_down=False, ticket_down=Fa
         hints.append('先核实近期活动配置变化（' + '、'.join(d.get('activity', '') for d in diffs[:2]) + '）对转化的影响')
     cfgs = row.get('configs') or {}
     pv = cfgs.get('platform_voucher') if isinstance(cfgs.get('platform_voucher'), dict) else {}
+    pve = cfgs.get('platform_voucher_extra') if isinstance(cfgs.get('platform_voucher_extra'), dict) else {}
     topup = ix.number(pv.get('topup'))
     new_topup = ix.number(pv.get('new_customer_topup'))
+    ele_extra_max = ix.number(pve.get('max_total_amount'))
+    ele_smart_max = ix.number(pve.get('smart_max'))
+    ele_new_extra = ix.number(pve.get('new_customer_extra'))
     if ticket_down:
         if topup and topup >= 1.5:
             hints.append(f"当前神券全时段追补 {topup:g} 元偏高，可评估是否收窄追补或限定高客单门槛")
+        elif platform == '淘宝闪购' and ((ele_smart_max and ele_smart_max >= 2.0) or (ele_extra_max and ele_extra_max >= 2.5)):
+            hints.append(f"当前淘宝爆单红包追加出资偏高（{pve.get('summary')}），可评估是否下调追加上限或出资比例")
         else:
             hints.append('结合实盘活动拆项复核大券、一口价与折扣商品占比是否抬升')
     elif order_conv_down:
-        if not cfgs.get('new_customer') and (not new_topup):
+        if not cfgs.get('new_customer') and (not new_topup) and (not ele_new_extra):
             hints.append('当前无门店新客立减或新客追补，若新客下单率偏低可作为排查方向')
         else:
             hints.append('对照减配送费、大券门槛与折扣展示是否具备商圈竞争力')
@@ -268,8 +275,10 @@ def overview(root):
         # 1. 神券（含特殊补贴/追补）跨门店对比
         mt_pv = mt_cfg.get('platform_voucher') if isinstance(mt_cfg.get('platform_voucher'), dict) else {}
         ele_pv = ele_cfg.get('platform_voucher') if isinstance(ele_cfg.get('platform_voucher'), dict) else {}
+        ele_pve = ele_cfg.get('platform_voucher_extra') if isinstance(ele_cfg.get('platform_voucher_extra'), dict) else {}
         mt_topup = ix.number(mt_pv.get('topup'))
         mt_new_topup = ix.number(mt_pv.get('new_customer_topup'))
+        ele_extra_amt = ix.number(ele_pve.get('max_total_amount')) or 0.0
         special_parts = []
         if mt_pv.get('supports_pickup'):
             special_parts.append('支持自取神券')
@@ -289,9 +298,12 @@ def overview(root):
             'mtNewTopup': mt_new_topup,
             'mtSpecial': '；'.join(special_parts) or '—',
             'eleVoucher': ele_pv.get('summary') or '未采集',
+            'eleExtra': ele_pve.get('summary') or '无追加',
+            'eleExtraAmount': round(ele_extra_amt, 2),
+            'eleExtraExpire': _fmt_expire(ele_pve) if ele_pve else '—',
             'eleExpire': _fmt_expire(ele_pv),
             'note': '；'.join(all_notes[:2]) or '正常',
-            'sortKey': (mt_topup or -1) + (mt_new_topup or 0),
+            'sortKey': (mt_topup or 0) + (mt_new_topup or 0) + ele_extra_amt,
         })
 
         # 2. 减配送费跨门店对比
@@ -367,12 +379,16 @@ def overview(root):
             f"追补{mt_topup:g} / 新客{mt_new_topup:g}" if (mt_topup is not None and mt_new_topup is not None)
             else (f"单均¥{sq_perf['avg_cost']:g}" if sq_perf and ix.number(sq_perf.get('avg_cost')) is not None else mt_base)
         )
+        ele_v_brief = (
+            f"阶梯爆涨 + {ele_pve['summary']}" if ele_pve.get('summary')
+            else ('阶梯爆涨(5-22元)' if ele_pv else '缺失')
+        )
         store_matrix.append({
             'store': s,
             'state': pair_state,
             'mtVoucher': mt_sq_brief,
             'mtDelivery': mt_dl.get('summary') or '缺失',
-            'eleVoucher': '阶梯爆涨(5-22元)' if ele_pv else '缺失',
+            'eleVoucher': ele_v_brief,
             'eleDelivery': '0-4km减6 / 4-10km减4.5' if ele_dl else '缺失',
             'note': '；'.join(all_notes[:2]) or '全部正常在线',
         })

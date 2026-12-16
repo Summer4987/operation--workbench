@@ -90,7 +90,32 @@ class ActivityAuditHubIntegrationTest(unittest.TestCase):
                             {'name': '神抢手一口价', 'merchant_cost': 1193.4, 'cost_share': 0.3},
                         ],
                     },
-                }
+                },
+                {
+                    'store': store,
+                    'platform': '淘宝闪购',
+                    'source': 'eleme_chain',
+                    'date': day,
+                    'config_date': ix.shift(day, 1),
+                    'status': 'ok',
+                    'configs': {
+                        'manjian': {'summary': '满65减1', 'end_date': '2027-01-03', 'auto_renew': False},
+                        'delivery_discount': {'summary': '0-4km减6元', 'end_date': '2026-12-31', 'auto_renew': False},
+                        'platform_voucher': {'summary': '爆单红包·阶梯爆涨(9档商补5-22元)', 'end_date': '2026-12-31', 'auto_renew': False},
+                        'platform_voucher_extra': {
+                            'summary': '智能最高1.5元(1:1)；固定通用1元+新客1元',
+                            'smart_max': 1.5,
+                            'fixed_general': 1.0,
+                            'new_customer_extra': 1.0,
+                            'max_total_amount': 3.5,
+                            'end_date': '2026-12-31',
+                            'auto_renew': False,
+                        },
+                    },
+                    'expiring_soon': [],
+                    'diff': [],
+                    'performance': None,
+                },
             ],
         }
         p = self.prod / 'outputs/activity_audit/days' / (day + '.json')
@@ -135,8 +160,14 @@ class ActivityAuditHubIntegrationTest(unittest.TestCase):
         self.assertEqual(len(audit['matrix']), 16)
         wj_voucher = next(r for r in audit['compare']['voucher'] if r['store'] == '望京')
         self.assertEqual(wj_voucher['mtTopup'], 2.0)
+        self.assertEqual(wj_voucher['eleExtra'], '智能最高1.5元(1:1)；固定通用1元+新客1元')
+        self.assertEqual(wj_voucher['eleExtraAmount'], 3.5)
         wj_delivery = next(r for r in audit['compare']['delivery'] if r['store'] == '望京')
         self.assertIn('3.5元', wj_delivery['mtSummary'])
+        # 淘宝闪购只读建议能识别高追补
+        ele_advice = activity_audit.advice_for(self.prod, '望京', '淘宝闪购', self.day, ticket_down=True)
+        self.assertIn('淘宝爆单红包追加出资偏高', ele_advice)
+        self.assertIn('不自动改动线上活动', ele_advice)
 
         # 2. evidence 仍保持 13 项，且望京美团 promo-stack 自动变为通过并包含拆项与对比
         wj_plan = next(p for p in view['plans'].values() if p['store'] == '望京' and p['platform'] == '美团')

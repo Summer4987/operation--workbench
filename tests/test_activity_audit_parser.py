@@ -202,6 +202,99 @@ class ActivityAuditParserTest(unittest.TestCase):
         self.assertEqual(len(eff["breakdown"]), 2)
         self.assertEqual(eff["breakdown"][0]["name"], "爆单红包")
 
+    def test_parse_eleme_redpacket_extra(self):
+        extra_text = """
+        熊小小牛排饭POKEBEAR(望京店)
+        门店ID 544830199
+        活动ID 10000011938191001
+        固定追加
+        通用
+        1元
+        顾客
+        门店新客 1元
+        生效中
+        2026.12.13 - 2026.12.31
+        周期：每天
+        查看详情
+        熊小小牛排饭POKEBEAR(望京店)
+        门店ID 544830199
+        活动ID 40000008148009625
+        智能追加
+        通用
+        最高 1.5元
+        商家追加：平台补贴 = 1 : 1
+        生效中
+        2026.12.04 - 2026.12.31
+        查看详情
+        熊小小牛排饭POKEBEAR(望京店)
+        门店ID 544830199
+        活动ID 40000008148009625
+        智能追加
+        通用
+        最高 1.5元
+        商家追加：平台补贴 = 1 : 1
+        生效中
+        2026.12.04 - 2026.12.31
+        查看详情
+        熊小小牛排饭POKEBEAR(丽泽店)
+        门店ID 1341993161
+        活动ID 10000011768465049
+        智能追加
+        通用
+        最高 3元
+        商家追加：平台补贴 = 1.2 : 1
+        生效中
+        2026.12.10 - 2027.12.09
+        查看详情
+        熊小小牛排饭POKEBEAR(双井店)
+        门店ID 543585078
+        活动ID 10000011768466073
+        智能追加
+        通用
+        最高 3元
+        商家追加：平台补贴 = 1.2 : 1
+        已结束
+        2026.12.10 - 2027.12.09
+        查看详情
+        熊小小牛排饭POKEBEAR(滨江店)
+        门店ID 545055537
+        活动ID 40000007728033433
+        固定追加
+        顾客
+        门店新客 1元
+        生效中
+        2026.12.01 - 2026.12.31
+        查看详情
+        熊小小牛排饭POKEBEAR(第2号档口利康金桥美食城)
+        门店ID 1319765091
+        活动ID 40000008148004505
+        智能追加
+        通用
+        最高 1.5元
+        商家追加：平台补贴 = 1 : 1
+        待确认
+        2026.12.04 - 2026.12.31
+        """
+        parsed = ap.parse_eleme_redpacket_extra(extra_text)
+        # 望京同时有智能追加+固定追加，且重复页按活动ID自动去重
+        self.assertIn("望京", parsed)
+        self.assertEqual(len(parsed["望京"]["entries"]), 2)
+        self.assertEqual(parsed["望京"]["summary"], "智能最高1.5元(1:1)；固定通用1元+新客1元")
+        self.assertEqual(parsed["望京"]["smart_max"], 1.5)
+        self.assertEqual(parsed["望京"]["fixed_general"], 1.0)
+        self.assertEqual(parsed["望京"]["new_customer_extra"], 1.0)
+        self.assertEqual(parsed["望京"]["max_total_amount"], 3.5)
+        self.assertEqual(parsed["望京"]["end_date"], "2026-12-31")
+        # 丽泽 3 元 1.2:1 至 2027-12-09
+        self.assertEqual(parsed["丽泽"]["summary"], "智能最高3元(1.2:1)")
+        self.assertEqual(parsed["丽泽"]["end_date"], "2027-12-09")
+        # 滨江 固定仅新客 1 元
+        self.assertEqual(parsed["滨江"]["summary"], "固定新客1元")
+        self.assertEqual(parsed["滨江"]["new_customer_extra"], 1.0)
+        # 双井「已结束」与中关村「待确认」自动过滤
+        self.assertNotIn("双井", parsed)
+        self.assertNotIn("中关村", parsed)
+
     def test_expirations_diff_and_peak_guard(self):
         prev_doc = {
             "rows": [

@@ -45,6 +45,7 @@ MEITUAN_DIRECT_PORTS: tuple[tuple[int, str], ...] = (
 MEITUAN_MY_URL = "https://e.waimai.meituan.com/#https://waimaieapp.meituan.com/igate/wmactpc/my"
 MEITUAN_DATA_URL = "https://e.waimai.meituan.com/#https://waimaieapp.meituan.com/igate/wmact/pc/actData.html"
 ELEME_MY_URL = "https://melody.shop.ele.me/app/chain/93331264/activity__plantform#app.chainshop.activity.plantform"
+ELEME_HOME_URL = "https://melody.shop.ele.me/app/chain/93331264/activity__self#app.chainshop.activity.self"
 ELEME_DASH_URL = "https://melody.shop.ele.me/app/chain/93331264/dashboard#app.chainshop.dashboard"
 ELEME_NATIONWIDE_LABEL = "熊小小牛排饭pokebear（全国）"
 
@@ -378,6 +379,77 @@ def collect_eleme_all(biz_date: str, config_date: str) -> tuple[list[dict[str, A
                 nc_map = parser_mod.parse_eleme_store_activity_list(grab_tool_pages("门店新客立减"))
                 fl_map = parser_mod.parse_eleme_store_activity_list(grab_tool_pages("关注有礼"))
 
+                # 读取「爆单红包 → 活动管理 → 追加出资管理」（固定追加 / 智能追加，严格只读）
+                extra_map: dict[str, dict[str, Any]] = {}
+                for attempt in range(2):
+                    try:
+                        page.goto(ELEME_HOME_URL, wait_until="domcontentloaded", timeout=30000)
+                        page.wait_for_timeout(4000)
+                        hf = next((f for f in page.frames if "napos-activity-pc.faas.ele.me" in f.url), None)
+                        if not hf:
+                            raise RuntimeError("未加载淘宝营销首页框架")
+                        hf.locator("text=爆单红包").first.click(timeout=6000, force=True)
+                        bf = None
+                        for _ in range(24):
+                            page.wait_for_timeout(500)
+                            bf = next((f for f in page.frames if "alsc-uni-melody-merchant.faas.ele.me" in f.url), None)
+                            if bf:
+                                try:
+                                    t = bf.evaluate("() => (document.body ? document.body.innerText : '')")
+                                    if "活动管理" in t:
+                                        break
+                                except Exception:
+                                    pass
+                        if not bf:
+                            raise RuntimeError("未加载爆单红包详情框架")
+                        try:
+                            guide = bf.locator("button:has-text('我知道了')").first
+                            if guide.count() > 0 and guide.is_visible(timeout=1200):
+                                guide.click(timeout=2000, force=True)
+                                page.wait_for_timeout(600)
+                        except Exception:
+                            pass
+                        bf.locator("text=活动管理").first.click(timeout=5000, force=True)
+                        page.wait_for_timeout(2000)
+                        bf.locator("text=追加出资管理").first.click(timeout=5000, force=True)
+                        page.wait_for_timeout(3500)
+
+                        # 优先按「活动状态 = 生效中」筛选（按钮文本带空格「查 询」），失败时仍翻页读取兜底
+                        try:
+                            st_box = bf.locator(".ant-select-selector:has-text('请选择活动状态')").first
+                            if st_box.count() > 0:
+                                st_box.click(timeout=3000, force=True)
+                                page.wait_for_timeout(600)
+                                bf.locator(".ant-select-item-option-content:text-is('生效中')").first.click(timeout=3000, force=True)
+                                page.wait_for_timeout(500)
+                                qbtn = bf.locator("button:has-text('查 询'), button.ant-btn-primary:has-text('查')").first
+                                if qbtn.count() > 0:
+                                    qbtn.click(timeout=3000, force=True)
+                                    page.wait_for_timeout(3000)
+                        except Exception:
+                            pass
+
+                        chunks = [bf.evaluate("() => (document.body ? document.body.innerText : '').trim()")]
+                        for _ in range(4):
+                            nxt = bf.locator('li.ant-pagination-next:not(.ant-pagination-disabled)').first
+                            if nxt.count() > 0 and nxt.is_visible(timeout=500):
+                                nxt.click(timeout=2500, force=True)
+                                page.wait_for_timeout(2200)
+                                t2 = bf.evaluate("() => (document.body ? document.body.innerText : '').trim()")
+                                if t2 and t2 != chunks[-1]:
+                                    chunks.append(t2)
+                                else:
+                                    break
+                            else:
+                                break
+                        extra_map = parser_mod.parse_eleme_redpacket_extra("\n".join(chunks))
+                        break
+                    except Exception as exc:
+                        if attempt == 0:
+                            page.wait_for_timeout(1500)
+                            continue
+                        errors.append(f"淘宝闪购爆单红包追加出资读取失败：{str(exc).splitlines()[0][:120]}")
+
                 # 读取昨日全国「营销效果」（遇偶发网络切换自动重试 1 次）
                 for attempt in range(2):
                     try:
@@ -416,6 +488,8 @@ def collect_eleme_all(biz_date: str, config_date: str) -> tuple[list[dict[str, A
                         "end_date": "2026-12-31",
                         "auto_renew": False,
                     }
+                    if store in extra_map:
+                        cfgs["platform_voucher_extra"] = extra_map[store]
                     rows.append(
                         {
                             "store": store,
