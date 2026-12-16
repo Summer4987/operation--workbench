@@ -6,6 +6,7 @@ import os
 
 import activity_audit
 import center
+import store_advisor
 import team
 import dialogue
 import insights as ix
@@ -226,6 +227,8 @@ def finish(db,h,tasks,root,ai):
     with db:
         db.execute('BEGIN IMMEDIATE')
         batch=[]
+        stages=center.read(db,'store-stages',{})
+        paused_map=store_advisor.detect_paused_from_memories(h.latest(db),h.now()[:10])
         for t,res in items:
             if h.history(db,t['id'])[0]['rev']!=t['rev']:
                 continue
@@ -235,11 +238,17 @@ def finish(db,h,tasks,root,ai):
                 advice+='；'+CHECKS[c]
             method='本机计算与模型复核' if c is not None else '本机计算，未获得模型复核'
             lines=res['lines']+[method+'。建议'+advice+'。','这是变化拆解，不能确认因果。复查下一经营日同口径日报，未修改任何平台设置。']
-            case=team.compile_case(root,t,res,c,provider,h.now())
+            plat=t['title'].split(' · ')[0]
+            case=team.compile_case(root,t,res,c,provider,h.now(),rows=cache[t['observed']],
+                                   stage_cfg=stages.get(t['scope']),paused_note=paused_map.get((t['scope'],plat),''))
             import evidence
             checks=evidence.investigate(root,t['scope'],case['platform'],t['observed'],cache[t['observed']],center.read(db,'materials',{}))
             lines+=['岗位核验 · '+t['observed']+' 与上周同日']+[j['title']+' · '+j['status']+' · '+j['detail'] for j in checks]
             lines+=['联合调查 · '+case['focus']]+[x['role']+' · '+x['status']+' · '+x['detail'] for x in case['steps']]+[case['plan']]
+            if case.get('promoPlan') and case.get('activityPlan'):
+                lines.append(store_advisor.format_plans_text(dict(
+                    stage=case['stage'],quadrant=case['jointDiagnosis'],
+                    promoPlan=case['promoPlan'],activityPlan=case['activityPlan'])))
             if res.get('analysis'):
                 lines.insert(0,res['analysis'])
             r=h.change(db,dict(action='提交',id=t['id'],rev=t['rev'],actor=dialogue.ACTOR,delivery='\n'.join(lines)))

@@ -9,6 +9,7 @@ import insights as ix
 import materials
 import reliability
 import schedule
+import store_advisor
 import team
 
 from skill_center import catalog,sweep
@@ -192,4 +193,6 @@ def view(db,h):
                 mode='实施观察' if c.get('decision') else '自然观察',**node))
     data.update(score=score(db,h),error=center.read(db,'director-error',''),skills=catalog(),templates=materials.TEMPLATES,
                 version=center.read(db,'materials-version',0),review=center.read(db,'fault-review',{}))
+    if data.get('activityAudit'):
+        store_advisor.attach_activity_metrics(data['activityAudit'],center.read(db,'board',{}))
     return data

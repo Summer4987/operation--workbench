@@ -391,6 +391,24 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.set_viewport_size(dict(width=375,height=810))
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.set_viewport_size(dict(width=1250,height=810))
+    # Verify 14-day joint trend (orders x promo ROI x activity), stage setting, and improvement plans
+    click('看门店')
+    page.get_by_label('门店',exact=True).select_option('望京')
+    page.wait_for_selector('#business h2:has-text("近 14 天订单 × 推广 ROI × 活动联合分析")')
+    store_txt=page.inner_text('#business')
+    assert '推广改进方案（实时规则）' in store_txt and '门店活动改进方案（实时规则）' in store_txt
+    assert '发起深度联合调查（推广+活动方案）' in store_txt
+    click('设置门店阶段')
+    page.locator('#fbody [name=stage]').select_option('冲量期')
+    page.locator('#fbody [name=note]').fill('测试短期让利冲量')
+    confirm()
+    page.wait_for_selector('#business:has-text("冲量期（允许短期让利换单量）")')
+    click('双平台合计')
+    assert '查看美团完整方案' in page.inner_text('#business')
+    click('美团')
+    page.set_viewport_size(dict(width=375,height=810))
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.set_viewport_size(dict(width=1250,height=810))
     assert not errors,errors
     browser.close()
     srv.shutdown()

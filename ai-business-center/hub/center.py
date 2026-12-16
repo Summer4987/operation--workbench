@@ -4,6 +4,7 @@ import secrets
 from datetime import date
 from pathlib import Path
 import insights as ix
+import store_advisor
 
 
 def schema(db):
@@ -40,6 +41,7 @@ def create_alert(db,item,h,auto):
 def refresh(db,root,h,stamp,stores=ix.STORES):
     day=ix.shift(stamp[:10],-1)
     board,rows=ix.build(root,day,stores)
+    board['storeSeries']=store_advisor.collect_store_series(root,rows,day,stores)
     board['updated']=stamp
     board['calls']=ix.imports(root,stamp[:10])
     ready=not board['issues']
@@ -80,10 +82,29 @@ def action(db,b,h,owner,root):
     if op=='驾驶舱':
         calls=[j for j in jobs if j['day']>=ix.shift(today,-29)]+board.get('calls',[])
         budget(calls,rates)
-        return dict(**{k:v for k,v in board.items() if k!='calls'},calls=calls,rates=rates,
+        stages=read(db,'store-stages',{})
+        paused_map=store_advisor.detect_paused_from_memories(h.latest(db),today)
+        advisor=store_advisor.build_view(board,stages,decisions,paused_map,today)
+        return dict(**{k:v for k,v in board.items() if k not in ('calls','storeSeries')},calls=calls,rates=rates,
                     decisions=decisions,today=today,health=read(db,'health',''),
-                    notices=read(db,'notices',[])[-15:])
+                    notices=read(db,'notices',[])[-15:],storeStages=stages,storeAdvisor=advisor)
     require(owner,'仅限老板操作')
+    if op=='设置门店阶段':
+        scope=field(b,'scope',80)
+        stage=field(b,'stage',24)
+        require(scope in ix.STORES,'请选择有效门店')
+        require(stage in store_advisor.STAGES,'请选择有效的门店经营阶段')
+        until=(b.get('until') or '').strip()
+        if until:
+            require(len(until)==10 and date.fromisoformat(until).isoformat()==until,'截止日期格式应为 YYYY-MM-DD')
+        note=(b.get('note') or '').strip()[:200]
+        stages=read(db,'store-stages',{})
+        if stage=='常规经营' and not note and not until:
+            stages.pop(scope,None)
+        else:
+            stages[scope]=dict(stage=stage,until=until,note=note,updated=h.now())
+        write(db,'store-stages',stages)
+        return stages.get(scope,dict(stage='常规经营',until='',note=''))
     if op=='记录决策':
         scope=field(b,'scope',80)
         control=b.get('control','')
@@ -146,6 +167,16 @@ def action(db,b,h,owner,root):
         data={k:{m:v for m,v in channel[k].items() if type(v) in (float,int)} for k in ['day','week']}
         require(all(data[t].get('orders') is not None for t in ('day','week')),'同期订单不完整，暂不调用模型')
         data['code']=a['code']
+        stages=read(db,'store-stages',{})
+        paused_map=store_advisor.detect_paused_from_memories(h.latest(db),today)
+        adv=store_advisor.build_view(board,stages,decisions,paused_map,today).get(a['store'],{})
+        adv_ch=(adv.get('channels') or {}).get(a['platform']) or {}
+        if adv_ch:
+            k7=adv_ch.get('kpi') or {}
+            data['stage']=adv.get('stage',{}).get('stage','常规经营')
+            data['trend7']={k:k7.get(k) for k in ('ordersPct','roi','roiDelta','cpc','cpcPct','netProfit','orderConvDeltaPp','ticketPct') if k7.get(k) is not None}
+            data['subsidy_high']=bool((adv_ch.get('activity') or {}).get('subsidyHigh'))
+            data['promo_paused']=bool(adv_ch.get('paused'))
         provider='Codex' if mode=='诊断' else 'Antigravity'
         job=dict(id=secrets.token_hex(6),ref=ref,day=today,task=mode,provider=provider,status='排队中',data=data,created=h.now())
         write(db,'jobs',[job]+jobs)
@@ -168,10 +199,10 @@ def alert(board,b,h):
 
 def execute(job,ai):
     ai.usage_sink=[]
-    prompt=('只读分析脱敏门店聚合数字。禁止工具、文件、命令和外部操作。day为昨日，week为上周同日。'
+    prompt=('只读分析脱敏门店聚合数字。禁止工具、文件、命令和外部操作。day为昨日，week为上周同日，trend7为近7天较前7天变化，stage为门店阶段（新店爬坡/冲量期允许短期让利换单量）。'
             'code为snapshot时做常规经营对比，否则指触发的规则，conversion为单日订单与下单率下降，orders为三天订单下滑，review为多条差评，profit为毛利为负，ticket为单均收入下滑。'
-            '只有两日快照，不推断三天数值或因果。'+('提供两条证据和核查方向。' if job['task']=='诊断' else '独立复核，找反例和数据缺口。')+
-            '仅输出180字以内中文，不建议直接操作。'+json.dumps(job['data'],allow_nan=False))
+            '只有聚合快照，不推断因果。'+('结合订单趋势、推广ROI与活动力度，给出推广与活动改进方向。' if job['task']=='诊断' else '独立复核，找反例、数据缺口并校验推广/活动建议风险。')+
+            '仅输出180字以内中文，不建议自动操作平台。'+json.dumps(job['data'],allow_nan=False))
     try:
         if job['task']=='故障独立复核':
             prompt=('只读故障复核，禁止工具、命令和外部操作。只提供核对步骤、恢复判据与停止条件，禁止请求验证码或重新提交。'

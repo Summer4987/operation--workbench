@@ -238,7 +238,7 @@ def run(body, root=ROOT, owner=False):
             elif action=='改进立项':
                 require(owner,'仅限老板操作')
                 result=evolution.plan(db,h,body)
-            elif action in ('记录决策','复盘','沉淀经验','追踪异常','设置费率','模型分析','评价分析'):
+            elif action in ('记录决策','复盘','沉淀经验','追踪异常','设置费率','设置门店阶段','模型分析','评价分析'):
                 result=center.action(db,body,h,owner,root.parent/'production')
             else:
                 result=change(db,body,owner)

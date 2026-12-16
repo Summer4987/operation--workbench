@@ -4,6 +4,7 @@ import re
 import activity_audit
 import center
 import insights as ix
+import store_advisor
 
 ROLES=[
  ('运营经理','store-diagnosis','经营日报、转化、活动巡检与评价'),
@@ -65,7 +66,7 @@ def reconcile(doc,s,p,d,a):
     return (f"日报 {num(a.get('orders'))} 单、{num(a.get('income'))} 元，毛利表 {num(n)} 单、{num(income)} 元",ok)
 
 
-def compile_case(root,t,res,choice,provider,stamp):
+def compile_case(root,t,res,choice,provider,stamp,rows=None,stage_cfg=None,paused_note=''):
     s,p,d=t['scope'],t['title'].split(' · ')[0],t['observed']
     old=ix.shift(d,-7)
     facts=res['facts']
@@ -75,6 +76,10 @@ def compile_case(root,t,res,choice,provider,stamp):
     dish,has=product(dishes(new,s),dishes(prev,s))
     cur,ok=reconcile(new,s,p,d,a)
     past,was=reconcile(prev,s,p,old,b)
+    if rows is None:
+        rows=ix.read(root,d,[s])[0]
+    neg_note=f"当日有效差评 {num(a.get('negative'))} 条" if (a.get('negative') or 0)>=2 else ''
+    deep=store_advisor.deep_case_plans(root,rows,s,p,d,stage_cfg=stage_cfg,paused_note=paused_note,dish_note=dish if has else '',review_note=neg_note)
     def pair(k,fn=num):
         return fn(b.get(k))+' → '+fn(a.get(k))
     def change(k):
@@ -93,9 +98,14 @@ def compile_case(root,t,res,choice,provider,stamp):
     conv_down=None not in facts['order_conversion'] and a['order_conversion']<b['order_conversion']
     ticket_down=isinstance(facts.get('per_order'),list) and facts['per_order'][1]<facts['per_order'][0]
     ops_plan=activity_audit.advice_for(root,s,p,d,order_conv_down=conv_down,ticket_down=ticket_down) or '核对营业、配送时长及下单页门槛，缺评价样本时不能排除差评影响。'
+    if deep and deep['activityPlan']['actions']:
+        ops_plan=f"【活动方案·{deep['activityPlan']['direction']}】"+deep['activityPlan']['actions'][0]+' '+ops_plan
     add(0,ops_detail,ops_plan,None not in facts['order_conversion'])
+    promo_plan_txt='按相同餐段复核消耗与进店流量，先排查转化环节，不据此自动改价。'
+    if deep and deep['promoPlan']['actions']:
+        promo_plan_txt=f"【推广方案·{deep['promoPlan']['direction']}】"+' '.join(deep['promoPlan']['actions'][:2])+'（仅作建议，不据此自动改价）'
     add(1,f"花费 {pair('spend')} 元，变化 {gap('spend')}。推广进店 {pair('promo_visits')}，估算投入产出比 {pair('roi')}。",
-        '按相同餐段复核消耗与进店流量，先排查转化环节，不据此自动改价。',all(None not in facts[k] for k in ('spend','roi','promo_visits')))
+        promo_plan_txt,all(None not in facts[k] for k in ('spend','roi','promo_visits')))
     add(2,dish,'对照主餐库存、到手价和活动叠加，分平台明细确认后再决定是否试调。',has)
     add(3,f"订单毛利 {pair('profit')} 元，变化 {gap('profit')}。未计房租、人工等固定成本。"+cur+'。',
         '核对退款、预订单与两份报表截止时间，按毛利表单独核算。',ok and was and None not in facts['profit'])
@@ -108,12 +118,18 @@ def compile_case(root,t,res,choice,provider,stamp):
     risk=sum(x['status']=='待核实' for x in steps)
     plan=('先'+CHECKS[check]+'。'+('报表对齐前保留各自口径。' if not ok or not was else '')+
           '确认原因后仅试一项改动，以订单和订单毛利复查，未确认前维持现状。')
+    if deep:
+        plan=f"联合定位：{deep['quadrant']['label']}（{deep['stage']['stage']}）。{deep['quadrant']['priorityNote']} "+plan
     if None not in facts['order_conversion'] and a['order_conversion']<b['order_conversion']:
         plan+=f" 下单率下降 {abs(a['order_conversion']-b['order_conversion'])*100:.1f} 个百分点，优先核对结算页和可售状态。"
     summary=res['summary']+'，订单毛利变化 '+gap('profit')+'。'+str(risk)+' 个岗位需补证。'
     add(5,summary+model+'。仅为排查方向，未证明因果。',plan,not risk)
     return dict(id=t['id'],scope=s,platform=p,day=d,focus=focus,at=stamp,steps=steps,summary=summary,
-                model=model,plan=plan,risk=risk,checks=[],start=ix.shift(d,1))
+                model=model,plan=plan,risk=risk,checks=[],start=ix.shift(d,1),
+                stage=deep['stage'] if deep else None,
+                jointDiagnosis=deep['quadrant'] if deep else None,
+                promoPlan=deep['promoPlan'] if deep else None,
+                activityPlan=deep['activityPlan'] if deep else None)
 
 
 def save(db,t,c):
