@@ -16,6 +16,22 @@ FLEET_ROOT = Path.home() / 'Library/Application Support/xiong-dianjin-fleet-test
 BOARD_URL = 'https://139.155.148.169/operation-workbench/#bidding'
 
 
+# The daemon polls every 15s. Only a new per-store result is a new round.
+PENDING_BATCH_MS = 3 * 60_000
+
+
+def pending_ready(incident, store, now):
+    stamp = store.get('resultAt')
+    # A just-completed, explicitly unresolved result can predate its first
+    # poll. During submit the previous successful result is still visible.
+    explicit = '待核对' in str(store.get('message') or '')
+    earliest = incident['firstSeenAt'] - (90_000 if explicit else 0)
+    if type(stamp) is int and earliest <= stamp <= now and stamp > incident.get('lastResultAt', 0):
+        incident['lastResultAt'] = stamp
+        incident['rounds'] = min(2, incident.get('rounds', 0) + 1)
+    return incident.get('rounds', 0) >= 2
+
+
 def verification_stores(status, now):
     if not isinstance(status, dict) or status.get('schema') != 1:
         raise ValueError('Invalid fleet status')
@@ -55,16 +71,24 @@ def message(stores, now):
     kinds = {incident_kind(store) for store in stores}
     title = {'fault': '门店读取/运行故障', 'pending': '门店保存待核对', 'login': '门店登录失效', 'verification': '门店安全验证'}
     lines = ['【龙虾店长｜' + (title[next(iter(kinds))] if len(kinds) == 1 else '门店分类告警') + '】']
+    pending = [store for store in stores if incident_kind(store) == 'pending']
+    if pending:
+        names = '、'.join(str(store.get('name') or '未命名门店').replace('\n', ' ').replace('\r', ' ')[:40] for store in pending)
+        lines.extend([f'截至{clock(now)}，{len(pending)}家门店连续两轮仍未确认推广保存结果。',
+                      f'门店：{names}',
+                      '请核对平台当前出价和推广状态，在龙虾店长「上次保存结果待核对」中记录结果。请勿重复提交。'])
+        if len(pending) == len(stores):
+            return '\n'.join([*lines, f'看板：{BOARD_URL}'])
     for store in stores:
+        kind = incident_kind(store)
+        if kind == 'pending':
+            continue
         name = str(store.get('name') or '未命名门店').replace('\n', ' ').replace('\r', ' ')[:40]
         current = '当前显示安全验证' in str(store.get('message', '')) or '当前显示美团安全验证' in str(store.get('message', ''))
         at = store.get('resultAt')
         at = at if type(at) is int and 0 < at <= now else now
-        kind = incident_kind(store)
         if kind == 'login':
             detail = '门店掉线或登录失效，请重新登录'
-        elif kind == 'pending':
-            detail = '保存结果待核对：'+str(store.get('message') or '上次提交结果待核对').replace('\n', ' ')[:160]
         elif kind == 'fault':
             detail = '门店运行故障：'+str(store.get('message') or '未知故障').replace('\n', ' ')[:160]
         elif current:
@@ -74,9 +98,7 @@ def message(stores, now):
         else:
             detail = '检测到验证或访问限制，需人工检查'
         lines.append(f"门店：{name}｜{detail}｜{clock(at)}")
-        if kind == 'pending':
-            lines.append('处理：请先核对平台当前出价；若下轮未自动核对通过，在 Mac mini → 龙虾店长 → 对应门店「上次保存结果待核对」记录核对结果。')
-        elif kind == 'fault':
+        if kind == 'fault':
             lines.append('处理：查看该店运行记录和页面响应，等待既有巡检队列复查。')
         elif kind == 'login':
             lines.append('处理：Mac mini → 龙虾店长 → 对应门店「登录 / 设置」，重新登录后点「恢复本店」。')
@@ -124,6 +146,7 @@ def process_status(status, state_path, sender, now=None):
                 continue
             del state['incidents'][key]
         due = []
+        pending = []
         for key, store in active.items():
             kind = incident_kind(store)
             if key in state['incidents'] and state['incidents'][key].get('kind', 'verification') != kind:
@@ -131,7 +154,19 @@ def process_status(status, state_path, sender, now=None):
             incident = state['incidents'].setdefault(key, {'firstSeenAt': now, 'attempts': 0, 'sentAt': None, 'nextAttemptAt': now})
             incident['kind'] = kind
             if incident['sentAt'] is None and incident['nextAttemptAt'] <= now:
-                due.append(store)
+                if kind != 'pending':
+                    due.append(store)
+                elif pending_ready(incident, store, now):
+                    pending.append(store)
+        # Wait one bounded window for staggered stores. Rebuild membership
+        # from live state on every poll so recovered stores never go out.
+        if pending:
+            deadline = state.setdefault('pendingBatchUntil', now + PENDING_BATCH_MS)
+            if now >= deadline or any(state['incidents'][s['id']]['attempts'] for s in pending):
+                due.extend(pending)
+                state.pop('pendingBatchUntil', None)
+        else:
+            state.pop('pendingBatchUntil', None)
         delivered = None
         if due:
             try:

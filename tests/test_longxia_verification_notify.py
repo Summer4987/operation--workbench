@@ -137,26 +137,65 @@ class VerificationAlerts(unittest.TestCase):
         self.assertIn('巡检队列复查', fault_section)
         self.assertNotIn('恢复本店', fault_section)
 
-    def test_pending_reconcile_alerts_immediately_dedups_and_rearms(self):
+    def poll(self, value, seconds):
+        value['generatedAt'] = NOW + seconds * 1000
+        return notify.process_status(value, self.path, self.send, value['generatedAt'])['attempted']
+
+    def test_transient_submission_old_success_and_repeated_polls_are_silent(self):
         value = status()
-        value['stores'][0].update(status='pending', pending=1, message='上次提交结果待核对，禁止重复提交', resultAt=NOW)
-        result = notify.process_status(value, self.path, self.send, NOW)
-        self.assertEqual(result['attempted'], 1)
-        self.assertEqual(notify.incident_kind(value['stores'][0]), 'pending')
-        text = self.sent[0]
-        self.assertIn('门店保存待核对', text)
-        self.assertIn('上次保存结果待核对', text)
-        for misleading in ['验证码', '安全验证', '重新登录']:
-            self.assertNotIn(misleading, text)
-        value['generatedAt'] = NOW + 15000
-        value['stores'][0]['resultAt'] = NOW + 15000
-        self.assertEqual(notify.process_status(value, self.path, self.send, NOW + 15000)['attempted'], 0)
-        value['generatedAt'] = NOW + 30000
-        value['stores'][0].update(status='running', pending=0, message='自动回读核对通过', resultAt=NOW + 30000, snapshotAt=NOW + 30000)
-        notify.process_status(value, self.path, self.send, NOW + 30000)
-        value['generatedAt'] = NOW + 45000
-        value['stores'][0].update(status='pending', pending=1, message='上次提交结果待核对，禁止重复提交', resultAt=NOW + 45000)
-        self.assertEqual(notify.process_status(value, self.path, self.send, NOW + 45000)['attempted'], 1)
+        store = value['stores'][0]
+        store.update(status='pending', pending=1, message='开场价已设置并回读确认', resultAt=NOW-600000)
+        self.poll(value, 0)
+        store.update(resultAt=NOW+15000, message='上次提交结果待核对')
+        for seconds in [15, 30, 240, 480]:
+            self.poll(value, seconds)
+        store.update(status='running', pending=0, resultAt=NOW+500000)
+        self.poll(value, 500)
+        self.assertFalse(self.sent)
+        self.assertFalse(json.loads(self.path.read_text())['incidents'])
+
+    def test_two_rounds_batch_recheck_dedup_and_rearm(self):
+        value = status()
+        a,b,c = value['stores'][:3]
+        for store in [a,b,c]:
+            store.update(status='pending', pending=1, message='上次提交结果待核对')
+        self.poll(value, 0)
+        a.update(resultAt=NOW+180000)
+        self.poll(value, 180)
+        b.update(resultAt=NOW+240000)
+        c.update(resultAt=NOW+240000)
+        self.poll(value, 240)
+        c.update(status='running', pending=0)
+        self.poll(value, 345)
+        self.assertFalse(self.sent)
+        self.assertEqual(self.poll(value, 360), 2)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn('门店0、门店1', self.sent[0])
+        self.assertNotIn('门店2', self.sent[0])
+        self.assertEqual(self.sent[0].count('上次保存结果待核对'), 1)
+        self.assertEqual(self.poll(value, 600), 0)
+        a.update(status='running', pending=0)
+        self.poll(value, 615)
+        a.update(status='pending', pending=1, resultAt=NOW+630000)
+        self.poll(value, 630)
+        a.update(resultAt=NOW+810000)
+        self.poll(value, 810)
+        self.assertEqual(self.poll(value, 990), 1)
+
+    def test_login_and_verification_bypass_wait_and_resolved_batch_is_cancelled(self):
+        value = status()
+        a = value['stores'][0]
+        a.update(status='pending', pending=1)
+        self.poll(value, 0)
+        a.update(resultAt=NOW+180000)
+        self.poll(value, 180)
+        challenge(value, 1)
+        value['stores'][2].update(status='login_required')
+        self.assertEqual(self.poll(value, 195), 2)
+        self.assertNotIn('门店0', self.sent[0])
+        a.update(status='running', pending=0)
+        self.assertEqual(self.poll(value, 360), 0)
+        self.assertNotIn('pendingBatchUntil', json.loads(self.path.read_text()))
 
     def test_ninth_store_and_sixteen_store_capacity(self):
         for count in (9, 16):
