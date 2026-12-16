@@ -88,13 +88,17 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         p.wait_for_selector('#homeTabWeek:visible')
         p.locator('[data-home-tab="issues"]').click()
 
-        # Verify Business Recap second tab only shows feedback digest (no duplicate store issues)
+        # Verify Business Recap second tab strictly hides #businessRecap (no CSS display:grid override) & no duplicate store issues
         p.locator('.workspace-switch a[href="#business-recap"]').click()
         p.wait_for_selector('#recapModeBar:visible')
         p.locator('[data-recap-mode="ai"]').click()
+        assert p.locator('#businessRecap').is_hidden(), '#businessRecap must be visually hidden when viewing feedback tab'
         recap_ai = p.frame_locator('#recapAiFrame')
         recap_ai.locator('#business:has-text("顾客投诉与中差评归类简报")').wait_for()
         assert '门店重点问题与行动建议' not in recap_ai.locator('#business').inner_text()
+        p.locator('[data-recap-mode="overview"]').click()
+        assert p.locator('#recapAiBrief').is_hidden()
+        assert p.locator('#businessRecap').is_visible()
 
         # Verify Tool Warehouse (#skills) under 小工具仓库
         p.goto(base + '#skills')

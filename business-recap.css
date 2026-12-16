@@ -13,6 +13,7 @@
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
+#businessRecap[hidden] { display: none !important; }
 
 #businessRecap * {
   box-sizing: border-box;

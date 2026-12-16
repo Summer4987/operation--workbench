@@ -170,8 +170,10 @@ td button:hover,.link:hover{background:transparent;color:var(--brand-hover);text
 .stage-bar{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;padding:12px 16px;margin:0 0 14px;border-radius:10px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-xs)}
 .stage-info{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .stage-rule{font-size:12.5px;color:var(--muted);line-height:1.5}
-.plat-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.plat-tabs button{padding:5px 12px;min-height:32px;font-size:13px}
+.plat-tabs{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;padding:4px;background:#e9eff7;border:1px solid #cbd7e6;border-radius:10px}
+.plat-tabs button{padding:6px 14px;min-height:34px;font-size:13.5px;font-weight:650;border:none;background:transparent;color:var(--ink-2);border-radius:7px;box-shadow:none}
+.plat-tabs button:hover{background:rgba(255,255,255,.75);color:var(--brand)}
+.plat-tabs button.primary{background:var(--brand);color:#fff;box-shadow:0 2px 6px rgba(37,99,235,.26)}
 .joint-legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 4px;font-size:12px;color:var(--muted)}
 .joint-legend span{display:inline-flex;align-items:center;gap:5px}
 .dot{display:inline-block;width:7px;height:7px;border-radius:999px;flex-shrink:0}
@@ -1317,7 +1319,7 @@ function activityBoard(b){
   ['other','新客 / 收藏 / 急送'],
   ['matrix','16 店总览']
  ]
- const bar=line(cmp)
+ const bar=node(cmp,'div','','plat-tabs')
  for(const [key,label] of tabs){
   button(bar,label,()=>{activityCompareTab=key;draw()},activityCompareTab===key?'primary':'')
  }

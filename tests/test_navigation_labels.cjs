@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const js = fs.readFileSync(path.join(root, 'workbench.js'), 'utf8');
 const nav = html.match(/<nav\b[\s\S]*?<\/nav>/)[0];
-assert.ok(nav.includes('<span class="nav-label">品牌经营总览</span>'));
+assert.ok(nav.includes('<span class="nav-label">AI 驾驶舱</span>'));
 const sections = new Map();
 const links = [...nav.matchAll(/<a\b[^>]*href="#([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(([,id,label]) => {
   const start = html.indexOf(`id="${id}"`);

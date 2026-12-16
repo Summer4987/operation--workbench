@@ -2619,7 +2619,7 @@ function activatePage() {
     syncHubFrameTab(HUB_HASH_TABS[requestedHash], storeToOpen !== "" ? storeToOpen : undefined);
   }
   loadOwnerEmbedFrames();
-  const activeLabel = navLinkLabel(activeLink) || "品牌经营总览";
+  const activeLabel = navLinkLabel(activeLink) || "AI 驾驶舱";
   const groupName = activeLink?.closest(".nav-section")?.querySelector(".nav-group-toggle > span:first-child")?.textContent?.trim();
 
   document.title = `${activeHash !== parentHash ? childLabel : activeLabel} · 熊小小AI管理系统`;

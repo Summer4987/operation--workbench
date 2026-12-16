@@ -631,7 +631,9 @@
           : '推广费和毛利用晚间统计，评价和投诉只算已收集和分析的部分。'}</span>
       </details>`;
 
-    host.hidden = false;
+    if (!document.querySelector('[data-recap-mode="ai"].active')) {
+      host.hidden = false;
+    }
   }
 
   host.addEventListener('change', e => {
