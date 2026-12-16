@@ -91,7 +91,7 @@ def item_matches_store(item: dict[str, Any], platform: str, aliases: list[str]) 
     return any(normalized(alias) and normalized(alias) in haystack for alias in aliases)
 
 
-def build_direct_coverage(items: list[dict[str, Any]], platforms: set[str] | None = None) -> dict[str, Any]:
+def build_direct_coverage(items: list[dict[str, Any]], platforms: set[str] | None = None, *, automatic=()) -> dict[str, Any]:
     scopes = []
     missing_total = 0
     expected_total = 0
@@ -102,6 +102,11 @@ def build_direct_coverage(items: list[dict[str, Any]], platforms: set[str] | Non
         missing = []
         covered = []
         for store in scope["stores"]:
+            if scope["platform"] == "美团" and any(
+                row.get("platform") == "美团" and row.get("store_name") == store["store"]
+                for row in automatic
+            ):
+                continue
             expected_total += 1
             matched = next(
                 (
@@ -155,7 +160,7 @@ def build_direct_coverage(items: list[dict[str, Any]], platforms: set[str] | Non
 
 
 def apply_direct_coverage(data: dict[str, Any], platforms: set[str] | None = None) -> dict[str, Any]:
-    coverage = build_direct_coverage(data.get("items") or [], platforms)
+    coverage = build_direct_coverage(data.get("items") or [], platforms, automatic=data.get("automatic_balance_stores") or [])
     data["direct_coverage"] = coverage
     if coverage["missing_count"]:
         original_message = str(data.get("message") or "").strip()

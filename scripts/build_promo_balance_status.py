@@ -384,7 +384,8 @@ def platform_rows(payload: dict, failures: list[dict]) -> list[dict]:
 
 
 def direct_coverage_rows(payload: dict) -> list[dict]:
-    coverage = build_direct_coverage(balance_items(payload), set(payload.get("collected_platforms", ["饿了么", "美团"])))
+    coverage = build_direct_coverage(balance_items(payload), set(payload.get("collected_platforms", ["饿了么", "美团"])),
+        automatic=payload.get("automatic_balance_stores") or [])
     rows = []
     for scope in coverage.get("scopes") or []:
         if not scope.get("missing_count"):
@@ -440,7 +441,8 @@ def build_status(payload: dict, *, now: datetime | None = None) -> dict:
     summary = payload.get("summary") or {}
     failures = split_platform_failures(payload.get("message") or "") if payload.get("status") == "failed" else []
     items = balance_items(payload)
-    direct_coverage = build_direct_coverage(items, set(payload.get("collected_platforms", ["饿了么", "美团"])))
+    direct_coverage = build_direct_coverage(items, set(payload.get("collected_platforms", ["饿了么", "美团"])),
+        automatic=payload.get("automatic_balance_stores") or [])
     coverage_rows = direct_coverage_rows(payload)
     warnings = [] if is_stale else low_balance_items(payload)
     excluded_warnings = [] if is_stale else excluded_low_balance_items(payload)
@@ -494,6 +496,9 @@ def build_status(payload: dict, *, now: datetime | None = None) -> dict:
     if source_time and not is_stale:
         message += f" 当日巡检快照：{generated_at}；列表保留至北京时间当日结束，不代表实时余额。"
 
+    automatic = payload.get("automatic_balance_stores") or []
+    if automatic:
+        message += f" 美团 {len(automatic)} 家平台自动充值，免查余额。"
     skipped = payload.get("balance_collection_skipped") or []
     if skipped:
         message += " 用户暂停巡检，按预期跳过：" + "、".join(r["store_name"] for r in skipped) + "；等待用户通知恢复。"
@@ -567,6 +572,7 @@ def build_status(payload: dict, *, now: datetime | None = None) -> dict:
         "direct_coverage_issues": coverage_rows,
         "balance_collection_issues": balance_collection_issues,
         "balance_collection_skipped": skipped,
+        "automatic_balance_stores": automatic,
         "low_balance_items": warnings,
         "excluded_low_balance_items": excluded_warnings,
         "unconfirmed_balance_items": unconfirmed_items,
@@ -574,8 +580,43 @@ def build_status(payload: dict, *, now: datetime | None = None) -> dict:
     }
 
 
+def complete_morning(payload, now):
+    """Join the morning report with local fleet evidence only, never a browser read."""
+    delegated = (payload.get("delegated_platforms") or {}).get("美团") or {}
+    source = parse_time(payload.get("generated_at") or "")
+    if (delegated.get("source") != "longxia_snapshot" or not source
+            or source.date() != now.date() or now.hour < 10):
+        return payload
+    from longxia_promo_snapshot import read_balance_items
+    from parse_balance_ocr import build_result
+    from balance_coverage import apply_direct_coverage
+    skipped, automatic = [], []
+    rows, missing = read_balance_items(skipped=skipped, automatic=automatic)
+    # Keep the original time for the morning platform, including its stale-data guard.
+    items = [dict(r, collected_at=r.get("collected_at") or payload["generated_at"])
+             for r in payload["items"] if r["platform"] != "美团"]
+    issues = [r for r in payload.get("balance_collection_issues", []) if r["platform"] != "美团"]
+    result = {**payload, **build_result(items + rows, payload["threshold"]),
+              "generated_at": payload["generated_at"], "automatic_balance_stores": automatic,
+              "balance_collection_skipped": skipped, "balance_collection_issues": issues + missing,
+              "collected_platforms": sorted({r["platform"] for r in items + rows})}
+    if missing or not rows:
+        result["delegated_platforms"] = {"美团": {**delegated, "message": "餐前巡检后仍有余额待核实，等待新读数。"}}
+    else:
+        result.pop("delegated_platforms", None)
+    if issues or missing or not rows:
+        result.update(status="partial" if result["items"] else "failed", message=payload.get("message", ""))
+    return apply_direct_coverage(result, {"饿了么", "美团"})
+
+
 def main() -> None:
     payload = read_json(BALANCE_PATH, {})
+    if "--complete-morning" in sys.argv:
+        updated = complete_morning(payload, datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None))
+        if updated is not payload and read_json(BALANCE_PATH, {}) == payload:
+            from parse_balance_ocr import write_outputs
+            write_outputs(updated)
+        payload = read_json(BALANCE_PATH, {})
     status = build_status(payload)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     LATEST_PATH.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

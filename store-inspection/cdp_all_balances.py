@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from longxia_promo_snapshot import read_balance_items
+from longxia_promo_snapshot import read_balance_items, before_morning_round
 
 import cdp_eleme_balance
 import cdp_meituan_balance
@@ -111,7 +111,7 @@ def reuse_eleme_balances() -> tuple[list[dict], str]:
     return items, ""
 
 
-def collect_all_balances(*, fleet_only=False) -> tuple[dict, bool]:
+def collect_all_balances(*, fleet_only=False, morning=False) -> tuple[dict, bool]:
     items: list[dict] = []
     errors: list[str] = []
     source_urls: dict[str, str] = {}
@@ -135,14 +135,23 @@ def collect_all_balances(*, fleet_only=False) -> tuple[dict, bool]:
             platform_issues.append({"platform": platform_name, "store_name": "全部门店", "message": str(exc)})
             print(f"{platform_name} CDP 失败：{exc}", flush=True)
 
-    skipped = []
+    skipped, automatic = [], []
+    deferred = morning and before_morning_round()
     try:
-        meituan_items, balance_issues = read_balance_items(skipped=skipped)
+        if deferred:
+            meituan_items, balance_issues = [], []
+        else:
+            meituan_items, balance_issues = read_balance_items(skipped=skipped, automatic=automatic)
     except Exception as exc:
         meituan_items = []
         balance_issues = [{"platform": "美团", "store_name": "全部门店", "message": str(exc)}]
     items.extend(meituan_items)
-    data = apply_direct_coverage(build_result(items, THRESHOLD), {"饿了么", "美团"})
+    data = build_result(items, THRESHOLD)
+    data["automatic_balance_stores"] = automatic
+    if deferred:
+        data["delegated_platforms"] = {"美团": {"status": "delegated", "source": "longxia_snapshot",
+            "message": "美团余额待 09:49–10:00 餐前巡检，尚未核实。"}}
+    apply_direct_coverage(data, {"饿了么"} if deferred else {"饿了么", "美团"})
     data["balance_collection_skipped"] = skipped
     if skipped:
         print("用户暂停，按预期跳过：" + "、".join(r["store_name"] for r in skipped), flush=True)
@@ -162,11 +171,12 @@ def collect_all_balances(*, fleet_only=False) -> tuple[dict, bool]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="读取饿了么和美团 CDP 余额。")
+    parser.add_argument("--morning", action="store_true")
     parser.add_argument("--official", action="store_true", help="写入正式 latest.json/latest-data.js。")
     parser.add_argument("--fleet-only", action="store_true", help="只读取龙虾与仍有效的饿了么本地快照，不启动浏览器或采集进程")
     args = parser.parse_args(argv)
 
-    data, ok = collect_all_balances(fleet_only=args.fleet_only)
+    data, ok = collect_all_balances(fleet_only=args.fleet_only, morning=args.morning)
 
     if args.official:
         write_outputs(data)

@@ -66,11 +66,21 @@ def read_records(tasks, *, path=None, config_path=None, now=None):
     return records
 
 
-def read_balance_items(*, path=None, config_path=None, now=None, pauses_path=None, skipped=None):
+def before_morning_round(now=None):
+    # The independent 09:49 round has until 10:00 to finish.
+    clock = datetime.now(TZ) if now is None else datetime.fromtimestamp(now / 1000, TZ)
+    return clock.hour < 10
+
+
+def read_balance_items(*, path=None, config_path=None, now=None, pauses_path=None, skipped=None, automatic=None):
     """Reuse fleet reads; no browser, subprocess, queue lease or platform request."""
     now = int(time.time() * 1000) if now is None else now
     day = datetime.fromtimestamp(now / 1000, TZ).strftime('%F')
     items, issues = [], []
+    if __package__:
+        from .bid_funds import AUTO_FUNDED
+    else:
+        from bid_funds import AUTO_FUNDED
     pauses = json.loads(Path(pauses_path or ROOT / 'config/promo_balance_inspection_pauses.json').read_text())
     paused_names = {r['store_name']: r for r in pauses['stores']
                     if r.get('platform') == '美团' and r.get('paused') is True}
@@ -101,13 +111,17 @@ def read_balance_items(*, path=None, config_path=None, now=None, pauses_path=Non
                 skipped.append({'platform': '美团', 'store_name': name, 'status': 'skipped',
                                 'message': paused_names[name]['reason']})
             continue
+        if store.get('key') in AUTO_FUNDED:
+            if automatic is not None:
+                automatic.append({'platform': '美团', 'store_name': name, 'message': '平台自动充值'})
+            continue
         row = by_id.get(store['profileId'], {})
         at, balance = row.get('accountBalanceAt'), row.get('accountBalance')
         reason = error
         if not reason:
             if row.get('paused') or row.get('status') in {'inspection_paused', 'pending'}:
                 reason = '门店巡检暂停、异常或有待核对保存'
-            elif row.get('accountBalanceDay', row.get('day')) != day or type(at) is not int or not -60000 <= now-at <= MAX_SNAPSHOT_AGE_MS:
+            elif row.get('accountBalanceDay', row.get('day')) != day or type(at) is not int or not -60000 <= now-at <= 20 * 60 * 1000:
                 reason = '尚无当日有效余额快照或快照已过期'
             elif type(balance) is not int or abs(balance) > 10**12:
                 reason = '推广页未读到账户余额（不能用剩余预算替代）'

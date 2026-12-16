@@ -2,7 +2,30 @@
 set -euo pipefail
 
 ROOT="${OPERATION_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+# Direct calls from production must use the same verified UI as the launchd wrapper.
+BASE="$HOME/Library/Application Support/xiong-operation"
+if [[ "$ROOT" == "$BASE/production" && -z "${OPERATION_UI_SOURCE_ROOT:-}" ]]; then
+  export OPERATION_UI_SOURCE_ROOT="$BASE/order-margin-release"
+fi
 UI_SOURCE_ROOT="${OPERATION_UI_SOURCE_ROOT:-$ROOT}"
+if [[ "$ROOT" == "$BASE/production" ]]; then
+  # Serialize only workbench publishers. Fleet workers never acquire this lock.
+  mkdir -p "$ROOT/outputs/locks"
+  zmodload zsh/system
+  publish_lock="$ROOT/outputs/locks/workbench-publish.lock"
+  : >> "$publish_lock"
+  zsystem flock -t 90 -f publish_fd "$publish_lock" || {
+    echo "看板发布仍在进行，保留当前发布。" >&2
+    exit 1
+  }
+  [[ "${UI_SOURCE_ROOT:A}" != "${ROOT:A}" && -f "$UI_SOURCE_ROOT/scripts/customer_complaints.py" &&
+     -f "$UI_SOURCE_ROOT/scripts/render_customer_messages.py" &&
+     -f "$UI_SOURCE_ROOT/business-report-dashboard/process_reports.py" &&
+     -f "$UI_SOURCE_ROOT/account-permissions/member.js" ]] || {
+    echo "未找到独立看板发布版本，保留线上页面。" >&2
+    exit 1
+  }
+fi
 SERVER="${OPERATION_CLOUD_SERVER:-ubuntu@139.155.148.169}"
 REMOTE_DIR="${OPERATION_CLOUD_REMOTE_DIR:-/var/www/html/operation-workbench}"
 PUBLIC_URL="${OPERATION_CLOUD_PUBLIC_URL:-https://139.155.148.169/operation-workbench/}"
@@ -34,7 +57,9 @@ run_optional() {
   fi
 }
 
-"$PYTHON" scripts/sync_promo_budget_overrides.py
+if [[ "${WORKBENCH_SKIP_BUDGET_SYNC:-0}" != 1 ]]; then
+  "$PYTHON" scripts/sync_promo_budget_overrides.py
+fi
 if [[ "$DEPLOY_MODE" != "data-only" ]]; then
   "$PYTHON" business-report-dashboard/process_reports.py --render-existing
 fi
@@ -46,7 +71,7 @@ if [[ "$DEPLOY_MODE" != "data-only" ]]; then
   run_optional "直营店日报看板生成" "$PYTHON" business-report-dashboard/process_direct_reports.py
 fi
 run_optional "客服消息网页生成" "$PYTHON" scripts/render_customer_messages.py
-run_optional "推广余额状态更新" "$PYTHON" scripts/build_promo_balance_status.py
+run_optional "推广余额状态更新" "$PYTHON" scripts/build_promo_balance_status.py --complete-morning
 "$PYTHON" scripts/build_agent_mobile_status.py
 "$PYTHON" scripts/build_workbench_data.py
 mkdir -p "$STAGE_DIR/data"
@@ -442,6 +467,16 @@ verify_remote_file() {
   fi
 }
 
+if [[ "$UI_SOURCE_ROOT" != "$ROOT" ]]; then
+  for page in direct-dashboard/index.html direct-dashboard/customer-messages/index.html; do
+    verify_remote_file "business-report-dashboard/$page" "$STAGE_DIR/business-report-dashboard/$page"
+  done
+  if [[ "$DEPLOY_MODE" != "data-only" ]]; then
+    for page in index.html app.js member.html member.js; do
+      verify_remote_file "account-permissions/$page" "$STAGE_DIR/account-permissions/$page"
+    done
+  fi
+fi
 verify_remote_file "eleme-bidding.js" "$STAGE_DIR/eleme-bidding.js"
 verify_remote_file "order-margin.js" "$STAGE_DIR/order-margin.js"
 if [[ "$ELEME_FEED_MANAGED" == 0 ]]; then

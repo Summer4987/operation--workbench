@@ -530,10 +530,10 @@ def main() -> int:
                 # 淘宝闪购各项采集前先把门店切换器切到“全国”；全国首屏白屏属正常，不算失败。
                 # 只做前置，不计入失败项、不进续跑检查点（每次续跑都重新切一次）；后续各步骤仍各自校验范围。
                 ensure_eleme_nationwide(report_python, "上午运营")
-                result = run_step("上午美团余额预读", [sys.executable, str(MORNING_BALANCE_PREPARE_RUNNER)], required=False, timeout_seconds=630)
+                result = run_step("上午美团余额预读", [sys.executable, str(MORNING_BALANCE_PREPARE_RUNNER), "--morning"], required=False, timeout_seconds=630)
                 if result.returncode != 0:
                     add_failure(failures, "上午美团余额预读", result)
-                balance_result = run_step_with_pause("推广余额总巡检", [sys.executable, str(BALANCE_RUNNER)], required=False, timeout_seconds=420)
+                balance_result = run_step_with_pause("推广余额总巡检", [sys.executable, str(BALANCE_RUNNER), "--morning"], required=False, timeout_seconds=420)
                 if balance_result.returncode != 0:
                     add_failure(failures, "推广余额总巡检", balance_result)
                     if args.source == "scheduled":

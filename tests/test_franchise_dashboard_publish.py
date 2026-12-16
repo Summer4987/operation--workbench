@@ -27,7 +27,7 @@ class FranchiseDashboardPublishTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             payload_path = Path(directory) / "latest.json"
             payload_path.write_text(
-                json.dumps({"generated_at": "2026-08-05 08:09:21", "source_dates": ["2026-08-04"]}),
+                json.dumps({"generated_at": "2026-08-05 08:09:21", "source_dates": ["2026-08-04"], "target_stores": [], "records": []}),
                 encoding="utf-8",
             )
             with mock.patch.object(module, "write_dashboard", return_value=Path(directory) / "index.html") as dashboard:

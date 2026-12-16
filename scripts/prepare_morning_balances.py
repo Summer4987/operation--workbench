@@ -8,7 +8,7 @@ import socket
 import subprocess
 import time
 
-from longxia_promo_snapshot import read_balance_items, SNAPSHOT_PATH
+from longxia_promo_snapshot import read_balance_items, SNAPSHOT_PATH, before_morning_round
 
 APP = Path.home() / 'Applications/龙虾店长16店测试.app'
 
@@ -31,10 +31,14 @@ def readiness(*, path=None, config_path=None, now=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--morning', action='store_true')
     parser.add_argument('--start-only', action='store_true')
     parser.add_argument('--check', action='store_true', help='Read snapshots only; do not launch anything')
     parser.add_argument('--timeout', type=int, default=600)
     args = parser.parse_args()
+    if args.morning and not args.check and not args.start_only and before_morning_round():
+        print('美团余额待 09:49–10:00 独立巡检，尚未核实。')
+        return 0
     if not args.check:
         if 'mini' not in socket.gethostname().lower():
             raise SystemExit('余额预读仅允许在 Mac mini 生产主机执行。')

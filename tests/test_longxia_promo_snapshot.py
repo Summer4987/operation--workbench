@@ -70,7 +70,7 @@ def test_balance_snapshot_missing_stale_boolean_zero_negative_and_paused(tmp_pat
     assert not items and issues
 
 
-def test_balance_missing_is_a_warning_and_still_notified_without_low_stores(tmp_path):
+def test_balance_missing_is_visible_without_legacy_push(tmp_path):
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
     from scripts import build_promo_balance_status as builder
@@ -80,11 +80,12 @@ def test_balance_missing_is_a_warning_and_still_notified_without_low_stores(tmp_
     status = builder.build_status(payload)
     assert status['status'] == 'warning'
     path=tmp_path/'status.json';path.write_text(json.dumps(status))
-    task=notifier.load_promo_balance_alert_tasks(path)['growth.promo_balance.low_balance']
-    assert '望京' in task['message'] and '不能视为余额充足' in task['message']
+    assert status['balance_collection_issues'][0]['store_name']=='望京'
+    assert '不能视为充足' in next(r for r in builder.platform_rows(payload, []) if r['platform']=='美团')['human_action']
+    assert not notifier.load_promo_balance_alert_tasks(path)
 
 
-def test_refresh_notice_deduplicates_amount_changes_but_sends_new_low_stores(tmp_path):
+def test_legacy_refresh_keeps_silent_for_amount_changes_and_new_low_stores(tmp_path):
     import sys
     from types import SimpleNamespace
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -100,12 +101,12 @@ def test_refresh_notice_deduplicates_amount_changes_but_sends_new_low_stores(tmp
          patch.object(notifier,'load_promo_balance_alert_tasks',side_effect=lambda:loader(path)), \
          patch.object(notifier,'load_policy_rows',return_value=notifier.DIRECT_TASK_ROWS), \
          patch.object(notifier,'send_weixin',return_value=(True,'wecom errcode=0')) as send:
-        path.write_text(json.dumps(payload));assert notifier.notify(args)['notification_count']==1
+        path.write_text(json.dumps(payload));assert notifier.notify(args)['notification_count']==0
         payload['low_balance_items'][0]['balance']=9
         path.write_text(json.dumps(payload));assert notifier.notify(args)['notification_count']==0
         payload['low_balance_items'].append({'platform':'美团','store_name':'清河','balance':3,'threshold':200})
-        path.write_text(json.dumps(payload));assert notifier.notify(args)['notification_count']==1
-        assert send.call_count==2
+        path.write_text(json.dumps(payload));assert notifier.notify(args)['notification_count']==0
+        send.assert_not_called()
 
 
 def test_user_paused_store_skips_even_when_snapshot_missing_and_requires_explicit_resume(tmp_path):
