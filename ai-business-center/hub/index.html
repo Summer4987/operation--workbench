@@ -108,7 +108,7 @@ textarea{resize:vertical;line-height:1.6}
 <div id="alert" role="alert"></div>
 <section id="business"></section>
 <section id="original" hidden>
-<nav><button id="tasks">任务列表</button><button id="memories">给 AI 的要求</button><button id="new">＋ 记一件事</button><button id="memo">＋ 添加要求</button><input id="query" type="search" placeholder="搜索单号、门店、内容" aria-label="搜索"><select id="filter" aria-label="筛选"></select></nav>
+<nav><button id="tasks">AI 调查任务</button><button id="memories">给 AI 的要求</button><button id="memo">＋ 添加要求</button><input id="query" type="search" placeholder="搜索单号、门店、内容" aria-label="搜索"><select id="filter" aria-label="筛选"></select></nav>
 <p class="sub" id="taskHelp"></p><div class="grid"><div id="list"></div><article id="detail">正在读取…</article></div>
 </section></main>
 <dialog id="modal"><form id="edit"><h2 id="heading"></h2><p class="sub"><span id="actionHelp"></span>请勿填写密码或顾客隐私。</p><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">取消</button><button class="primary" id="save">保存</button></div></form></dialog>
@@ -226,14 +226,17 @@ const titleOf=r=>{
 }
 const statusOf=r=>r.signal&&r.status==='待领取'?'等待 AI 调查':r.displayStatus||say(r.status)
 const scopeOf=r=>r.scope==='熊小小 AI 经营中枢'?(r.systemWork?'系统':'全品牌'):r.scope
-const options={task:['未完成','今日有进展','待领取','进行中','待接手','待验收','待修改','已验收','系统记录'],memory:['有效','已失效',...categories]}
+const isAiTask=x=>Boolean(x.signal||x.parent||x.role||x.automatic)
+const options={task:['未完成','今日有进展','待领取','进行中','待接手','待验收','待修改','已验收'],memory:['有效','已失效',...categories]}
 let all=[],kind='task',selected='',seq=0
 function switchTo(k,f='',id=''){
  kind=k;selected=id;$('query').value=''
  $('filter').replaceChildren()
- for(const s of options[k])node($('filter'),'option',s==='待领取'?'还没开始':say(s)).value=s
  const target=id&&all.find(x=>x.id===id)
- $('filter').value=target?.systemWork?'系统记录':['已验收','已失效'].includes(target?.status)?target.status:f||(target&&k==='task'?'未完成':options[k][0])
+ const showSystem=k==='task'&&(f==='系统记录'||Boolean(target?.systemWork))
+ const listOpts=showSystem?[...options[k],'系统记录']:options[k]
+ for(const s of listOpts)node($('filter'),'option',s==='待领取'?'还没开始':say(s)).value=s
+ $('filter').value=showSystem?'系统记录':['已验收','已失效'].includes(target?.status)?target.status:f||(target&&k==='task'?'未完成':options[k][0])
  render()
 }
 async function refresh(id=selected,reset=false){
@@ -249,19 +252,18 @@ async function refresh(id=selected,reset=false){
 }
 function render(){
  const f=$('filter').value,q=$('query').value.trim().toLowerCase()
- $('new').hidden=kind!=='task'
  $('memo').hidden=kind!=='memory'
  const helpEl=$('taskHelp');helpEl.replaceChildren()
- if(kind==='memory')helpEl.textContent='把以后要遵守的做法写在这里。AI 做事时会参考这些要求，不会自动改动店铺。'
- else if(f==='系统记录')helpEl.textContent='这里是后台自动运行的维护记录，不用你处理。'
+ if(kind==='memory')helpEl.textContent='把以后要遵守的做法写在这里。AI 员工做事时会参考这些要求，不会自动改动店铺。'
+ else if(f==='系统记录')helpEl.textContent='这里是后台自动运行的维护记录（从工具仓库进入），日常经营不用你处理。'
  else if(f==='已验收'){
-  helpEl.append(document.createTextNode('当前正在查看「已完成」历史记录（刷新页面会回到未完成待办）。'))
+  helpEl.append(document.createTextNode('当前正在查看「已完成」历史记录（刷新页面会回到未完成调查）。'))
   const back=button(helpEl,'回到未完成待办',()=>{$('filter').value='未完成';render()},'link')
   back.style.marginLeft='8px'
- }else helpEl.textContent='点「查一家店」让 AI 帮你查报表；点「记一件事」只是记到待办里，要有人接手才会开始做。'
+ }else helpEl.textContent='这里只收录 AI 员工的自动巡检、联合调查和专项跟进任务；你的日常普通待办不进入这里。'
  $('tasks').className=kind==='task'?'active':''
  $('memories').className=kind==='memory'?'active':''
- const rows=all.filter(x=>x.kind===kind&&(x.systemWork?f==='系统记录':(f==='今日有进展'&&x.time.slice(0,10)===board.today&&x.status!=='已验收'||f==='未完成'&&x.status!=='已验收'||x.status===f||(x.status==='有效'&&x.category===f)))&&Object.values(x).join(' ').toLowerCase().includes(q))
+ const rows=all.filter(x=>x.kind===kind&&(x.systemWork?f==='系统记录':((kind!=='task'||isAiTask(x))&&(f==='今日有进展'&&x.time.slice(0,10)===board.today&&x.status!=='已验收'||f==='未完成'&&x.status!=='已验收'||x.status===f||(x.status==='有效'&&x.category===f))))&&Object.values(x).join(' ').toLowerCase().includes(q))
  const dayOf=x=>String(x.time||'').slice(0,10)
  if(kind==='task'){
   rows.sort((a,b)=>{
@@ -408,7 +410,7 @@ function edit(action,r={}){
 }
 $('tasks').onclick=()=>switchTo('task');$('memories').onclick=()=>switchTo('memory')
 $('filter').onchange=render;$('query').oninput=render;$('reload').onclick=()=>refresh()
-$('new').onclick=()=>edit('建单');$('memo').onclick=()=>edit('记忆');$('cancel').onclick=()=>$('modal').close()
+$('memo').onclick=()=>edit('记忆');$('cancel').onclick=()=>$('modal').close()
 let board={},briefData={},tab='今日'
 switchTo('task')
 </script><!--CENTER--></html>

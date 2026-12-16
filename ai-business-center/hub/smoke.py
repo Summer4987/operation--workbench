@@ -35,7 +35,7 @@ assert 'hub-handoff' in call('/operation-workbench/ops-skills/index.html')
 print('Navigation and skill verified')
 
 panel=call(route)
-assert all(label in panel for label in ['AI 待办','看门店','门店活动','长期复盘','工具仓库','同活动跨门店横向对比'])
+assert all(label in panel for label in ['AI 员工工作室','看门店','门店活动','长期复盘','工具仓库','同活动跨门店横向对比'])
 assert all(label in panel for label in ['查一家店','看门店','长期复盘','给 AI 的要求','补资料和对账','保存资料'])
 assert '按下方示例粘贴核验数据' not in panel
 board=json.loads(call(route,{'action':'驾驶舱'}))

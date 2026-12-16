@@ -97,15 +97,20 @@ class Workbench(unittest.TestCase):
             self.assertTrue(all(a['analysis']['plan'] for a in b['alerts']))
             self.assertEqual(len(hub.latest(self.db)),6)
 
-    def test_analysis_before_1055(self):
+    def test_analysis_before_auto_assign_time(self):
         board=fixture(self.private)
         root=self.root/'production'
-        early=board['updated'][:10]+'T10:30:00+08:00'
+        early=board['updated'][:10]+'T08:20:00+08:00'
         with self.db:
             b=center.refresh(self.db,root,hub,early,['望京','清河'])
         self.assertTrue(b['alerts'])
         self.assertTrue(all(a.get('analysis',{}).get('plan') for a in b['alerts']))
         self.assertTrue(all('task' not in a for a in b['alerts']))
+        ready_time=board['updated'][:10]+'T08:40:00+08:00'
+        with self.db:
+            b2=center.refresh(self.db,root,hub,ready_time,['望京','清河'])
+        self.assertTrue(b2['alerts'])
+        self.assertTrue(all('task' in a for a in b2['alerts']))
 
     def test_tail(self):
         a=dict(orders=30,income=1200)

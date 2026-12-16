@@ -850,7 +850,7 @@ function dailyHome(b){
   }))
  }
 }
-const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['门店','看门店'],['活动','门店活动'],['协作','AI 待办'],['决策追踪','长期复盘']]
+const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['门店','看门店'],['活动','门店活动'],['协作','AI 员工工作室'],['决策追踪','长期复盘']]
 function storeJointBrief(b){
  const advMap=board.storeAdvisor||{}
  const list=(board.profiles||[]).map(p=>({profile:p,adv:advMap[p.store]})).filter(x=>x.adv)
@@ -926,18 +926,10 @@ function draw(){
  if(!store)store=board.profiles[0].store
  if(tab==='协作'){
   const header=node(b,'div','','section-head')
-  const n=all.filter(t=>t.kind==='task'&&!t.systemWork&&t.time.slice(0,10)===board.today&&t.status==='待验收').length
+  const n=all.filter(t=>t.kind==='task'&&!t.systemWork&&(t.signal||t.parent||t.role||t.automatic)&&t.time.slice(0,10)===board.today&&t.status==='待验收').length
   const waiting=all.filter(t=>t.signal&&t.feedback&&(t.status==='待修改'||t.status==='进行中'&&t.holder==='经营调查员')).length
-  node(header,'h2',waiting?'AI 正在处理 '+waiting+' 条追问'+(n?'，另有 '+n+' 件等你确认':''):n?'今天有 '+n+' 件新进展等你确认':'今天没有新增的待确认事项')
+  node(header,'h2',waiting?'AI 员工正在处理 '+waiting+' 条追问'+(n?'，另有 '+n+' 件等你确认':''):n?'AI 员工已完成 '+n+' 件门店调查，等你确认':'AI 员工工作室 · 暂无新增待确认调查')
   button(header,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
-  if(briefData.assignments?.length){
-   const orders=fold(b,'AI 正在查的问题 · 订单变化、推广和顾客反馈')
-   for(const w of briefData.assignments){
-    const item=node(orders,'div','','entry')
-    node(item,'b',w.day.slice(5)+' · '+w.store+' · '+w.platform+' · '+w.kind)
-    nextAction(item,w)
-   }
-  }
   for(const issue of board.issues||[])sub(b,plain(issue))
   if(!teamData.plans)sub(b,'暂时无法读取调查记录，请刷新后再试。')
   return
@@ -1541,7 +1533,7 @@ function signals(b){
  node(head,'h2','需要关注的门店')
  choose(head,'平台筛选',['全部','美团','淘宝闪购'],channelFilter,v=>{channelFilter=v;draw()})
  const rules=fold(p,'哪些问题会自动排查？')
- sub(rules,'每天上午 10:55 以后，等日报到齐，系统会自动给有问题的店安排调查；同一家店的同一个问题，会接着原来的任务查。优先查：毛利是负数、差评 2 条以上、连续三天订单下滑的店。')
+ sub(rules,'每天上午 08:35 以后，等昨日日报到齐，AI 员工会自动给有问题的店安排调查；同一家店的同一个问题，会接着原来的任务查。优先查：毛利是负数、差评 2 条以上、连续三天订单下滑的店。')
  sub(rules,'什么算有问题：连续 3 天比上周同期少两成以上订单（上周至少 30 单）；或某一天少两成以上订单、下单率掉了 5 个百分点以上（上周同一天至少 20 单）；或每单收入降了 15%（两天都至少 20 单）。')
  sub(rules,'有评价数据的报表 '+board.reviewStores+'/'+board.trend.at(-1).expected+' 份。没有评价数据的店，暂时判断不了有没有差评。')
  if(board.notices?.length){

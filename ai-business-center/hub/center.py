@@ -38,6 +38,9 @@ def create_alert(db,item,h,auto):
     return h.change(db,data,owner=not auto,extra={'observed':item['day'],'signal':item['code'],'automatic':auto})
 
 
+AUTO_ASSIGN_AT='08:35'
+
+
 def refresh(db,root,h,stamp,stores=ix.STORES):
     day=ix.shift(stamp[:10],-1)
     board,rows=ix.build(root,day,stores)
@@ -45,7 +48,7 @@ def refresh(db,root,h,stamp,stores=ix.STORES):
     board['updated']=stamp
     board['calls']=ix.imports(root,stamp[:10])
     ready=not board['issues']
-    assign=ready and stamp[11:16]>='10:55'
+    assign=ready and stamp[11:16]>=AUTO_ASSIGN_AT
     if ready:
         import diagnosis
         for a in board['alerts']:
@@ -58,7 +61,7 @@ def refresh(db,root,h,stamp,stores=ix.STORES):
         for a in board['alerts']:
             a['task']=create_alert(db,a,h,True)['id']
     write(db,'board',board)
-    if stamp[11:16]>='10:55':
+    if stamp[11:16]>=AUTO_ASSIGN_AT:
         import manager
         manager.schedule(db,h,board,rows,stamp,root)
     return board
