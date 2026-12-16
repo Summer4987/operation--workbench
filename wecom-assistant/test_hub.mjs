@@ -43,3 +43,18 @@ test('个人微信私聊支持待办核对与完成回复，空输出自动回�
   assert.deepEqual(await hubAnswer({channel:'group',text:'核对'},{},null,hubPy,helperPy),{});
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('个人微信私聊支持添加待办提醒路由，中枢任务仍归中枢',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hub-add-'));
+ try{
+  const hubPy=path.join(dir,'hub.py');
+  fs.writeFileSync(hubPy,'import json\nprint(json.dumps({"text":"来自中枢"}))');
+  const helperPy=path.join(dir,'brief.py');
+  fs.writeFileSync(helperPy,'import sys\nq=sys.stdin.read().strip()\nif "？" not in q and ("提醒我" in q or "加待办" in q):\n print("已添加:"+q)\n');
+  assert.equal((await hubAnswer({channel:'external',text:'12月19日提醒我确认手机订单'},{},null,hubPy,helperPy)).text,'已添加:12月19日提醒我确认手机订单');
+  assert.equal((await hubAnswer({channel:'external',text:'加待办：明天交房租'},{},null,hubPy,helperPy)).text,'已添加:加待办：明天交房租');
+  assert.equal((await hubAnswer({channel:'external',text:'能否12月19日提醒我确认手机订单？'},{},null,hubPy,helperPy)).text,'来自中枢');
+  assert.equal((await hubAnswer({channel:'external',text:'帮我在经营中枢加个待办：核对活动'},{},null,hubPy,helperPy)).text,'来自中枢');
+  assert.equal((await hubAnswer({channel:'external',text:'新建任务：准备圣诞活动'},{},null,hubPy,helperPy)).text,'来自中枢');
+  assert.deepEqual(await hubAnswer({channel:'group',text:'12月19日提醒我确认手机订单'},{},null,hubPy,helperPy),{});
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

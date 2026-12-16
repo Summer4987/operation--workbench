@@ -26,6 +26,7 @@ date_of = store.date_of
 TODO_QUERY_RE = re.compile(
     r"待办|日程|行程|安排了什么|有什么安排|有什么事|今天做什么|明天做什么|忘记处理|遗漏"
 )
+ALL_TODO_QUERY_RE = re.compile(r"(?:全部|所有|未来|后续)(?:的)?(?:个人)?(?:待办|提醒)|待办清单|待办列表")
 EXPLICIT_REMINDER_RE = re.compile(r"提醒我|设置.{0,6}提醒|定个.{0,4}闹钟|记得.{0,3}要")
 CANCELLED_RE = re.compile(r"取消|不用了|不去啦|已完成|快递|明天到[。？ ]*$|我操|你妈的|记得呀")
 
@@ -215,50 +216,143 @@ def _answer_history(q: str, today: dt.date, keys: list[str], root: Path) -> str:
     return "\n".join(out)[:1550]
 
 
-def _confirmed_wechat_for(target: dt.date, today: dt.date, root: Path) -> list[dict]:
+def _confirmed_items_for(target: dt.date, today: dt.date, root: Path) -> tuple[list[dict], list[dict], int]:
+    """Return (manual_items, wechat_items, future_manual_count) for target date."""
     rows = store.list_items("confirmed", root=root)
-    result: list[dict] = []
+    manual: list[dict] = []
+    wechat_items: list[dict] = []
+    future_manual = 0
     target_iso = target.isoformat()
     today_iso = today.isoformat()
     for row in rows:
         due = row["due_date"] or ""
-        if target == today:
-            if not due or due <= today_iso:
-                label = row["title"]
-                if due and due < today_iso:
-                    d = dt.date.fromisoformat(due)
-                    tag = f"{d.month}月{d.day}日"
-                    if tag not in label:
-                        label = f"{label}（原定{tag}）"
-                result.append({"item_id": row["id"], "label": label})
+        rem = row.get("remind_at") or ""
+        is_manual = row["source"] == "manual"
+        if target == today and is_manual and due and due > today_iso:
+            future_manual += 1
+        matched = (not due or due <= today_iso) if target == today else (due == target_iso)
+        if not matched:
+            continue
+        label = row["title"]
+        if rem and len(rem) >= 16:
+            hhmm = rem[11:16]
+            if not label.startswith(hhmm):
+                label = f"{hhmm} {label}"
+        if target == today and due and due < today_iso:
+            d = dt.date.fromisoformat(due)
+            tag = f"{d.month}月{d.day}日"
+            if tag not in label:
+                label = f"{label}（原定{tag}）"
+        entry = {"item_id": row["id"], "label": label, "remind_at": rem}
+        if is_manual:
+            manual.append(entry)
         else:
-            if due == target_iso:
-                result.append({"item_id": row["id"], "label": row["title"]})
-    return result
+            wechat_items.append(entry)
+    manual.sort(key=lambda x: (x["remind_at"] == "", x["remind_at"], x["item_id"]))
+    return manual, wechat_items, future_manual
 
 
-def answer(q: str, today: dt.date, root: Path | None = None) -> str:
+def _answer_all_todos(today: dt.date, root: Path) -> str:
+    store.sync_from_inbox(today, root=root)
+    rows = store.list_items("confirmed", root=root)
+    pending_count = len(store.list_items("pending", root=root))
+    today_iso = today.isoformat()
+
+    def sort_key(r):
+        due = r["due_date"] or ""
+        rem = r.get("remind_at") or ""
+        return (0 if due else 1, due, rem == "", rem, r["id"])
+
+    rows.sort(key=sort_key)
+    out = ["【全部个人待办】"]
+    slots: list[dict] = []
+    num = 0
+    manual_rows = [r for r in rows if r["source"] == "manual"]
+    wechat_rows = [r for r in rows if r["source"] != "manual"]
+
+    def fmt_row(r) -> str:
+        due = r["due_date"] or ""
+        rem = r.get("remind_at") or ""
+        prefix = ""
+        if due:
+            d = dt.date.fromisoformat(due)
+            date_tag = f"{d.month}月{d.day}日"
+            if rem and len(rem) >= 16:
+                prefix = f"{date_tag} {rem[11:16]} "
+            else:
+                prefix = f"{date_tag} "
+            if due < today_iso:
+                prefix = f"[已逾期] {prefix}"
+        return f"{prefix}{r['title']}".strip()
+
+    if manual_rows:
+        out.append("")
+        out.append("📝 手动待办")
+        for r in manual_rows[:16]:
+            num += 1
+            lbl = fmt_row(r)
+            out.append(f"{num}. {lbl}")
+            slots.append({"kind": "manual", "item_id": r["id"], "ref_key": "", "label": r["title"]})
+
+    if wechat_rows:
+        out.append("")
+        out.append("✅ 微信待办")
+        for r in wechat_rows[:12]:
+            num += 1
+            lbl = fmt_row(r)
+            out.append(f"{num}. {lbl}")
+            slots.append({"kind": "wechat", "item_id": r["id"], "ref_key": "", "label": r["title"]})
+
+    if slots:
+        store.save_slots("todo", slots, root=root)
+    else:
+        out.append("")
+        out.append("当前暂无已确认的个人待办。")
+
+    footer: list[str] = []
+    if slots:
+        footer.append("回复「完成 编号」可销项")
+    if pending_count:
+        footer.append(f"另有 {pending_count} 条微信候选未确认，回复「核对」查看")
+    if footer:
+        out.append("")
+        out.append("—")
+        out.extend(footer)
+    return "\n".join(out)[:1550]
+
+
+def answer(q: str, today: dt.date, root: Path | None = None, now: dt.datetime | None = None) -> str:
     base = root or ROOT
+    current_now = now or dt.datetime.combine(today, dt.datetime.now().time())
 
-    # 1. Candidate review / triage / completion commands
+    # 1. Manual add todo / timed reminder command (must precede triage so words like "确认" + dates don't collide)
+    add_reply = store.apply_add(q, current_now, root=base)
+    if add_reply is not None:
+        return add_reply
+
+    # 2. Candidate review / triage / completion commands
     triage_reply = store.apply_triage(q, today, root=base)
     if triage_reply is not None:
         return triage_reply
 
-    # 2. History / memory search
+    # 3. History / memory search
     keys = terms(q)
     if keys or re.search("上次|之前|昨天.*说|查记忆|回忆|微信记录|极米记得", q):
         return _answer_history(q, today, keys, root=base)
 
-    # 3. If not a daily todo/schedule query, return empty so hub.mjs can fall through
-    if q and not TODO_QUERY_RE.search(q):
+    # 4. If not a daily todo/schedule query, return empty so hub.mjs can fall through
+    if q and not TODO_QUERY_RE.search(q) and not ALL_TODO_QUERY_RE.search(q):
         return ""
+
+    # 5. All/future personal todos view
+    if q and ALL_TODO_QUERY_RE.search(q) and not date_of(q, today):
+        return _answer_all_todos(today, root=base)
 
     target = date_of(q, today) or today
     store.sync_from_inbox(today, root=base)
 
     jimi_items, jimi_ok = _fetch_jimi_reminders(target, today, root=base)
-    wechat_items = _confirmed_wechat_for(target, today, root=base)
+    manual_items, wechat_items, future_manual = _confirmed_items_for(target, today, root=base)
     pending_count = len(store.list_items("pending", root=base))
 
     header = (
@@ -277,6 +371,16 @@ def answer(q: str, today: dt.date, root: Path | None = None) -> str:
             num += 1
             out.append(f"{num}. {item['label']}")
             slots.append({"kind": "jimi", "item_id": 0, "ref_key": item["ref_key"], "label": item["label"]})
+
+    if manual_items:
+        out.append("")
+        out.append("📝 手动待办")
+        for item in manual_items[:12]:
+            num += 1
+            out.append(f"{num}. {item['label']}")
+            slots.append({"kind": "manual", "item_id": item["item_id"], "ref_key": "", "label": item["label"]})
+        if len(manual_items) > 12:
+            out.append(f"另有 {len(manual_items) - 12} 条手动待办未展开")
 
     if wechat_items:
         out.append("")
@@ -297,6 +401,8 @@ def answer(q: str, today: dt.date, root: Path | None = None) -> str:
     footer: list[str] = []
     if slots:
         footer.append("回复「完成 编号」可销项")
+    if future_manual:
+        footer.append(f"另有 {future_manual} 条后续日期手动提醒，回复「全部待办」查看")
     if pending_count:
         footer.append(f"另有 {pending_count} 条微信候选未确认，回复「核对」查看")
     if not jimi_ok:
@@ -308,6 +414,40 @@ def answer(q: str, today: dt.date, root: Path | None = None) -> str:
         out.extend(footer)
 
     return "\n".join(out)[:1550]
+
+
+def push_due(now: dt.datetime, root: Path | None = None) -> int:
+    """Push any confirmed manual timed reminders whose remind_at <= now. Returns count sent."""
+    base = root or ROOT
+    items = store.due_reminders(now, root=base)
+    if not items:
+        return 0
+    import ops_notify
+
+    if len(items) == 1:
+        rem = items[0]["remind_at"]
+        d = dt.date.fromisoformat(rem[:10])
+        header = f"【定时提醒 · {d.month}月{d.day}日 {rem[11:16]}】"
+    else:
+        header = f"【定时提醒 · {now.month}月{now.day}日 {now:%H:%M}】"
+
+    out = [header, ""]
+    slots: list[dict] = []
+    for idx, item in enumerate(items, start=1):
+        rem = item["remind_at"]
+        lbl = item["title"] if len(items) == 1 else f"{rem[11:16]} {item['title']}"
+        out.append(f"{idx}. {lbl}")
+        slots.append({"kind": "manual", "item_id": item["id"], "ref_key": "", "label": item["title"]})
+    out.extend(["", "—", "回复「完成 编号」可销项"])
+    text = "\n".join(out)[:1550]
+
+    folder = base / "due-receipts"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not ops_notify.private_todo(text, folder):
+        return 0
+    store.save_slots("todo", slots, root=base)
+    store.mark_reminded([x["id"] for x in items], now, root=base)
+    return len(items)
 
 
 def push_review(today: dt.date, root: Path | None = None) -> bool:
@@ -363,10 +503,12 @@ if __name__ == "__main__":
     now = dt.datetime.now()
     if sys.argv[1:] == ["--send"]:
         push(now)
+    elif sys.argv[1:] == ["--check-due"]:
+        push_due(now)
     elif sys.argv[1:] == ["--review"]:
         print(store.format_review_list(now.date()))
     else:
         q = sys.stdin.read().strip() if sys.argv[1:] == ["ask"] else "今天有什么待办"
-        reply = answer(q, now.date())
+        reply = answer(q, now.date(), now=now)
         if reply:
             print(reply)

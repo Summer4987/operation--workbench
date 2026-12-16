@@ -19,12 +19,20 @@ if __name__=="__main__":
     assert ops_notify.ASSISTANT_TOKEN.is_file()
     ops_wechat.owner()
     os.umask(0o077)
-    label='com.summer.operation.personal-todo'
     domain=f'gui/{os.getuid()}'
-    plist=Path.home()/'Library/LaunchAgents'/(label+'.plist')
-    plist.write_bytes(plistlib.dumps(dict(Label=label,ProgramArguments=['/usr/bin/python3','-B',str(here/'brief.py'),'--send'],
-        StartCalendarInterval=dict(Hour=10,Minute=0),EnvironmentVariables={'TZ':'Asia/Shanghai'},
-        StandardErrorPath=str(ROOT/'schedule.log'))))
-    subprocess.run(['plutil','-lint',str(plist)],check=True)
-    subprocess.run(['launchctl','bootout',domain+'/'+label],capture_output=True)
-    subprocess.run(['launchctl','bootstrap',domain,str(plist)],check=True)
+    jobs=[
+        ('com.summer.operation.personal-todo',
+         dict(ProgramArguments=['/usr/bin/python3','-B',str(here/'brief.py'),'--send'],
+              StartCalendarInterval=dict(Hour=10,Minute=0),
+              StandardErrorPath=str(ROOT/'schedule.log'))),
+        ('com.summer.operation.personal-todo-due',
+         dict(ProgramArguments=['/usr/bin/python3','-B',str(here/'brief.py'),'--check-due'],
+              StartInterval=60,
+              StandardErrorPath=str(ROOT/'due.log'))),
+    ]
+    for label,spec in jobs:
+        plist=Path.home()/'Library/LaunchAgents'/(label+'.plist')
+        plist.write_bytes(plistlib.dumps(dict(Label=label,EnvironmentVariables={'TZ':'Asia/Shanghai'},**spec)))
+        subprocess.run(['plutil','-lint',str(plist)],check=True)
+        subprocess.run(['launchctl','bootout',domain+'/'+label],capture_output=True)
+        subprocess.run(['launchctl','bootstrap',domain,str(plist)],check=True)

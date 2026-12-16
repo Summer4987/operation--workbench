@@ -25,9 +25,31 @@ NOISE_SOURCES = (
 SECRET_RE = re.compile(r"验证码|密码|密钥|Bearer |https?://", re.I)
 
 CN_NUM = {
+    "零": 0, "〇": 0,
     "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
     "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
 }
+
+WEEKDAY_MAP = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+
+
+def _parse_cn_int(token: str) -> int | None:
+    s = str(token or "").strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    if s == "十":
+        return 10
+    if s.startswith("十") and len(s) == 2 and s[1] in CN_NUM:
+        return 10 + CN_NUM[s[1]]
+    if s.endswith("十") and len(s) == 2 and s[0] in CN_NUM:
+        return CN_NUM[s[0]] * 10
+    if len(s) == 3 and s[1] == "十" and s[0] in CN_NUM and s[2] in CN_NUM:
+        return CN_NUM[s[0]] * 10 + CN_NUM[s[2]]
+    if len(s) == 1 and s in CN_NUM:
+        return CN_NUM[s]
+    return None
 
 
 def db_path(root: Path | None = None) -> Path:
@@ -38,23 +60,88 @@ def clean(text) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
 
-def date_of(text: str, base: dt.date) -> dt.date | None:
+def _date_with_span(text: str, base: dt.date, prefer_future: bool = False) -> tuple[dt.date | None, tuple[int, int] | None]:
     text = str(text or "")
-    match = re.search(r"(?:(20\d\d)[年-])?(\d{1,2})[月-](\d{1,2})[日号]?", text)
+    # 1. Explicit YYYY-MM-DD / YYYY年M月D日 / M月D日 / M月D号 / M-D
+    match = re.search(
+        r"(?:(20\d\d)[年\-/\.])?(\d{1,2})(?:月|[\-/])(\d{1,2})[日号]?",
+        text,
+    )
     if match:
+        y_s, m_s, d_s = match.group(1), match.group(2), match.group(3)
+        year = int(y_s) if y_s else base.year
+        month, day = int(m_s), int(d_s)
         try:
-            return dt.date(int(match[1] or base.year), int(match[2]), int(match[3]))
+            candidate = dt.date(year, month, day)
         except ValueError:
-            return None
+            candidate = None
+        if candidate is not None and not y_s:
+            cutoff = base if prefer_future else base - dt.timedelta(days=60)
+            if candidate < cutoff:
+                try:
+                    candidate = dt.date(year + 1, month, day)
+                except ValueError:
+                    pass
+        if candidate is not None:
+            return candidate, match.span()
+
+    # 2. Relative N days later: 3天后 / 三天后
+    rel_d = re.search(r"(\d{1,3}|[一二两三四五六七八九十]{1,3})天(?:之|以)?后", text)
+    if rel_d:
+        n = _parse_cn_int(rel_d.group(1))
+        if n and 1 <= n <= 365:
+            return base + n * DAY, rel_d.span()
+
+    # 3. Weekday: 本周五 / 下周一 / 周六 / 星期天
+    wk = re.search(r"(下下|下|本|这)?(?:周|星期|礼拜)([一二三四五六日天])", text)
+    if wk:
+        prefix, wd_ch = wk.group(1) or "", wk.group(2)
+        target_wd = WEEKDAY_MAP[wd_ch]
+        monday = base - base.weekday() * DAY
+        if prefix == "下下":
+            return monday + (14 + target_wd) * DAY, wk.span()
+        if prefix == "下":
+            return monday + (7 + target_wd) * DAY, wk.span()
+        if prefix in ("本", "这"):
+            return monday + target_wd * DAY, wk.span()
+        delta = (target_wd - base.weekday()) % 7
+        return base + delta * DAY, wk.span()
+
+    # 4. Relative day words (check 大后天 before 后天)
     for pattern, delta in (
-        ("昨天|昨晚", -1),
-        ("后天", 2),
-        ("明天|明早|明晚|明上午|明下午", 1),
-        ("今天|今晚|今早", 0),
+        (r"昨天|昨晚", -1),
+        (r"大后天", 3),
+        (r"后天", 2),
+        (r"明天|明早|明晚|明上午|明下午", 1),
+        (r"今天|今晚|今早|今上午|今下午", 0),
     ):
-        if re.search(pattern, text):
-            return base + delta * DAY
-    return None
+        m = re.search(pattern, text)
+        if m:
+            return base + delta * DAY, m.span()
+
+    # 5. Bare day of month: 19号 / 19日 (avoid matching 1号店 / 3号楼 / 第2号 etc.)
+    dom = re.search(r"(?<![\d月\-/\.第])(\d{1,2})[号日](?![期店楼门线车桌厅仓柜栋单室座电池])", text)
+    if dom:
+        day = int(dom.group(1))
+        if 1 <= day <= 31:
+            year, month = base.year, base.month
+            for _ in range(2):
+                try:
+                    cand = dt.date(year, month, day)
+                except ValueError:
+                    cand = None
+                if cand is not None and (not prefer_future or cand >= base):
+                    return cand, dom.span()
+                month += 1
+                if month > 12:
+                    month = 1
+                    year += 1
+    return None, None
+
+
+def date_of(text: str, base: dt.date) -> dt.date | None:
+    d, _ = _date_with_span(text, base, prefer_future=False)
+    return d
 
 
 def is_noise_source(source: str) -> bool:
@@ -198,6 +285,8 @@ def open_db(root: Path | None = None) -> sqlite3.Connection:
             raw_source TEXT NOT NULL DEFAULT '',
             raw_task TEXT NOT NULL DEFAULT '',
             due_date TEXT NOT NULL DEFAULT '',
+            remind_at TEXT NOT NULL DEFAULT '',
+            reminded_at TEXT NOT NULL DEFAULT '',
             scan_date TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending',
             created_at TEXT NOT NULL,
@@ -228,6 +317,11 @@ def open_db(root: Path | None = None) -> sqlite3.Connection:
         );
         """
     )
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(items)").fetchall()}
+    if "remind_at" not in cols:
+        conn.execute("ALTER TABLE items ADD COLUMN remind_at TEXT NOT NULL DEFAULT ''")
+    if "reminded_at" not in cols:
+        conn.execute("ALTER TABLE items ADD COLUMN reminded_at TEXT NOT NULL DEFAULT ''")
     return conn
 
 
@@ -542,8 +636,12 @@ def parse_triage_command(text: str) -> dict | None:
     ):
         return {"type": "show_review"}
 
-    # Questions or lookup requests are not triage mutations
-    if re.search(r"什么|哪些|哪几|吗[？?]?$|[？?]|怎么|查一下|查记忆|回忆|上次|微信记录|极米记得", raw):
+    # Questions, lookup requests, or add-reminder commands are not triage mutations
+    if re.search(
+        r"什么|哪些|哪几|吗[？?]?$|[？?]|怎么|查一下|查记忆|回忆|上次|微信记录|极米记得|"
+        r"提醒我|设置.{0,6}提醒|定.{0,4}(?:提醒|闹钟)|(?:添加|新增|加个?|记个?|记一下|新建)待办",
+        raw,
+    ):
         return None
 
     # Split into clauses by Chinese/English punctuation or line breaks
@@ -667,7 +765,7 @@ def apply_triage(text: str, today: dt.date, root: Path | None = None) -> str | N
             action = assignments[num]
             entry = slot_map[num]
             label = entry["label"]
-            if entry["kind"] == "wechat":
+            if entry["kind"] in ("wechat", "manual"):
                 db.execute(
                     "UPDATE items SET status=?, updated_at=? WHERE id=?",
                     (action, now, entry["item_id"]),
@@ -709,3 +807,332 @@ def apply_triage(text: str, today: dt.date, root: Path | None = None) -> str | N
     else:
         lines.append(f"微信候选已全部核对完成，当前已确认待办 {len(confirmed_now)} 条")
     return "\n".join(lines)
+
+
+ADD_BLOCK_RE = re.compile(
+    r"吗[？?]?$|[？?]|能不能|能否|是否|支不支持|支持.{0,8}吗|可以.{0,8}吗|假设|比如|举例|"
+    r"不要提醒|别提醒|不用提醒|取消提醒|删除提醒|中枢|新建任务|建立任务|建个任务|创建任务"
+)
+REMIND_TRIGGER_RE = re.compile(
+    r"(?:提醒我|设置(?:一个|个|一下)?(?:定时)?提醒|定(?:一个|个|一下)?(?:定时)?(?:提醒|闹钟))"
+)
+EXPLICIT_ADD_PREFIX_RE = re.compile(
+    r"^(?:请|麻烦|帮我|给我)?(?:添加|新增|加上?|记个?|记一下|建个?|新建|增加)(?:一个|个|一条|条)?(?:个人)?(?:待办|提醒)(?:事项)?[：:，, ]*(.+)$"
+)
+EXPLICIT_ADD_WRAP_RE = re.compile(
+    r"^(?:请|麻烦|帮我|给我)?把(.+?)(?:加到|加入|记到|记入|存到|放到)(?:我的)?(?:个人)?(?:待办|提醒)(?:清单|列表)?$"
+)
+
+
+def _strip_spans(text: str, spans: list[tuple[int, int]]) -> str:
+    if not spans:
+        return text
+    merged: list[list[int]] = []
+    for s, e in sorted(spans):
+        if s >= e:
+            continue
+        if merged and s <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    out = []
+    pos = 0
+    for s, e in merged:
+        out.append(text[pos:s])
+        pos = e
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _parse_rel_offset_with_span(text: str, now: dt.datetime) -> tuple[dt.datetime | None, tuple[int, int] | None]:
+    m = re.search(r"半(?:个)?小时(?:之|以)?后", text)
+    if m:
+        return now + dt.timedelta(minutes=30), m.span()
+    m = re.search(
+        r"(\d{1,2}|[一二两三四五六七八九十]{1,3})(?:个)?小时(?:零)?(?:(\d{1,2}|[一二两三四五六七八九十]{1,3})分钟?)?(?:之|以)?后",
+        text,
+    )
+    if m:
+        h = _parse_cn_int(m.group(1))
+        mins = _parse_cn_int(m.group(2)) if m.group(2) else 0
+        if h is not None and mins is not None and 0 <= h <= 72 and 0 <= mins <= 59 and (h or mins):
+            return now + dt.timedelta(hours=h, minutes=mins), m.span()
+    m = re.search(r"(\d{1,3}|[一二两三四五六七八九十]{1,3})分钟?(?:之|以)?后", text)
+    if m:
+        mins = _parse_cn_int(m.group(1))
+        if mins is not None and 1 <= mins <= 720:
+            return now + dt.timedelta(minutes=mins), m.span()
+    return None, None
+
+
+def _parse_clock_with_span(text: str) -> tuple[int | None, int | None, tuple[int, int] | None]:
+    # 1. Explicit colon format with optional period: 下午3:30 / 15:00 / 明早9:30
+    m = re.search(
+        r"(上午|早上|早晨|明早|今早|凌晨|中午|下午|傍晚|晚上|明晚|今晚|明上午|明下午|今上午|今下午)?\s*"
+        r"(\d{1,2})\s*[:：]\s*(\d{2})",
+        text,
+    )
+    if m:
+        period, h, mins = m.group(1) or "", int(m.group(2)), int(m.group(3))
+        if period in ("下午", "傍晚", "晚上", "明晚", "今晚", "明下午", "今下午") and 1 <= h < 12:
+            h += 12
+        elif period == "中午" and 1 <= h <= 4:
+            h += 12
+        elif period == "凌晨" and h == 12:
+            h = 0
+        if 0 <= h <= 23 and 0 <= mins <= 59:
+            return h, mins, m.span()
+
+    # 2. Chinese clock format: 下午3点半 / 上午九点十五分 / 14点 / 晚上8点
+    m = re.search(
+        r"(上午|早上|早晨|明早|今早|凌晨|中午|下午|傍晚|晚上|明晚|今晚|明上午|明下午|今上午|今下午)?\s*"
+        r"(\d{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*[点时]\s*"
+        r"(?:(半|一刻|三刻|\d{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*分?)?",
+        text,
+    )
+    if m:
+        period = m.group(1) or ""
+        h = _parse_cn_int(m.group(2))
+        m_raw = m.group(3)
+        if m_raw == "半":
+            mins = 30
+        elif m_raw == "一刻":
+            mins = 15
+        elif m_raw == "三刻":
+            mins = 45
+        elif m_raw:
+            mins = _parse_cn_int(m_raw)
+        else:
+            mins = 0
+        if h is not None and mins is not None:
+            if period in ("下午", "傍晚", "晚上", "明晚", "今晚", "明下午", "今下午") and 1 <= h < 12:
+                h += 12
+            elif period == "中午" and 1 <= h <= 4:
+                h += 12
+            elif period == "凌晨" and h == 12:
+                h = 0
+            if 0 <= h <= 23 and 0 <= mins <= 59:
+                return h, mins, m.span()
+    return None, None, None
+
+
+def _clean_manual_title(text: str) -> str:
+    s = clean(text)
+    s = re.sub(r"^(?:请|麻烦|帮我|给我|让助手|让熊小小(?:助手)?|熊小小(?:助手)?)+", "", s).strip()
+    s = re.sub(
+        r"^(?:在|于|到)?\s*(?:设置(?:一个|个|一下)?(?:定时)?提醒|定(?:一个|个|一下)?(?:定时)?(?:提醒|闹钟)|提醒我|记得要?|要)?[：:，,、 ]*",
+        "",
+        s,
+    ).strip()
+    s = re.sub(
+        r"(?:准时|按时)?(?:提醒我|设置(?:一个|个|一下)?(?:定时)?提醒|定(?:一个|个|一下)?(?:定时)?(?:提醒|闹钟))[：:，,、 ]*",
+        " ",
+        s,
+    )
+    s = re.sub(r"^(?:在|于|到|准时|按时|记得|一下|的|，|,|：|:|、|\s)+", "", s)
+    s = re.sub(r"(?:一下|的|，|,|：|:|、|。|！|!|；|;|\s)+$", "", s)
+    return clean(s)[:48]
+
+
+def parse_add_command(text: str, now: dt.datetime) -> dict | None:
+    """Parse a manual personal todo / timed reminder request.
+
+    Returns:
+      - None if not an add-todo/reminder request
+      - {'error': '...'} if it looks like an add request but is invalid or contains secrets
+      - {'title': str, 'due_date': 'YYYY-MM-DD'|'', 'remind_at': 'YYYY-MM-DD HH:MM'|''}
+    """
+    raw_orig = str(text or "").strip()
+    if not raw_orig or "\n" in raw_orig or len(raw_orig) > 240:
+        return None
+    raw = clean(raw_orig).rstrip("。！! ")
+    if not raw or ADD_BLOCK_RE.search(raw):
+        return None
+
+    m_prefix = EXPLICIT_ADD_PREFIX_RE.match(raw)
+    m_wrap = EXPLICIT_ADD_WRAP_RE.match(raw) if not m_prefix else None
+    is_remind = bool(REMIND_TRIGGER_RE.search(raw))
+    if not (m_prefix or m_wrap or is_remind):
+        return None
+
+    if SECRET_RE.search(raw):
+        return {"error": "包含验证码、密码、密钥或链接等敏感信息，未存入个人待办。"}
+
+    body_source = m_prefix.group(1) if m_prefix else m_wrap.group(1) if m_wrap else raw
+    today = now.date()
+    due_date = ""
+    remind_at = ""
+    spans: list[tuple[int, int]] = []
+
+    rel_dt, rel_span = _parse_rel_offset_with_span(body_source, now)
+    if rel_dt is not None and rel_span is not None:
+        due_date = rel_dt.date().isoformat()
+        remind_at = rel_dt.strftime("%Y-%m-%d %H:%M")
+        spans.append(rel_span)
+    else:
+        parsed_date, d_span = _date_with_span(body_source, today, prefer_future=True)
+        hour, minute, t_span = _parse_clock_with_span(body_source)
+        if d_span:
+            spans.append(d_span)
+        if t_span:
+            spans.append(t_span)
+        if parsed_date is not None and hour is not None and minute is not None:
+            due_date = parsed_date.isoformat()
+            remind_at = f"{due_date} {hour:02d}:{minute:02d}"
+        elif parsed_date is not None:
+            due_date = parsed_date.isoformat()
+        elif hour is not None and minute is not None:
+            cand = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if cand <= now:
+                cand = cand + DAY
+            due_date = cand.date().isoformat()
+            remind_at = cand.strftime("%Y-%m-%d %H:%M")
+
+    stripped = _strip_spans(body_source, spans)
+    title = _clean_manual_title(stripped)
+    if len(title) < 2:
+        return {"error": "请补充具体待办事项，例如「12月19日提醒我确认手机订单」或「明天下午3点提醒我开会」。"}
+
+    return {
+        "title": title,
+        "due_date": due_date,
+        "remind_at": remind_at,
+    }
+
+
+def add_manual_item(
+    title: str,
+    due_date: str,
+    remind_at: str,
+    today: dt.date,
+    root: Path | None = None,
+) -> tuple[dict, bool]:
+    """Insert or reactivate a manual confirmed personal todo. Returns (item, created_or_updated)."""
+    title = clean(title)[:48]
+    due = clean(due_date)
+    rem = clean(remind_at)
+    fp = item_fingerprint("manual", due or "nodate", f"{rem}|{title}")
+    now_iso = _now_iso()
+    with open_db(root) as db:
+        existing = db.execute("SELECT * FROM items WHERE fingerprint=?", (fp,)).fetchone()
+        if existing:
+            if existing["status"] == "confirmed":
+                return dict(existing), False
+            db.execute(
+                """UPDATE items
+                   SET title=?, due_date=?, remind_at=?, reminded_at='', status='confirmed',
+                       scan_date=?, updated_at=?
+                   WHERE id=?""",
+                (title, due, rem, today.isoformat(), now_iso, existing["id"]),
+            )
+            db.commit()
+            row = db.execute("SELECT * FROM items WHERE id=?", (existing["id"],)).fetchone()
+            return dict(row), True
+
+        cur = db.execute(
+            """INSERT INTO items
+               (fingerprint, source, who, title, raw_source, raw_task, due_date, remind_at, reminded_at, scan_date, status, created_at, updated_at)
+               VALUES (?, 'manual', '', ?, '手动添加', ?, ?, ?, '', ?, 'confirmed', ?, ?)""",
+            (fp, title, title, due, rem, today.isoformat(), now_iso, now_iso),
+        )
+        db.commit()
+        row = db.execute("SELECT * FROM items WHERE id=?", (cur.lastrowid,)).fetchone()
+        return dict(row), True
+
+
+def _format_cn_date(iso_date: str) -> str:
+    d = dt.date.fromisoformat(iso_date)
+    return f"{d.year}年{d.month}月{d.day}日"
+
+
+def apply_add(text: str, now: dt.datetime, root: Path | None = None) -> str | None:
+    parsed = parse_add_command(text, now)
+    if parsed is None:
+        return None
+    if parsed.get("error"):
+        return parsed["error"]
+
+    item, changed = add_manual_item(
+        parsed["title"],
+        parsed["due_date"],
+        parsed["remind_at"],
+        now.date(),
+        root=root,
+    )
+    title = item["title"]
+    due = item["due_date"]
+    rem = item["remind_at"]
+
+    if not changed:
+        when = f"{_format_cn_date(due)} {rem[11:16]}" if rem else (_format_cn_date(due) if due else "无指定日期")
+        return f"这条待办已在清单中，未重复添加：\n· {title}（{when}）"
+
+    if rem:
+        d = dt.date.fromisoformat(due)
+        hhmm = rem[11:16]
+        lines = [
+            "✅ 已添加定时提醒",
+            "",
+            f"· 事项：{title}",
+            f"· 时间：{_format_cn_date(due)} {hhmm}",
+            f"· 提醒：{d.month}月{d.day}日 {hhmm} 准时私聊提醒（当天 10:00 每日待办也会列出）",
+            "",
+            "—",
+            f"发「{d.month}月{d.day}日有什么待办」可查看，到时回复「完成 编号」即可销项",
+        ]
+        return "\n".join(lines)
+
+    if due:
+        d = dt.date.fromisoformat(due)
+        if d == now.date() and now.hour >= 10:
+            remind_desc = "已加入今日待办（今日 10:00 推送已过；如需今天到点提醒可带上时间，未完成明天 10:00 会继续提醒）"
+        else:
+            remind_desc = f"{d.month}月{d.day}日 10:00（每日待办汇总推送）"
+        lines = [
+            "✅ 已添加待办",
+            "",
+            f"· 事项：{title}",
+            f"· 日期：{_format_cn_date(due)}",
+            f"· 提醒：{remind_desc}",
+            "",
+            "—",
+            f"发「{d.month}月{d.day}日有什么待办」可查看，到时回复「完成 编号」即可销项",
+        ]
+        return "\n".join(lines)
+
+    return "\n".join([
+        "✅ 已添加待办",
+        "",
+        f"· 事项：{title}",
+        "· 提醒：已加入待办清单，未完成前每天 10:00 汇总提醒",
+        "",
+        "—",
+        "发「今日待办」可查看，回复「完成 编号」即可销项",
+    ])
+
+
+def due_reminders(now: dt.datetime, root: Path | None = None) -> list[dict]:
+    """Return confirmed timed reminders whose remind_at <= now (within last 24h) and not yet pushed."""
+    now_key = now.strftime("%Y-%m-%d %H:%M")
+    floor_key = (now - dt.timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
+    with open_db(root) as db:
+        rows = db.execute(
+            """SELECT * FROM items
+               WHERE status='confirmed' AND remind_at != '' AND reminded_at = ''
+                 AND remind_at <= ? AND remind_at >= ?
+               ORDER BY remind_at ASC, id ASC""",
+            (now_key, floor_key),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def mark_reminded(item_ids: list[int], now: dt.datetime, root: Path | None = None) -> None:
+    if not item_ids:
+        return
+    stamp = now.isoformat(timespec="seconds")
+    with open_db(root) as db:
+        db.executemany(
+            "UPDATE items SET reminded_at=?, updated_at=? WHERE id=?",
+            [(stamp, stamp, i) for i in item_ids],
+        )
+        db.commit()

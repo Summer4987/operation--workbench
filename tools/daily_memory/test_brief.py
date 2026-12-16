@@ -280,4 +280,158 @@ class BriefTests(TestCase):
         self.assertNotIn("寿司汁", text)
         self.assertNotIn("微信候选未确认", text)
 
+    def test_manual_add_date_only_query_all_and_complete(self):
+        now = dt.datetime(2026, 12, 16, 23, 45)
+        today = now.date()
+
+        # Exact user example: "12月19日提醒我确认手机订单"
+        reply = brief.answer("12月19日提醒我确认手机订单", today, root=self.root, now=now)
+        self.assertIn("已添加待办", reply)
+        self.assertIn("确认手机订单", reply)
+        self.assertIn("2026年12月19日", reply)
+        self.assertIn("12月19日 10:00", reply)
+
+        # Duplicate add should be idempotent
+        dup = brief.answer("12月19日提醒我确认手机订单", today, root=self.root, now=now)
+        self.assertIn("已在清单中", dup)
+
+        # Today's todo should NOT show future Dec 19 item, but should hint future manual count
+        with patch.object(brief.memo, "connect", return_value={}), patch.object(brief.memo, "fetch", return_value=[]):
+            today_view = brief.answer("今天有什么待办", today, root=self.root, now=now)
+        self.assertNotIn("确认手机订单", today_view)
+        self.assertIn("另有 1 条后续日期手动提醒", today_view)
+
+        # Querying Dec 19 shows the item
+        with patch.object(brief.memo, "connect", return_value={}), patch.object(brief.memo, "fetch", return_value=[]):
+            dec19_view = brief.answer("12月19日有什么待办", today, root=self.root, now=now)
+        self.assertIn("📝 手动待办", dec19_view)
+        self.assertIn("1. 确认手机订单", dec19_view)
+
+        # Querying "全部待办" lists it with date
+        all_view = brief.answer("全部待办", today, root=self.root, now=now)
+        self.assertIn("12月19日 确认手机订单", all_view)
+
+        # On Dec 19 morning 10:00, it appears in 今日待办 and can be completed via "完成 1"
+        dec19 = dt.date(2026, 12, 19)
+        with patch.object(brief.memo, "connect", return_value={}), patch.object(brief.memo, "fetch", return_value=[]):
+            on_day = brief.answer("今天有什么待办", dec19, root=self.root, now=dt.datetime(2026, 12, 19, 10, 0))
+        self.assertIn("1. 确认手机订单", on_day)
+
+        done = brief.answer("完成 1", dec19, root=self.root, now=dt.datetime(2026, 12, 19, 10, 5))
+        self.assertIn("已完成（1）", done)
+        self.assertIn("确认手机订单", done)
+
+        with patch.object(brief.memo, "connect", return_value={}), patch.object(brief.memo, "fetch", return_value=[]):
+            after_done = brief.answer("今天有什么待办", dec19, root=self.root, now=dt.datetime(2026, 12, 19, 10, 6))
+        self.assertNotIn("确认手机订单", after_done)
+
+    def test_manual_timed_reminder_push_due_and_dedupe(self):
+        now = dt.datetime(2026, 12, 16, 23, 45)
+        reply = brief.answer("12月19日下午3点半提醒我确认手机订单", now.date(), root=self.root, now=now)
+        self.assertIn("已添加定时提醒", reply)
+        self.assertIn("2026年12月19日 15:30", reply)
+
+        # Also test relative offset: "30分钟后提醒我关火"
+        rel_reply = brief.answer("30分钟后提醒我关火", now.date(), root=self.root, now=now)
+        self.assertIn("2026年12月17日 00:15", rel_reply)
+        self.assertIn("关火", rel_reply)
+
+        # Before due time: nothing pushed
+        with patch("ops_notify.private_todo", return_value=True) as send:
+            self.assertEqual(brief.push_due(dt.datetime(2026, 12, 17, 0, 14), root=self.root), 0)
+            send.assert_not_called()
+
+        # At due time 00:15: pushes once, saves todo slot, marks reminded
+        with patch("ops_notify.private_todo", return_value=True) as send:
+            self.assertEqual(brief.push_due(dt.datetime(2026, 12, 17, 0, 15), root=self.root), 1)
+            send.assert_called_once()
+            sent_text = send.call_args[0][0]
+            self.assertIn("【定时提醒 · 12月17日 00:15】", sent_text)
+            self.assertIn("1. 关火", sent_text)
+            # Second check at 00:16 must NOT re-push
+            self.assertEqual(brief.push_due(dt.datetime(2026, 12, 17, 0, 16), root=self.root), 0)
+            self.assertEqual(send.call_count, 1)
+
+        # User can immediately reply "完成 1" after receiving timed reminder
+        done_reply = brief.answer("完成 1", dt.date(2026, 12, 17), root=self.root)
+        self.assertIn("已完成（1）", done_reply)
+        self.assertIn("关火", done_reply)
+
+        # On Dec 19 15:30: pushes the phone order reminder
+        with patch("ops_notify.private_todo", return_value=True) as send:
+            self.assertEqual(brief.push_due(dt.datetime(2026, 12, 19, 15, 30), root=self.root), 1)
+            self.assertIn("确认手机订单", send.call_args[0][0])
+
+    def test_manual_add_variants_year_rollover_and_safety_filters(self):
+        now = dt.datetime(2026, 12, 16, 14, 0)
+
+        # Year rollover: Dec 16 -> "1月5日提醒我续签合同" -> 2027-01-05
+        p_roll = store.parse_add_command("1月5日提醒我续签合同", now)
+        self.assertEqual(p_roll, {"title": "续签合同", "due_date": "2027-01-05", "remind_at": ""})
+
+        # Weekday: Dec 16 2026 is Wednesday -> 周五 is Dec 18, 下周一 is Dec 21
+        p_fri = store.parse_add_command("周五提醒我核对账单", now)
+        self.assertEqual(p_fri, {"title": "核对账单", "due_date": "2026-12-18", "remind_at": ""})
+        p_mon = store.parse_add_command("下周一上午9点提醒我发工资", now)
+        self.assertEqual(p_mon, {"title": "发工资", "due_date": "2026-12-21", "remind_at": "2026-12-21 09:00"})
+
+        # Explicit prefix without date
+        p_plain = store.parse_add_command("加待办：买机票", now)
+        self.assertEqual(p_plain, {"title": "买机票", "due_date": "", "remind_at": ""})
+
+        # Time only past today -> rolls to tomorrow
+        p_past_clock = store.parse_add_command("9点提醒我交房租", now)
+        self.assertEqual(p_past_clock, {"title": "交房租", "due_date": "2026-12-17", "remind_at": "2026-12-17 09:00"})
+
+        # "1号店" must NOT be misparsed as day-of-month
+        p_store_num = store.parse_add_command("加待办：核对1号店账单", now)
+        self.assertEqual(p_store_num, {"title": "核对1号店账单", "due_date": "", "remind_at": ""})
+
+        # Must NOT collide with triage when active prompt slots already exist (e.g. "12月19日" + "确认")
+        store.save_slots(
+            "todo",
+            [{"kind": "manual", "item_id": 1, "ref_key": "", "label": "已有待办"}],
+            root=self.root,
+        )
+        reply_with_slots = brief.answer("12月19日提醒我确认手机订单", now.date(), root=self.root, now=now)
+        self.assertIn("已添加待办", reply_with_slots)
+        self.assertIn("确认手机订单", reply_with_slots)
+
+        # Questions, hypotheticals, negations, hub tasks must NOT trigger add
+        for non_add in (
+            "所以熊小小助手是否支持我添加待办给他？比如让他12月19日提醒我确认手机订单",
+            "能不能12月19日提醒我确认手机订单？",
+            "不要提醒我确认手机订单",
+            "帮我在经营中枢加个待办：核对活动",
+            "新建任务：准备圣诞活动",
+        ):
+            self.assertIsNone(store.parse_add_command(non_add, now), non_add)
+
+        # Secrets must be rejected with clear error
+        sec = store.parse_add_command("12月19日提醒我验证码123456", now)
+        self.assertIn("error", sec)
+
+    def test_legacy_db_schema_auto_migrates(self):
+        # Create an old todos.db without remind_at / reminded_at columns
+        with sqlite3.connect(self.root / "todos.db") as db:
+            db.execute(
+                """CREATE TABLE items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fingerprint TEXT UNIQUE NOT NULL,
+                    source TEXT NOT NULL,
+                    who TEXT NOT NULL DEFAULT '',
+                    title TEXT NOT NULL,
+                    raw_source TEXT NOT NULL DEFAULT '',
+                    raw_task TEXT NOT NULL DEFAULT '',
+                    due_date TEXT NOT NULL DEFAULT '',
+                    scan_date TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )"""
+            )
+        reply = brief.answer("12月19日15:00提醒我确认手机订单", dt.date(2026, 12, 16), root=self.root, now=dt.datetime(2026, 12, 16, 12, 0))
+        self.assertIn("已添加定时提醒", reply)
+        self.assertEqual(len(store.due_reminders(dt.datetime(2026, 12, 19, 15, 0), root=self.root)), 1)
+
 
