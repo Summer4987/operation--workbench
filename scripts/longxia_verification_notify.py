@@ -34,7 +34,8 @@ def verification_stores(status, now):
             return False
         verification = any(text in reason for text in ('安全验证', '验证码', '页面出现验证或访问限制'))
         offline = any(text in reason for text in ('掉线', '未登录', '重新登录', '登录失效', '登录过期'))
-        return ((verification or offline) and (store.get('paused') is True or store.get('status') == 'error')) or store.get('status') in {'error', 'offline', 'login_required', 'auth_required'}
+        pending = store.get('status') == 'pending' or (type(store.get('pending')) is int and store.get('pending') > 0)
+        return ((verification or offline) and (store.get('paused') is True or store.get('status') == 'error')) or store.get('status') in {'error', 'offline', 'login_required', 'auth_required'} or pending
     return {s['id']: s for s in stores if requires_verification(s)}
 
 
@@ -44,13 +45,15 @@ def incident_kind(store):
         return 'verification'
     if store.get('status') in {'offline', 'login_required', 'auth_required'} or any(word in reason for word in ('掉线', '未登录', '重新登录', '登录失效', '登录过期')):
         return 'login'
+    if store.get('status') == 'pending' or (type(store.get('pending')) is int and store.get('pending') > 0):
+        return 'pending'
     return 'fault'
 
 
 def message(stores, now):
     clock = lambda at: datetime.fromtimestamp(at / 1000, timezone(timedelta(hours=8))).strftime('%m-%d %H:%M:%S')
     kinds = {incident_kind(store) for store in stores}
-    title = {'fault': '门店读取/运行故障', 'login': '门店登录失效', 'verification': '门店安全验证'}
+    title = {'fault': '门店读取/运行故障', 'pending': '门店保存待核对', 'login': '门店登录失效', 'verification': '门店安全验证'}
     lines = ['【龙虾店长｜' + (title[next(iter(kinds))] if len(kinds) == 1 else '门店分类告警') + '】']
     for store in stores:
         name = str(store.get('name') or '未命名门店').replace('\n', ' ').replace('\r', ' ')[:40]
@@ -60,6 +63,8 @@ def message(stores, now):
         kind = incident_kind(store)
         if kind == 'login':
             detail = '门店掉线或登录失效，请重新登录'
+        elif kind == 'pending':
+            detail = '保存结果待核对：'+str(store.get('message') or '上次提交结果待核对').replace('\n', ' ')[:160]
         elif kind == 'fault':
             detail = '门店运行故障：'+str(store.get('message') or '未知故障').replace('\n', ' ')[:160]
         elif current:
@@ -69,7 +74,9 @@ def message(stores, now):
         else:
             detail = '检测到验证或访问限制，需人工检查'
         lines.append(f"门店：{name}｜{detail}｜{clock(at)}")
-        if kind == 'fault':
+        if kind == 'pending':
+            lines.append('处理：请先核对平台当前出价；若下轮未自动核对通过，在 Mac mini → 龙虾店长 → 对应门店「上次保存结果待核对」记录核对结果。')
+        elif kind == 'fault':
             lines.append('处理：查看该店运行记录和页面响应，等待既有巡检队列复查。')
         elif kind == 'login':
             lines.append('处理：Mac mini → 龙虾店长 → 对应门店「登录 / 设置」，重新登录后点「恢复本店」。')

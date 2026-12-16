@@ -40,6 +40,7 @@ class AutoWatchTest(unittest.TestCase):
         self.m.ROOT = base
         self.m.STATE_PATH = base / "auto_state.json"
         self.m.RUNS_PATH = base / "runs.json"
+        self.m.FLEET_STATUS_PATH = base / "fleet-public-status.json"
         self.m.LOCK_DIR = base / "lock"
         self.m.DISABLED_FLAG = base / "disabled"
         self.m.LOG_DIR = base / "logs"
@@ -218,6 +219,34 @@ class AutoWatchTest(unittest.TestCase):
             self.run_once(runs())
             contact.assert_called_once()
         self.assertEqual(self.calls,[])
+
+    def test_longxia_fleet_pending_wakes_codex_readonly_and_dedups(self):
+        now_ms = int(NOW.timestamp() * 1000)
+        fleet_doc = {
+            "schema": 1,
+            "generatedAt": now_ms,
+            "day": NOW.strftime("%F"),
+            "stores": [
+                {"id": "p1", "name": "银泰城店", "status": "pending", "pending": 1, "paused": False,
+                 "bid": 50, "message": "上次提交结果待核对，禁止重复提交", "resultAt": now_ms - 5 * 60_000},
+                {"id": "p2", "name": "五一广场店", "status": "inspection_paused", "pending": 0, "paused": True,
+                 "bid": None, "message": "人工暂停", "resultAt": now_ms - 5 * 60_000},
+                {"id": "p3", "name": "光谷店", "status": "error", "pending": 0, "paused": False,
+                 "bid": 50, "message": "当前显示安全验证码", "resultAt": now_ms - 5 * 60_000},
+            ],
+        }
+        self.m.write_json(self.m.FLEET_STATUS_PATH, fleet_doc)
+        result = self.run_once({"tasks": {}})
+        self.assertEqual(result["action"], "run")
+        self.assertEqual(self.calls[0][0], "longxia_fleet")
+        self.assertIn("银泰城店", self.calls[0][1])
+        self.assertIn("不直接修改平台出价或重复提交", self.calls[0][1])
+        self.assertNotIn("光谷店", self.calls[0][1])
+        # Repeated resultAt updates while pending stays stuck must not re-wake same day.
+        fleet_doc["stores"][0]["resultAt"] = now_ms - 3 * 60_000
+        self.m.write_json(self.m.FLEET_STATUS_PATH, fleet_doc)
+        self.assertEqual(self.run_once()["action"], "none")
+        self.assertEqual(len(self.calls), 1)
 
 class NotifierWordingTest(unittest.TestCase):
     def test_notifier_says_auto_watch_takes_over(self):

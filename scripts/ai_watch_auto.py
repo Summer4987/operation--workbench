@@ -22,6 +22,7 @@ from typing import Any
 
 ROOT = Path(os.environ.get("OPERATION_ROOT") or Path(__file__).resolve().parents[1])
 RUNS_PATH = ROOT / "outputs" / "task_runs" / "latest.json"
+FLEET_STATUS_PATH = Path.home() / "Library" / "Application Support" / "xiong-dianjin-fleet-test" / "fleet-public-status.json"
 STATE_PATH = ROOT / "outputs" / "ai_watch" / "auto_state.json"
 LOCK_DIR = ROOT / "outputs" / "ai_watch" / "lock"
 DISABLED_FLAG = ROOT / "config" / "ai_watch_auto.disabled"
@@ -44,6 +45,8 @@ FAMILIES: dict[str, dict[str, Any]] = {
                        "labels": {"com.summer.operation.promo-period-summary"}, "collect": False},
     "login_expiry": {"name": "美团登录到期检查", "task_ids": set(),
                      "labels": {"com.summer.operation.meituan-login-expiry"}, "collect": False},
+    "longxia_fleet": {"name": "龙虾店长美团调价", "task_ids": set(),
+                      "labels": set(), "collect": False, "fleet": True},
 }
 TASK_FAMILY = {tid: fam for fam, row in FAMILIES.items() for tid in row["task_ids"]}
 LABEL_FAMILY = {label: fam for fam, row in FAMILIES.items() for label in row["labels"]}
@@ -157,6 +160,45 @@ def launchd_candidates(rows: dict[str, tuple[str, str]]) -> list[dict[str, Any]]
     return found
 
 
+def fleet_candidates(current: datetime) -> list[dict[str, Any]]:
+    doc = read_json(FLEET_STATUS_PATH, {})
+    if not isinstance(doc, dict) or doc.get("schema") != 1 or doc.get("day") != current.strftime("%F"):
+        return []
+    generated = doc.get("generatedAt")
+    now_ts = current.timestamp()
+    if type(generated) is not int or not -60 <= now_ts - generated / 1000.0 <= 15 * 60:
+        return []
+    found = []
+    for store in doc.get("stores") or []:
+        if not isinstance(store, dict) or store.get("paused") is True:
+            continue
+        is_pending = store.get("status") == "pending" or (type(store.get("pending")) is int and store.get("pending") > 0)
+        is_error = store.get("status") == "error"
+        if not is_pending and not is_error:
+            continue
+        result_at = store.get("resultAt")
+        if type(result_at) is not int:
+            continue
+        age = now_ts - result_at / 1000.0
+        max_age = 6 * 3600 if is_pending else MAX_AGE_SECONDS
+        if not MIN_AGE_SECONDS <= age <= max_age:
+            continue
+        sid = str(store.get("id") or "")
+        name = oneline(store.get("name") or sid, 40)
+        msg = oneline(store.get("message") or ("保存结果待核对" if is_pending else "门店运行故障"), 200)
+        bid = store.get("bid")
+        bid_text = f"{bid / 100:.2f} 元" if type(bid) is int and bid >= 0 else "未知"
+        kind_tag = "pending" if is_pending else "error"
+        key = f"fleet|{sid}|pending|{doc['day']}" if is_pending else f"fleet|{sid}|error|{int(result_at // 1000)}"
+        found.append({
+            "family": "longxia_fleet", "source": "fleet", "key": key,
+            "detail": f"美团龙虾店长：{name} 状态为{'待核对（pending）' if is_pending else '运行异常（error）'}，"
+                      f"最近读数出价 {bid_text}；说明：{msg}",
+            "human": needs_human(msg),
+        })
+    return found
+
+
 def in_active_window(current: datetime) -> bool:
     return ACTIVE_START <= current.strftime("%H:%M") < ACTIVE_END
 
@@ -177,6 +219,9 @@ def build_request(family: str, items: list[dict[str, Any]]) -> str:
     if row.get("budget"):
         lines.append("这是推广预算：排除原因后直接用预算补跑入口补跑失败门店（脚本自带时间窗口和次数限制），"
                      "不用等老板确认；汇报补了哪些店、结果如何。")
+    elif row.get("fleet"):
+        lines.append("这是美团龙虾店长盘中调价异常：只读排查门店运行状态、回读日志与平台当前实际出价/页面响应，"
+                     "不直接修改平台出价或重复提交；写清楚真实原因、平台是否已生效，以及老板需要确认的最小一步。")
     elif row["collect"]:
         lines.append("这是采集类任务：排除现场问题后，可按值守说明里的入口补跑 1 次并确认结果。")
     else:
@@ -310,6 +355,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
     rows = launchctl_rows()
     ledger = ledger_candidates(runs, current)
     launches = launchd_candidates(rows)
+    fleet = fleet_candidates(current)
     # A launchd exit can precede the ledger age threshold. Never route an auth failure to AI.
     for task_id, task in (runs.get("tasks") or {}).items():
         if not isinstance(task, dict) or task.get("status") != "failed":
@@ -318,7 +364,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             for candidate in launches:
                 if TASK_FAMILY.get(task_id) == candidate["family"]:
                     candidate["human"] = True
-    candidates = [c for c in ledger + launches
+    candidates = [c for c in ledger + launches + fleet
                   if c["key"] not in handled]
     result: dict[str, Any] = {"at": f"{current:%F %T}", "candidates": candidates, "action": "none"}
 
@@ -341,7 +387,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             for c in candidates:
                 family = c["family"]
                 running = any(rows.get(label, ("-", ""))[0] != "-" for label in FAMILIES[family]["labels"])
-                if c["human"] or (not running and (c["source"]=="ledger" or
+                if c["human"] or (not running and (c["source"] in ("ledger", "fleet") or
                         time.time()-observed.setdefault(c["key"], time.time()) >= 110)):
                     ready.append(c)
             candidates = ready

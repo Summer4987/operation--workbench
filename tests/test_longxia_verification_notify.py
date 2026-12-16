@@ -137,6 +137,27 @@ class VerificationAlerts(unittest.TestCase):
         self.assertIn('巡检队列复查', fault_section)
         self.assertNotIn('恢复本店', fault_section)
 
+    def test_pending_reconcile_alerts_immediately_dedups_and_rearms(self):
+        value = status()
+        value['stores'][0].update(status='pending', pending=1, message='上次提交结果待核对，禁止重复提交', resultAt=NOW)
+        result = notify.process_status(value, self.path, self.send, NOW)
+        self.assertEqual(result['attempted'], 1)
+        self.assertEqual(notify.incident_kind(value['stores'][0]), 'pending')
+        text = self.sent[0]
+        self.assertIn('门店保存待核对', text)
+        self.assertIn('上次保存结果待核对', text)
+        for misleading in ['验证码', '安全验证', '重新登录']:
+            self.assertNotIn(misleading, text)
+        value['generatedAt'] = NOW + 15000
+        value['stores'][0]['resultAt'] = NOW + 15000
+        self.assertEqual(notify.process_status(value, self.path, self.send, NOW + 15000)['attempted'], 0)
+        value['generatedAt'] = NOW + 30000
+        value['stores'][0].update(status='running', pending=0, message='自动回读核对通过', resultAt=NOW + 30000, snapshotAt=NOW + 30000)
+        notify.process_status(value, self.path, self.send, NOW + 30000)
+        value['generatedAt'] = NOW + 45000
+        value['stores'][0].update(status='pending', pending=1, message='上次提交结果待核对，禁止重复提交', resultAt=NOW + 45000)
+        self.assertEqual(notify.process_status(value, self.path, self.send, NOW + 45000)['attempted'], 1)
+
     def test_ninth_store_and_sixteen_store_capacity(self):
         for count in (9, 16):
             value = status()
