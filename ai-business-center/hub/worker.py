@@ -26,8 +26,9 @@ def work(db,force=False):
     import dispatch
     dispatch.process(db,PRODUCTION,stamp)
     board=center.read(db,'board',{})
-    pending=(not board.get('issues') and stamp[11:16]>='10:55'
-             and any('analysis' not in a for a in board.get('alerts',[])))
+    pending=(not board.get('issues')
+             and (any('analysis' not in a for a in board.get('alerts',[]))
+                  or (stamp[11:16]>='10:55' and any('task' not in a for a in board.get('alerts',[])))))
     if (force or not board or pending or board['updated'][:10]!=stamp[:10]
             or datetime.fromisoformat(stamp)-datetime.fromisoformat(board['updated'])>=timedelta(minutes=30)):
         try:

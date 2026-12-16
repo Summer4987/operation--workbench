@@ -42,8 +42,9 @@ def refresh(db,root,h,stamp,stores=ix.STORES):
     board,rows=ix.build(root,day,stores)
     board['updated']=stamp
     board['calls']=ix.imports(root,stamp[:10])
-    assign=not board['issues'] and stamp[11:16]>='10:55'
-    if assign:
+    ready=not board['issues']
+    assign=ready and stamp[11:16]>='10:55'
+    if ready:
         import diagnosis
         for a in board['alerts']:
             a['analysis']=diagnosis.assessment(root,rows,a)

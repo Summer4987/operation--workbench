@@ -98,6 +98,13 @@ td button:hover,.link:hover{background:transparent;color:var(--brand-hover);text
 .check-notes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .check-note{font-size:12px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:2px 8px;line-height:1.5}
 .issue-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:6px}
+.feedback-quote{margin:8px 0 6px;padding:9px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line);font-size:13.5px;line-height:1.62;color:var(--ink);overflow-wrap:anywhere;word-break:break-word}
+.feedback-quote b{color:var(--muted);font-weight:650;margin-right:4px}
+.feedback-reply{margin:4px 0 8px;padding:6px 11px;border-left:3px solid var(--line);background:var(--surface);border-radius:0 6px 6px 0;font-size:12.5px;line-height:1.58;color:var(--ink-2);overflow-wrap:anywhere;word-break:break-word}
+.feedback-reply b{color:var(--muted);font-weight:650;margin-right:4px}
+.feedback-empty{margin:8px 0 6px;padding:8px 11px;border-radius:8px;background:var(--surface-2);border:1px dashed var(--line);font-size:12.5px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.entry-tags{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.feedback-links{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px}
 
 #business article.signal-card{border-left:3.5px solid var(--brand);padding:18px 20px}
 #business article.signal-card h2{font-size:16px}
@@ -243,6 +250,12 @@ function ledger(name){
  $('ledger').scrollIntoView()
 }
 const openPromo=new Set()
+function openBoard(hash){
+ try{
+  if(window.top&&window.top!==window){window.top.location.hash=hash;return}
+ }catch{}
+ window.open('/operation-workbench/'+hash,'_blank')
+}
 function advice(p,text){
  const box=node(p,'div','','advice-box')
  node(box,'span','建议','advice-badge')
@@ -250,7 +263,13 @@ function advice(p,text){
 }
 function finding(p,a){
  const report=a.analysis
- if(!report){sub(p,'日报还没到齐，AI 还在查。'+plain(a.check));return}
+ if(!report){
+  const summary=[plain(a.title),plain(a.evidence)].filter(Boolean).join('：')
+  if(summary)node(p,'div',summary,'finding-lead')
+  if(a.check)advice(p,plain(a.check))
+  sub(p,board.issues?.length?'昨日日报尚未收齐，收齐后将自动补充原因分析。':'AI 正在生成原因分析，稍后自动显示。')
+  return
+ }
  const sentences=report.lead.split('。').filter(Boolean)
  node(p,'div',plain(sentences.length>4?[sentences[0],...sentences.filter(v=>/贡献|主要受|主餐是|中位数|每百单|差距已经收窄/.test(v))].filter((v,i,t)=>t.indexOf(v)===i).join('。')+'。':report.lead),'finding-lead')
  advice(p,plain(report.plan))
@@ -463,7 +482,7 @@ function dailyHome(b){
  const weekly=k=>before&&y?'比上周同一天 '+percent(delta(y[k],before[k])):'日报还没到'
  stat('昨日订单 · 全部门店',fmt(y?.orders),weekly('orders'),'accent')
  stat('昨日收入（元）· 全部门店',fmt(y?.income,2),weekly('income'))
- const reviews=[...(direct.rows||[]),...(franchise.rows||[])].sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(a.reply)-Number(b.reply)||a.stars-b.stars)
+ const reviews=[...(direct.rows||[]).map(x=>({...x,isDirect:true})),...(franchise.rows||[]).map(x=>({...x,isDirect:false}))].sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(a.reply)-Number(b.reply)||a.stars-b.stars)
  const chats=c.rows||[],pending=reviews.filter(x=>x.reply===false).length
  const covered=(direct.count||0)+(franchise.count||0)
  const groupCount=[...new Set(chats.map(x=>x.store))].map(name=>[name,chats.filter(x=>x.store===name).length]).filter(x=>x[1]>1)
@@ -473,7 +492,10 @@ function dailyHome(b){
  if(urgent.length){
   const box=panel(b,'先处理这些顾客反馈 · '+day.slice(5))
   box.classList.add('risk')
-  for(const x of urgent)node(box,'p',x.store+' · '+x.platform+'　'+x.topic+'。'+x.check+'。')
+  for(const x of urgent){
+   const excerpt=x.customer||x.content||''
+   node(box,'p',x.store+' · '+x.platform+'　'+(x.topic||'高风险反馈')+(excerpt?'：'+excerpt.slice(0,120)+(excerpt.length>120?'…':''):'')+'。'+x.check+'。')
+  }
  }
  const patterns=new Map()
  for(const x of reviews){
@@ -487,24 +509,58 @@ function dailyHome(b){
   node(cross,'div',[...names].join('、')+'。建议一起查查进货批次和制作过程，看是不是同一个原因。')
  }
  const cols=node(b,'div','','cols')
- const left=panel(cols,'顾客投诉 · '+day.slice(5)),right=panel(cols,'中差评 · '+day.slice(5))
+ const left=panel(cols,''),right=panel(cols,'')
+ const leftHead=node(left,'div','','card-head')
+ node(leftHead,'h2','顾客投诉 · '+day.slice(5))
+ const leftLinks=node(leftHead,'div','','feedback-links')
+ button(leftLinks,'查看原聊天与截图 →',()=>openBoard('#direct-messages'),'link')
+ const rightHead=node(right,'div','','card-head')
+ node(rightHead,'h2','中差评 · '+day.slice(5))
+ const rightLinks=node(rightHead,'div','','feedback-links')
+ button(rightLinks,'直营评价 →',()=>openBoard('#direct-reviews'),'link')
+ button(rightLinks,'全部评价 →',()=>openBoard('#reviews'),'link')
  sub(left,'直营 5 家店 · 已收到 '+(c.count||0)+'/10 份 · '+dateTime(c.at))
- sub(left,'从顾客私聊里按关键词找出来的，可能有漏掉的。已回复或已同意退款，不代表问题已经解决。')
+ sub(left,'已自动过滤开票、改备注与单前叮嘱，展示脱敏后的顾客原话和门店回复；涉及图片请点右上角看原聊天。')
  sub(right,'直营和加盟 · 已收到 '+covered+'/32 份 · 直营 '+dateTime(direct.at)+' · 加盟 '+dateTime(franchise.at))
  if(covered<32||c.count!==10)node(b,'div','顾客反馈还没收齐，下面只算已经收到的门店。','feedback-warn')
- function entry(p,x,label){
+ function entry(p,x,label,kind){
   const block=node(p,'div','','entry')
   const row=line(block,true)
   node(row,'strong',x.store+' · '+x.platform+(x.stars?' · '+x.stars+' 星':''))
-  node(row,'span',label,x.urgent?'tag danger':x.reply===false?'tag gold':'tag')
-  node(block,'div',[x.food,x.topic||'请看原评价或图片'].filter(Boolean).join(' · '),'finding-lead')
+  const tags=node(row,'span','','entry-tags')
+  if(x.hasMedia)node(tags,'span','含图片/截图','tag')
+  node(tags,'span',label,x.urgent?'tag danger':x.reply===false?'tag gold':'tag')
+  const metaParts=[x.dish,x.food&&(!x.dish||!x.dish.includes(x.food))?x.food:'',x.topic].filter(Boolean)
+  if(metaParts.length)node(block,'div',metaParts.join(' · '),'finding-lead')
+  if(kind==='chat'){
+   if(x.customer){
+    const q=node(block,'div','','feedback-quote')
+    node(q,'b','顾客：')
+    q.append(x.customer)
+   }
+   const rep=node(block,'div','','feedback-reply')
+   node(rep,'b','门店回复：')
+   rep.append(x.merchant||'暂未见门店人工回复')
+   if(x.hasMedia){
+    const mediaRow=line(block)
+    button(mediaRow,'含图片/截图，去消息复盘看原图 →',()=>openBoard('#direct-messages'),'link')
+   }
+  }else if(x.content){
+   const q=node(block,'div','','feedback-quote')
+   node(q,'b','评价：')
+   q.append(x.content)
+  }else{
+   const empty=node(block,'div','','feedback-empty')
+   node(empty,'span','顾客仅打分或仅上传图片（无文字评价）')
+   button(empty,'去评价看板看原图 →',()=>openBoard(x.isDirect?'#direct-reviews':'#reviews'),'link')
+  }
   if(x.assignment){advice(block,plain(x.assignment.plan));sub(block,x.assignment.role+' 已看过这条反馈 · 售后有没有办好，还要另外确认')}
   else if(!x.urgent&&x.topic)sub(block,plain(x.check))
  }
  for(const [name,count] of groupCount)node(left,'strong',name+'有 '+count+' 组顾客反馈，建议一起看。')
- for(const x of chats)entry(left,x,x.response)
- if(!chats.length)sub(left,c.count?'收到的消息里没有发现常见投诉。':'昨天的客服消息还没收到。')
- for(const x of reviews)entry(right,x,(x.reply===false?'还没回复':x.reply?'已回复':'不确定有没有回复')+(x.blocked?' · 不计入评分':''))
+ for(const x of chats)entry(left,x,x.response,'chat')
+ if(!chats.length)sub(left,c.count?'收到的消息里没有发现明显负反馈。':'昨天的客服消息还没收到。')
+ for(const x of reviews)entry(right,x,(x.reply===false?'还没回复':x.reply?'已回复':'不确定有没有回复')+(x.blocked?' · 不计入评分':''),'review')
  if(!reviews.length)sub(right,covered?'收到的评价里没有中差评。':'昨天的评价还没收到。')
  const summary=panel(b,'')
  const sumHead=node(summary,'div','','card-head')
@@ -514,7 +570,9 @@ function dailyHome(b){
   for(const a of board.alerts||[])if(a.day===day){
    const r=node(summary,'div','','issue-card')
    const head=line(r,true)
-   button(head,a.store+' · '+a.platform,()=>profile(a.store),'link store-title')
+   const titleGroup=line(head)
+   button(titleGroup,a.store+' · '+a.platform,()=>profile(a.store),'link store-title')
+   if(a.title)node(titleGroup,'span',plain(a.title),'tag gold')
    if(a.task)button(head,'查看调查任务',()=>refresh(a.task,true),'link')
    finding(r,a)
   }

@@ -43,9 +43,12 @@ def sources(b,*,display=False):
 
 def identify(key,a):
     # One active ticket per store, channel and issue. A changed reading replaces its conclusion.
-    identity=key+(a.get('food',''),a.get('topic',''))
+    identity=key+(a.get('ref') or a.get('food',''),a.get('topic',''))
     key_id=hashlib.sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()[:16]
-    facts={k:v for k,v in a.items() if k not in ('at','assignment','response','reply','blocked','stars')}
+    facts={k:v for k,v in a.items() if k not in (
+        'at','assignment','response','reply','blocked','stars',
+        'content','customer','merchant','dish','hasMedia','ref',
+    )}
     token=hashlib.sha256(json.dumps(facts,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     return key_id,token
 
@@ -61,17 +64,23 @@ def solve(key,a):
         verify='下一轮核对该平台能否恢复接单。' if a['zero'] else '下一轮复查订单和收入缺口是否收窄。'
         return a['reason'],a['action']+verify
     if kind in ('客诉','中差评'):
-        finding=(a['food']+' · ' if a['food'] else '')+(a['topic'] or '低分评价缺少可分类文字')
+        has_text=bool(a.get('content') or a.get('customer'))
+        fallback='低分评价（请看原评价内容）' if has_text else '低分评价无文字（仅打分或附图）'
+        finding=(a['food']+' · ' if a['food'] else '')+(a['topic'] or fallback)
         if a['urgent']:
             follow='优先留存凭证并核对同批次记录，跟进顾客处理结果。'
-        elif '延误' in finding:
+        elif '延误' in finding or '时效' in finding:
             follow='分清出餐和配送用时，按超时环节调整高峰交接。'
         elif '漏送' in finding or '餐具' in finding:
             follow='在封袋前逐项复点，下一班复核同类反馈。'
-        elif '新鲜度' in finding:
+        elif '新鲜度' in finding or '品质' in finding:
             follow='对照同批次门店，复查切配时间和报损记录。'
+        elif '丢餐' in finding:
+            follow='核实骑手送达照片与放餐位置，确认补救进展。'
         else:
             follow='核实顾客诉求和处理结果，次日回查是否再发生。'
+        if not a['topic'] and has_text:
+            return finding,'对照上方原评价核实出品或配送环节，确认回复与处理结果，次日回查是否再发生。'
         return finding,a['check']+'。'+follow
     label=a['label']
     if label in ('缺盘中记录','盘中记录提前结束'):

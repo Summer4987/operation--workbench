@@ -52,6 +52,21 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     click('昨日复盘')
     page.wait_for_selector('#business :text("昨日中差评")')
     assert '今天订单变化明显的店' not in page.inner_text('#business')
+    page.evaluate('''()=>{
+      briefData.chat={count:10,at:"2026-12-16T08:20",rows:[{store:"万象城店",platform:"美团",response:"有门店回复",urgent:true,food:"小番茄",topic:"疑似变质或异味",check:"核查同批食材",dish:"招牌牛排饭",customer:"小番茄有臭腥味",merchant:"抱歉已核实批次",hasMedia:true}]}
+      briefData.direct={count:10,at:"2026-12-16T08:12",rows:[{store:"万象城店",platform:"美团",stars:1,reply:false,blocked:false,urgent:false,food:"",topic:"餐品温度低",check:"核查加热",content:"送达超时，餐完全冷掉了"}]}
+      briefData.franchise={count:22,at:"2026-12-16T08:12",rows:[{store:"望京",platform:"美团",stars:3,reply:false,blocked:false,urgent:false,food:"",topic:"",check:"查看原评价和附图",content:""}]}
+      board.alerts.push({store:"双井",platform:"淘宝闪购",day:briefData.day,title:"单均收入下降",evidence:"与上周同日相比，单均收入变化 -18.3%。",check:"核对折扣、商品组合及订单结构"})
+      draw()
+    }''')
+    recap_text=page.inner_text('#business')
+    assert '小番茄有臭腥味' in recap_text and '抱歉已核实批次' in recap_text
+    assert '送达超时，餐完全冷掉了' in recap_text
+    assert '顾客仅打分或仅上传图片' in recap_text
+    assert '每单收入变化 -18.3%' in recap_text
+    page.set_viewport_size(dict(width=375,height=810))
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.set_viewport_size(dict(width=1250,height=810))
     click('今日经营')
     page.evaluate('''()=>{
       briefData.recap=null
