@@ -421,6 +421,14 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     assert '发现 1 项活动异常' in page.inner_text('#business')
     click('门店活动')
     page.wait_for_selector('#business h2:has-text("同活动跨门店横向对比")')
+    assert page.locator('.activity-compare .scroll').evaluate('''box=>{
+      const first=[...box.querySelectorAll('tr > :first-child')]
+      const left=cell=>cell.getBoundingClientRect().left
+      const start=first.map(left)
+      box.scrollLeft=box.scrollWidth
+      return box.scrollLeft>0 && first.length===3 && first.every((cell,i)=>Math.abs(left(cell)-start[i])<1)
+    }''')
+    page.get_by_role('button',name='清河 ↗',exact=True).click(trial=True)
     act_txt=page.inner_text('#business')
     assert '美团全时段追补' in act_txt and '清河' in act_txt and '+3.0 元' in act_txt
     assert '淘宝爆单红包（含追加）' in act_txt and '追加：智能最高1.5元(1:1)；固定通用1元+新客1元' in act_txt

@@ -63,6 +63,8 @@ table{width:100%;border-collapse:collapse;font-size:13px;text-align:right;font-v
 td,th{padding:9px 12px;border-bottom:1px solid var(--line-soft)}
 tr:last-child td{border-bottom:none}
 th{font-size:12px;font-weight:650;background:var(--surface-2);color:var(--muted);letter-spacing:.01em}
+.activity-compare :is(th,td):first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 var(--line)}
+:where(.activity-compare) td:first-child{background:var(--surface)}
 tbody tr:hover td,tr:hover td{background:#f8fafc}
 td:first-child,th:first-child{text-align:left;color:var(--ink);font-weight:550}
 th:first-child{color:var(--muted);font-weight:650}
@@ -1300,6 +1302,7 @@ function activityBoard(b){
 
  // 2. 唯一主角表：同活动跨门店横向对比（16 店总览合入同一排 Tab，不再上下同时放两张 16 店大表）
  const cmp=panel(b,'')
+ cmp.classList.add('activity-compare')
  const cHead=node(cmp,'div','','card-head')
  node(cHead,'h2','同活动跨门店横向对比')
  sub(cHead,'按活动维度把 16 家店放在同一张表里横向对比，默认优先看神券（含特殊追补）和减配送费')
