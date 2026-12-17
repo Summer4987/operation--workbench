@@ -37,12 +37,15 @@ def verified_lunch_recovery(row, state, snap, identity, start, at):
         and row.get('pending') == 0 and not row.get('openingPending')
         and row.get('state') not in ('error', 'blocked', 'reconcile')
         and state.get('state') not in ('error', 'blocked', 'reconcile')
-        and result.get('ok') is True and not result.get('cancelled')
+        and result.get('ok') is True and not result.get('cancelled') and not row.get('cancelled')
+        and row.get('resultAt') == result.get('at')
         and isinstance(label, str) and '午餐时段' in label
         and all(snap.get(k) for k in ('accountId', 'storeId', 'planId'))
         and (state.get('grant') or {}).get('identity') == identity
         and type(bid) is int and bid > 0 and row.get('bid') == bid
         and type(captured) is int and row.get('snapshotAt') == captured
+        and type(snap.get('dataUpdatedAt')) is int and start <= snap['dataUpdatedAt'] <= at
+        and at - snap['dataUpdatedAt'] <= 900000
         and start <= captured <= at and at - captured <= 900000
         and type(result.get('at')) is int and captured <= result['at'] <= at
     ):

@@ -113,3 +113,48 @@ class Safety(unittest.TestCase):
         fallback = s.evaluate(datetime(2026, 12, 17, 17, 21), partial, state2)
         self.assertEqual(len(fallback), 1)
         self.assertIn('未确认：丽泽店', fallback[0])
+
+    def test_meituan_lunch_verified_recovery_requires_matching_live_evidence(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+        now = datetime(2026, 12, 17, 11, 57)
+        at = int(now.timestamp() * 1000)
+        read = at - 120000
+        saved = at - 3400000
+        identity = 'a|123|manual|2026-12-17'
+        label = '当前时段：午餐时段（10:00-14:00）'
+        row = dict(id='abc', name='甲', bound=True, storeName='甲店', pending=0,
+                   status='running', promotionStatus='running', bid=110, snapshotAt=read, resultAt=read+100)
+        snap = dict(day='2026-12-17', accountId='a', storeId='123', planId='manual',
+                    storeName='甲店', status='running', bidScope=label, bid=110, capturedAt=read, dataUpdatedAt=read-12000)
+        event = dict(type='verified', at=saved, scope=label, opening=False, after=110)
+        ledger = dict(lastAdjustmentAt=saved-2)
+        doc = dict(lastSnapshot=snap, grant=dict(identity=identity), logs=[event],
+                   ledgers={identity+'|'+label: ledger}, fleetResult=dict(ok=True, at=read+100))
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)/s.FILES['美团'][0]
+            folder.mkdir()
+            def inspect():
+                rows = [row] + [dict(id=str(i), paused=True) for i in range(15)]
+                (folder/s.FILES['美团'][1]).write_text(json.dumps(dict(
+                    day=snap['day'], on=True, generatedAt=at, stores=rows)))
+                (folder/'state-abc.json').write_text(json.dumps(doc))
+                return s.inspect(Path(tmp), '美团', now)
+            report = inspect()
+            self.assertEqual((report['confirmed'], report['missing'], report['resumed']), (0, [], ['甲']))
+            state = {'incidents': {'美团午餐': dict(start=at//1000-700, alert=at//1000-100)}}
+            self.assertIn('盘中已回读：甲', s.evaluate(now, {'美团':report}, state)[0])
+            self.assertEqual(s.evaluate(now, {'美团':report}, state), [])
+            for obj, key, value in [
+                (row,'resultAt',read-5000), (snap,'dataUpdatedAt',at-901000),
+                (row,'pending',1), (row,'openingPending',True), (row,'bound',False),
+                (ledger,'pending',{'bid':110}), (snap,'storeId','wrong'), (snap,'status','stopped'),
+                (event,'simulation',True), (event,'opening',True), (event,'after',100),
+                (event,'scope','晚餐时段'), (doc,'logs',[]), (doc,'state','reconcile'),
+                (doc,'openingBids',{identity+'|lunch':dict(target=80,bid=90,at=saved)}),
+                (doc['fleetResult'],'ok',False), (doc['grant'],'identity','other')]:
+                with self.subTest(key=key), patch.dict(obj, {key:value}):
+                    self.assertEqual(inspect()['missing'], ['甲'])
+            row['snapshotAt'] = snap['capturedAt'] = at-901000
+            self.assertEqual(inspect()['missing'], ['甲'])
