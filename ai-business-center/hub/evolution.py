@@ -169,7 +169,9 @@ def report(db,h,stamp,days,book,checks,issues):
             propose('运行',name+'失败排查',f'{n} 条失败事件，{state}。','对照失败时段、重试和成功记录，区分同一次重试和独立故障。')
     events=[json.loads(x[0]) for x in db.execute("SELECT body FROM versions WHERE replace(substr(json_extract(body,'$.time'),1,19),'T',' ')>=? AND replace(substr(json_extract(body,'$.time'),1,19),'T',' ')<?",(since,until))]
     tasks=[r for r in events if r['kind']=='task' and not h.tv.system(r)]
-    returned=Counter(t['id'] for t in tasks if t['action']=='退回')
+    # Investigation follow-up chat threads reuse action=='退回' on signal tasks; track them separately from real rejections.
+    returned=Counter(t['id'] for t in tasks if t['action']=='退回' and not t.get('signal'))
+    followups=sum(t['action']=='退回' and bool(t.get('signal')) for t in tasks)
     titles={t['id']:t['title'] for t in tasks}
     for tid,n in returned.items():
         if n>=2:
@@ -192,14 +194,15 @@ def report(db,h,stamp,days,book,checks,issues):
     return dict(start=since[:16],end=until[:16],stamp=stamp,first=entries[0][0][:16] if entries else '',
                 covered=len({ix.shift(v[0][:10],int(v[0][11:16]>='22:00')) for v in entries}),days=days,failed=sum(count.values()),
                 failures=failures,delivered=sum(t['action']=='提交' for t in tasks),accepted=len(accepted),
-                returned=sum(returned.values()),repeated=sum(n>=2 for n in returned.values()),
+                returned=sum(returned.values()),followups=followups,repeated=sum(n>=2 for n in returned.values()),
                 modelFailures=len(jobs),proposals=proposals,checks=checks)
 
 
 def summary(r):
     title='内核每日复盘' if r['days']==1 else '内核每周升级建议'
     intro=f"【{title}】{r['start']} 至 {r['end']}，运行账本有记录 {r['covered']} 天。"
-    line=f"经营任务提交 {r['delivered']} 次，确认完成 {r['accepted']} 项，退回 {r['returned']} 次。"
+    extra_f=f"，工作室追问 {r['followups']} 次" if r.get('followups') else ''
+    line=f"经营任务提交 {r['delivered']} 次，确认完成 {r['accepted']} 项，退回 {r['returned']} 次{extra_f}。"
     line+=f"账本记录 {r['failed']} 条失败事件。" if r['covered'] else '账本缺数据。'
     parts=[f"{x['name']} {x['count']} 条，{x['state']}" for x in r['failures'][:4]]
     # No task titles, memory content, paths, commands or raw model replies in notifications.
@@ -230,6 +233,11 @@ def scan(db,h,root,stamp,send,force=False,inventory=None):
         center.write(db,'evo-live',dict(daily=daily,week=week))
         center.write(db,'evo-stamp',stamp)
         center.write(db,'evo-error','')
+        # Bootstrap weekly stability evaluation if >=3 days of ledger exist and none ran in the last 7 days.
+        if week['covered']>=3:
+            existing_jobs=center.read(db,'jobs',[])
+            if not any(j.get('task')=='稳定性评估' and j.get('day','')>=ix.shift(day,-6) for j in existing_jobs):
+                queue_review(db,h,week,stamp,day)
         if not due or center.read(db,'evo-closed','')>=cutoff:
             return
         center.write(db,'evo-closed',cutoff)
@@ -256,10 +264,19 @@ def scan(db,h,root,stamp,send,force=False,inventory=None):
 
 
 def view(db,h):
+    import watches
     records=[t for t in h.latest(db) if not h.tv.system(t)]
     learned={m.get('source','').split(' ')[0] for m in records if m['kind']=='memory'}
-    drafts=[dict(id=t['id'],title=t['title'],scope=t['scope'],text=suggested_experience(t))
-            for t in records if t['status']=='已验收' and t.get('delivery') and t['id'] not in learned]
+    watch_drafts=[
+        dict(id=w['id'],kind='watch',title=f"监测观察 · {w['scope']} · {w['title']}",scope=w['scope'],
+             status=w.get('status',''),text=watches.build_experience_draft(w))
+        for w in watches.load(db)
+        if (w.get('status') in ('待看结论','已结束') or w.get('summary',{}).get('conclusion'))
+        and not w.get('memoryId') and w['id'] not in learned
+    ]
+    task_drafts=[dict(id=t['id'],kind='task',title=t['title'],scope=t['scope'],text=suggested_experience(t))
+                 for t in records if t['status']=='已验收' and t.get('delivery') and t['id'] not in learned]
+    drafts=watch_drafts+task_drafts
     live=center.read(db,'evo-live',{})
     history=center.read(db,'evo-history',[])
     system_ids={t['id'] for t in h.latest(db) if h.tv.system(t)}
@@ -293,7 +310,7 @@ def queue_review(db,h,week,stamp,cutoff):
     data={'有记录天数':week['covered'],'失败记录':week['failed'],'模型失败':week['modelFailures'],
           '重复退回':week['repeated'],'待核实类别':sum(x['state']=='待核实' for x in week['failures']),
           '各类别失败次数':sorted([x['count'] for x in week['failures']],reverse=True)}
-    if sum(j['day']==today for j in jobs)>=6:
+    if center.general_quota_used(jobs,today)>=center.GENERAL_DAILY_LIMIT:
         center.write(db,'review-deferred',[week,cutoff])
         return
     job=dict(id=key(ref),ref=ref,day=today,task='稳定性评估',provider='Codex',status='排队中',data=data,created=stamp)

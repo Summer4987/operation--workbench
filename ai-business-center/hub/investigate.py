@@ -78,7 +78,7 @@ ROLE_CHECKS={
 def model_checks(db,h,items,ai,provider='Codex',roles=False):
     jobs=center.read(db,'jobs',[])
     today=h.now()[:10]
-    if not ai or sum(j['day']==today and j.get('task') not in ('老板追问','监测结论') for j in jobs)>=6:
+    if not ai or center.general_quota_used(jobs,today)>=center.GENERAL_DAILY_LIMIT:
         return {}
     key=('巡检 · ' if provider=='Codex' else '团队复核 · ')+','.join(t['id'] for t,_ in items)
     if roles:
@@ -90,7 +90,7 @@ def model_checks(db,h,items,ai,provider='Codex',roles=False):
     with db:
         db.execute('BEGIN IMMEDIATE')
         jobs=center.read(db,'jobs',[])
-        if sum(j['day']==today and j.get('task') not in ('老板追问','监测结论') for j in jobs)>=6 or any(j['ref']==key for j in jobs):
+        if center.general_quota_used(jobs,today)>=center.GENERAL_DAILY_LIMIT or any(j['ref']==key for j in jobs):
             return {}
         center.write(db,'jobs',[job]+jobs)
     ai.usage_sink=[]

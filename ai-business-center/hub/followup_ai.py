@@ -335,16 +335,24 @@ def build_context(db, h, root, t, today):
                 sources_used.append('评价/客服聚合样本')
         platforms_data[p] = p_info
 
-    # 3. Store stage, valid memories, and active decisions
+    # 3. Store stage, valid memories (prioritizing store-specific experience & decisions), and active decisions
     records = h.latest(db)
     stage_cfg = (center.read(db, 'store-stages', {}) or {}).get(store) or {}
-    mems = [
-        {'id': r['id'], 'date': r['time'][:10], 'scope': r['scope'], 'category': r['category'], 'content': r['content'][:220]}
-        for r in records
+    cand_mems = [
+        r for r in records
         if r.get('kind') == 'memory' and r.get('status') == '有效' and dialogue.usable(r)
+        and r.get('category') != '系统'
         and dialogue.redactable(r.get('content', ''))
-        and (r.get('scope') in (store, '全品牌') or store in r.get('content', ''))
-    ][:6]
+        and (r.get('scope') in (store, '全品牌', '熊小小所有门店') or store in r.get('scope', '') or store in r.get('content', ''))
+    ]
+    cand_mems.sort(key=lambda r: (0 if (r.get('scope') == store or store in r.get('scope', '')) and r.get('category') in ('经验', '经营决策', '推广经验')
+                                  else 1 if (r.get('scope') == store or store in r.get('scope', ''))
+                                  else 2 if r.get('category') in ('经验', '经营决策', '推广经验', '商品')
+                                  else 3))
+    mems = [
+        {'id': r['id'], 'date': r['time'][:10], 'scope': r['scope'], 'category': r['category'], 'title': r.get('title', '')[:60], 'content': r['content'][:320]}
+        for r in cand_mems[:8]
+    ]
     if mems:
         sources_used.append(f'有效经营记忆 {len(mems)} 条')
     decisions = [

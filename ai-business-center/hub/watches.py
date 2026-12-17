@@ -508,8 +508,50 @@ def enrich_for_view(items, stamp, board_day='', board_issues=None, root=None):
             'kindLabel': KINDS.get(w.get('kind'), '长期观察'),
             'focusLabel': FOCUS_METRICS.get(w['focusMetric'], FOCUS_METRICS['orders'])[0],
         }
+        w['experienceDraft'] = build_experience_draft(w)
         out.append(w)
     return out
+
+
+def build_experience_draft(w):
+    """Build a structured, reusable experience draft from a watch record and its conclusion."""
+    s = w.get('summary') or {}
+    daily = w.get('daily') or []
+    cat_label = CATEGORIES.get(w.get('category'), '经营观察')
+    end_day = s.get('lastDataDay') or w.get('targetDay') or w.get('start')
+    lines = [
+        f"适用范围：{w['scope']} · {w['platform']}（{cat_label}｜{w['title']}）",
+        f"观察周期：{w['start']} 至 {end_day}（共 {len(daily)}/{w.get('days', 1)} 天）",
+    ]
+    if w.get('condition'):
+        lines.append(f"预设目标/红线：{w['condition']}")
+    actions = w.get('actions') or []
+    if actions:
+        act_str = '；'.join(f"{a.get('date', '')} {a.get('note', '')}".strip() for a in actions[-5:])
+        lines.append(f"期间落地动作：{act_str}")
+    else:
+        lines.append("期间落地动作：观察期未调整店铺设置（自然观察）")
+    metrics = []
+    if s.get('ordersPct') is not None:
+        metrics.append(f"订单同比上周同期 {s['ordersPct']:+.1f}%（{int(round(s.get('ordersPrevTotal') or 0))} → {int(round(s.get('ordersTotal') or 0))} 单）")
+    if s.get('incomePct') is not None:
+        metrics.append(f"收入同比 {s['incomePct']:+.1f}%")
+    if s.get('convDeltaPp') is not None:
+        metrics.append(f"下单率 {s['convDeltaPp']:+.2f} pp")
+    if s.get('newConvDeltaPp') is not None:
+        metrics.append(f"新客转化 {s['newConvDeltaPp']:+.2f} pp")
+    if s.get('oldConvDeltaPp') is not None:
+        metrics.append(f"老客转化 {s['oldConvDeltaPp']:+.2f} pp")
+    if metrics:
+        lines.append("对比结果：" + '；'.join(metrics))
+    conclusion = (s.get('conclusion') or '').strip()
+    if conclusion:
+        core_lines = [ln.strip() for ln in conclusion.splitlines() if ln.strip() and not ln.strip().endswith('监测结论')]
+        lines.append("复盘结论：" + ' '.join(core_lines)[:800])
+    elif w.get('closeNote'):
+        lines.append("复盘结论：" + w['closeNote'].strip()[:400])
+    lines.append("适用条件与例外：复用前核对门店当前经营阶段、活动基线与平台投放状态；如有例外请补充。")
+    return '\n'.join(lines)[:1800]
 
 
 def _rule_conclusion(w, rows):
@@ -964,9 +1006,8 @@ def action(db, b, h, root):
         w['updated'] = stamp
         saved_mem = None
         if b.get('saveMemory'):
-            content = h.field(b, 'memoryContent', 2000) if b.get('memoryContent') else (
-                note or w.get('summary', {}).get('conclusion') or w['question']
-            )
+            custom = str(b.get('memoryContent') or '').strip()
+            content = h.field(b, 'memoryContent', 2000) if custom else build_experience_draft(w)
             saved_mem = h.change(db, {
                 'action': '记忆',
                 'scope': w['scope'],
@@ -978,5 +1019,31 @@ def action(db, b, h, root):
             w['memoryId'] = saved_mem['id']
         save(db, items)
         return dict(w, memory=saved_mem)
+
+    if op == '沉淀监测经验':
+        h.require(not w.get('memoryId'), '该监测任务已沉淀过经验，请在长期记忆中查看或更新')
+        h.require(bool(w.get('summary', {}).get('conclusion')) or w['status'] in ('待看结论', '已结束'),
+                  '请先等待或生成监测结论，再沉淀为长期经验')
+        custom = str(b.get('content') or b.get('memoryContent') or '').strip()
+        content = custom[:2000] if custom else build_experience_draft(w)
+        h.require(bool(content), '经验内容不能为空')
+        saved_mem = h.change(db, {
+            'action': '记忆',
+            'scope': w['scope'],
+            'title': ('监测结论 · ' + w['title'])[:80] + ' ' + w['id'],
+            'category': '经验',
+            'source': w['id'] + ' · 老板确认',
+            'content': content,
+        }, owner=True)
+        w['memoryId'] = saved_mem['id']
+        if b.get('closeWatch') and w['status'] != '已结束':
+            w['status'] = '已结束'
+            w['closed'] = stamp
+            w['closeNote'] = str(b.get('note') or '已复盘并沉淀为长期经验')[:600]
+            w['pendingEval'] = False
+        w['needsAttention'] = False
+        w['updated'] = stamp
+        save(db, items)
+        return dict(saved_mem, watchId=w['id'])
 
     raise ValueError('未知监测操作')

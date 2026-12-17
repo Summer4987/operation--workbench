@@ -271,7 +271,7 @@ def run(body, root=ROOT, owner=False):
             elif action=='改进立项':
                 require(owner,'仅限老板操作')
                 result=evolution.plan(db,h,body)
-            elif action in ('创建监测','更新监测','立即评估监测','结束监测'):
+            elif action in ('创建监测','更新监测','立即评估监测','结束监测','沉淀监测经验'):
                 import watches
                 require(owner,'仅限老板操作')
                 result=watches.action(db,body,h,root.parent/'production')

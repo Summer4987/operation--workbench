@@ -168,6 +168,7 @@ def collect(root):
     os.environ["OPERATION_ROOT"] = str(root)
     from eleme_browser_lock import browser_lock
     from eleme_nationwide_guard import guard_port
+    import operating_scope as scope
     from playwright.sync_api import sync_playwright
     import realtime_order_income as rt
     with browser_lock("9223", "淘宝闪购推广复盘", wait_seconds=300):
@@ -176,6 +177,7 @@ def collect(root):
         fleet = read_json(root/"outputs/eleme_bid_fleet/latest.json")
         day = now().date()
         stores = {str(r["shopId"]): name(r["name"]) for r in fleet["stores"]}
+        paused_sids = {str(r["shopId"]) for r in fleet["stores"] if scope.paused("el", r)}
         if fleet["day"] != str(day) or len(stores) != 16 or len(set(stores.values())) != 16:
             raise RuntimeError("当日推广门店清单不完整")
         with sync_playwright() as pw:
@@ -196,6 +198,8 @@ def collect(root):
         for sid, store in stores.items():
             fields = yesterday.get(store) if index else live.get(sid)
             row = dict(store=store, date=date, platform=PLATFORM, collected_at=now().isoformat(timespec="seconds"))
+            if sid in paused_sids:
+                row["paused"] = True
             if sid in promo:
                 row.update(promo[sid][index])
             if fields:

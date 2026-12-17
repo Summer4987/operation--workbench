@@ -47,6 +47,12 @@ def create_alert(db,item,h,auto):
 
 
 AUTO_ASSIGN_AT='08:35'
+GENERAL_DAILY_LIMIT=6
+EXEMPT_QUOTA_TASKS=('老板追问','监测结论')
+
+
+def general_quota_used(jobs,today):
+    return sum(j.get('day')==today and j.get('task') not in EXEMPT_QUOTA_TASKS for j in jobs)
 
 
 def refresh(db,root,h,stamp,stores=ix.STORES):
@@ -194,7 +200,7 @@ def action(db,b,h,owner,root):
             a=alert(board,b,h)
         mode=field(b,'mode')
         require(mode in ('诊断','复核'),'请选择分析类型')
-        require(sum(j['day']==today and j.get('task') not in ('老板追问','监测结论') for j in jobs)<6,'今天已安排六次分析')
+        require(general_quota_used(jobs,today)<GENERAL_DAILY_LIMIT,'今天已安排六次分析')
         ref=a['store']+' · '+a['platform']+' · '+a['title']
         require(not any(j['ref']==ref and j['day']==today and j['task']==mode for j in jobs),'本日该项已安排')
         channel=next(c for p in board['profiles'] if p['store']==a['store'] for c in p['channels'] if c['name']==a['platform'])

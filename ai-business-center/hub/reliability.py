@@ -62,7 +62,7 @@ def incidents(events,day):
 def queue(db,h,stamp,counts,source):
     jobs=center.read(db,'jobs',[])
     today=stamp[:10]
-    if sum(j['day']==today for j in jobs)>=6 or any(j['ref']==source for j in jobs):
+    if center.general_quota_used(jobs,today)>=center.GENERAL_DAILY_LIMIT or any(j['ref']==source for j in jobs):
         return False
     jobs.insert(0,dict(id=hashlib.sha256(source.encode()).hexdigest()[:16],day=today,ref=source,
                        task='故障独立复核',status='排队中',provider='Antigravity',created=stamp,data=counts))

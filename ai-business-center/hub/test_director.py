@@ -166,6 +166,11 @@ class Kernel(unittest.TestCase):
             self.assertNotIn('敏感内容',msg)
             self.assertNotIn('private',msg)
         self.assertEqual([x['status'] for x in center.read(self.db,'repair-notices')],['发送待核实','已送达接口'])
+        # Exempt studio follow-ups / watch conclusions must NOT block fault review quota.
+        with self.db:
+            center.write(self.db,'jobs',[dict(day=day,ref=f'chat-{i}',task='老板追问') for i in range(10)])
+            ok=reliability.queue(self.db,hub,hub.now(),{'执行':1},'fresh-fault')
+        self.assertTrue(ok)
         file.write_text(json.dumps(dict(fallback=[dict(case,ref='private5',direct=True,name='每日库存预警')])))
         with self.db:
             reliability.fallback(self.db,hub,self.prod,hub.now())

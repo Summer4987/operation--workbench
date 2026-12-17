@@ -147,7 +147,10 @@ def cached_income(payload, task, at, max_age_minutes=20):
 def estimate(row):
     result = dict(row, estimated_orders=None, average_ticket=None, estimated_income=None, roi=None)
     required = ("spend", "promo_visits", "conversion_rate", "income", "orders")
-    if any(numeric(row.get(k)) is None for k in required) or row["conversion_rate"] > 1:
+    missing = any(numeric(row.get(k)) is None for k in required) or (numeric(row.get("conversion_rate")) or 0) > 1
+    if row.get("paused") is True and (missing or numeric(row.get("spend")) == 0):
+        return dict(result, status="paused", error=row.get("error") or "已主动暂停推广，跳过ROI核算")
+    if missing:
         return dict(result, status="failed", error=row.get("error") or "测算字段缺失或无效")
     if row["orders"] == 0:
         return dict(result, status="no_orders", error="当日订单量为0，客单价与ROI不计算")
@@ -165,6 +168,7 @@ def summarize(rows):
     spend = sum(r["spend"] for r in valid)
     income = sum(r["estimated_income"] for r in valid)
     return dict(store_count=len(rows), success_count=len(valid), failed_count=sum(r.get("status") == "failed" for r in rows),
+                paused_count=sum(r.get("status") == "paused" for r in rows),
                 excluded_count=len(rows)-len(valid), spend=round(spend, 2), estimated_income=round(income, 2),
                 estimated_orders=sum(r["estimated_orders"] for r in valid), roi=income/spend if spend else None)
 

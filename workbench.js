@@ -2986,7 +2986,7 @@ function renderPromoRoi() {
     if (!groups.has(key)) groups.set(key,[]);
     groups.get(key).push(r);
   }
-  const labels = {ok:"已采集",failed:"采集失败",pending:"等待采集",no_spend:"零消耗",no_orders:"无订单"};
+  const labels = {ok:"已采集",failed:"采集失败",pending:"等待采集",no_spend:"零消耗",no_orders:"无订单",paused:"已暂停"};
   const body = document.getElementById("roiRows");
   if (!body) return;
   body.innerHTML = [...groups.values()].sort(([a],[b])=>a.store.localeCompare(b.store,"zh") || String(a.platform).localeCompare(String(b.platform)))

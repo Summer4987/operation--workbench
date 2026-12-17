@@ -151,9 +151,16 @@ def score(db,h):
     center.budget(calls,center.read(db,'rates',{}))
     rated=[j for j in calls if j.get('rating')]
     dec=center.read(db,'decisions',[])
+    watch_list=center.read(db,'watches',[])
+    experiences=sum(r.get('kind')=='memory' and r.get('status')=='有效' and r.get('category') in ('经验','推广经验','经营决策') for r in records)
     return dict(accepted=sum(t['status']=='已验收' for t in tasks),investigations=sum(bool(t.get('signal')) for t in tasks),
                 adopted=sum(j['rating']=='采用' for j in rated),rated=len(rated),closed=sum(bool(d.get('closed')) for d in dec),
-                decisions=len(dec),owner=sum(t['status'] in ('待验收','待修改') for t in tasks),
+                decisions=len(dec),watchesActive=sum(w.get('status')!='已结束' for w in watch_list),
+                watchesReady=sum(w.get('status')=='待看结论' for w in watch_list),
+                watchesClosed=sum(w.get('status')=='已结束' for w in watch_list),
+                watchesLearned=sum(bool(w.get('memoryId')) for w in watch_list),
+                experiences=experiences,
+                owner=sum(t['status'] in ('待验收','待修改') for t in tasks),
                 estimate=round(sum(j.get('cost',0) for j in calls),4),unknown=sum('cost' not in j for j in calls))
 
 def view(db,h):

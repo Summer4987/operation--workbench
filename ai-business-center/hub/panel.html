@@ -1925,10 +1925,12 @@ function openWatchAction(w){
  ],()=>watchJump(w.id))
 }
 function openCloseWatch(w){
- flow('结束监测 · '+w.scope+' · '+w.title,'结束后，该门店同平台同类问题会恢复正常待办预警推送。如需留作长期经验，可填写下方经验总结。',{action:'结束监测',id:w.id},[
+ const preferSave=Boolean(w.status==='待看结论'||w.summary?.conclusion)
+ const defaultDraft=(w.experienceDraft||w.summary?.conclusion||'').slice(0,1800)
+ flow((w.status==='待看结论'?'复盘并结束监测':'结束监测')+' · '+w.scope+' · '+w.title,'结束后，该门店同平台同类问题会恢复正常待办预警推送。建议把本次监测结论沉淀为 AI 长期经验，下次排查同一门店会自动参考。',{action:'结束监测',id:w.id},[
   ['note','结案说明（可选，例如：新客转化已回升，停止观察）','area',w.closeNote||''],
-  ['saveMemory','是否同时沉淀为 AI 长期经验？',[['no','仅结束监测，不存经验'],['yes','结束并存入 AI 长期经验']],'no'],
-  ['memoryContent','经验正文（选择存入时生效，留空则自动用本次结论）','area',(w.summary?.conclusion||'').slice(0,1200)],
+  ['saveMemory','是否同时沉淀为 AI 长期经验？',[['yes','结束并存入 AI 长期经验（推荐）'],['no','仅结束监测，不存经验']],preferSave?'yes':'no'],
+  ['memoryContent','经验正文（选择存入时生效，可按需增删适用条件与例外）','area',defaultDraft],
  ],()=>{},()=>{
   const sel=$('fbody').querySelector('[name=saveMemory]')
   return {saveMemory:sel?.value==='yes'}
@@ -2140,7 +2142,7 @@ function watchesBoard(b){
       try{await api({action:'更新监测',id:w.id,ack:true});await refresh()}catch(e){$('alert').textContent=e.message}
      })
     }
-    button(bar,'结束观察',()=>openCloseWatch(w),w.status==='待看结论'?'primary':'')
+    button(bar,w.status==='待看结论'?'复盘并结案':'结束观察',()=>openCloseWatch(w),w.status==='待看结论'?'primary':'')
    }
    if(w.sourceTask){
     button(bar,'查看原调查单 ↗',()=>tasks('',w.sourceTask),'link')
@@ -2559,7 +2561,7 @@ function evolutionPanel(b,host=node(b,'section','')){
    for(const [label,n] of [['失败次数',r.covered?r.failed:'—'],['提交次数',r.delivered],['确认完成',r.accepted],['退回次数',r.returned]]){
     const cell=panel(cells);node(cell,'small',label);node(cell,'b',n)
    }
-   sub(head,'被退回多次的任务 '+r.repeated+' 个　·　AI 分析失败或中断 '+r.modelFailures+' 次')
+   sub(head,'被退回多次的任务 '+r.repeated+' 个'+(r.followups?'　·　工作室追问 '+r.followups+' 次':'')+'　·　AI 分析失败或中断 '+r.modelFailures+' 次')
    if(r.failures.length)grid(head,['任务','失败次数','最近记录','后来怎样'],r.failures.map(x=>[x.name,x.count,x.last,x.state]))
    const recommendations=panel(host,'有哪些建议？')
    for(const p of r.proposals){
@@ -2585,8 +2587,13 @@ function evolutionPanel(b,host=node(b,'section','')){
   for(const d of e.drafts){
    const item=node(drafts,'div','','entry')
    node(item,'strong',plain(d.title));node(item,'pre',plain(d.text))
-   button(item,'查看任务',()=>tasks('',d.id))
-   button(item,'编辑并存入经验',()=>experience({id:d.id,delivery:d.text}),'primary')
+   if(d.kind==='watch'){
+    button(item,'查看监测',()=>watchJump(d.id))
+    button(item,'编辑并存入经验',()=>flow('记住这次监测经验','确认后写入长期记忆，下次 AI 员工分析该门店时会自动参考。',{action:'沉淀监测经验',id:d.id,closeWatch:d.status==='待看结论'},[['content','适用范围、结论与例外条件','area',d.text]],x=>tasks('',x.id,'memory')),'primary')
+   }else{
+    button(item,'查看任务',()=>tasks('',d.id))
+    button(item,'编辑并存入经验',()=>experience({id:d.id,delivery:d.text}),'primary')
+   }
   }
   const archives=fold(host,'往日总结')
   if(!e.history.length)sub(archives,'第一次晚间总结之后，会显示在这里。')

@@ -38,3 +38,16 @@ class ReviewTests(unittest.TestCase):
         reports["2026-12-11"]["click"] = 107
         self.assertFalse(roi.matches(values, reports, self.at.date()))
         self.assertFalse(roi.matches(values, {}, self.at.date()))
+
+    def test_paused_store_not_counted_as_failed(self):
+        paused_missing = roi.estimate(dict(store="丽泽", paused=True, conversion_rate=.2, orders=10, income=300))
+        self.assertEqual(paused_missing["status"], "paused")
+        paused_zero = roi.estimate(dict(store="望京", paused=True, spend=0, promo_visits=0, conversion_rate=.2, orders=10, income=300))
+        self.assertEqual(paused_zero["status"], "paused")
+        # If a store marked paused still has real spend and complete metrics, compute normally.
+        paused_active = roi.estimate(dict(store="滨江", paused=True, spend=100, promo_visits=50, conversion_rate=.2, orders=50, income=1500))
+        self.assertEqual(paused_active["status"], "ok")
+        summary = roi.summarize([paused_missing, paused_zero, paused_active])
+        self.assertEqual(summary["failed_count"], 0)
+        self.assertEqual(summary["paused_count"], 2)
+        self.assertEqual(summary["success_count"], 1)

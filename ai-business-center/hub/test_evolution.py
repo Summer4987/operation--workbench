@@ -89,3 +89,25 @@ class Evolution(unittest.TestCase):
         self.assertEqual(checks['DeepSeek'],'待核对')
         self.assertEqual(checks['Antigravity'],'未验证')
         self.assertTrue(release.snapshot(self.db,self.root,'abcdef1').is_file())
+
+    @patch.object(hub,'now',return_value='2026-12-16T15:00:00+08:00')
+    def test_followups_excluded_from_returns_and_quota(self,_):
+        with self.db:
+            t=hub.change(self.db,dict(action='建单',title='美团 · 单均收入下降',scope='朝阳门',goal='排查'),True,
+                         extra=dict(signal='ticket',observed='2026-12-15',automatic=True))
+            for _ in range(3):
+                t=hub.change(self.db,dict(action='领取',id=t['id'],rev=t['rev'],actor='经营调查员'))
+                t=hub.change(self.db,dict(action='提交',id=t['id'],rev=t['rev'],actor='经营调查员',delivery='初步分析'))
+                t=hub.change(self.db,dict(action='退回',id=t['id'],rev=t['rev'],sha=t['sha'],note='再查一下老客转化'),True)
+            # 10 studio follow-up jobs must not exhaust general quota for weekly stability review.
+            center.write(self.db,'jobs',[dict(id=f'f{i}',ref=f'追问{i}',day='2026-12-16',task='老板追问',provider='Codex',status='已返回') for i in range(10)])
+        self.file.write_text(json.dumps(dict(events=[
+            dict(created_at=f'2026-12-1{d} 10:00:00',status='success',task_id='ops.morning_collection')
+            for d in (3,4,5,6)])))
+        v=self.scan('2026-12-16T18:00:00')
+        self.assertEqual(v['daily']['returned'],0)
+        self.assertEqual(v['daily']['repeated'],0)
+        self.assertEqual(v['daily']['followups'],3)
+        self.assertFalse(any(p['group']=='技能' for p in v['daily']['proposals']))
+        self.assertEqual(v['stability']['status'],'排队中')
+        self.assertEqual(v['stability']['task'],'稳定性评估')

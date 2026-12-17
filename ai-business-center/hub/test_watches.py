@@ -313,6 +313,21 @@ class WatchesTest(unittest.TestCase):
         self.assertEqual(w_done['status'], '待看结论')
         self.assertTrue(w_done['needsAttention'])
         self.assertIn('14.50%', w_done['summary']['conclusion'])
+        self.assertIn('适用范围：万象城', w_done['experienceDraft'])
+
+        # Ready watch automatically appears in evolution experience drafts and can be saved once.
+        evo = self._run({'action': '内核进化'})
+        watch_drafts = [d for d in evo['drafts'] if d.get('kind') == 'watch' and d['id'] == w['id']]
+        self.assertEqual(len(watch_drafts), 1)
+        saved = self._run({'action': '沉淀监测经验', 'id': w['id'], 'closeWatch': True})
+        self.assertTrue(saved['id'].startswith('M'))
+        self.assertEqual(saved['category'], '经验')
+        evo2 = self._run({'action': '内核进化'})
+        self.assertFalse(any(d['id'] == w['id'] for d in evo2['drafts']))
+        dash2 = self._run({'action': '驾驶舱'})
+        w_closed = next(x for x in dash2['watches'] if x['id'] == w['id'])
+        self.assertEqual(w_closed['status'], '已结束')
+        self.assertEqual(w_closed['memoryId'], saved['id'])
 
     def test_suggest_from_followup_seven_day_observe(self):
         task = {'id': 'T123', 'scope': '滨江', 'title': '美团 · 经营改善 · 2026-12-16', 'signal': 'snapshot', 'observed': '2026-12-16', 'rev': 5, 'sha': 'abc'}
