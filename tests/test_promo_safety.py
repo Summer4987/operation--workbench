@@ -86,3 +86,30 @@ class Safety(unittest.TestCase):
             alerts = s.evaluate(t + timedelta(minutes=10), {'美团': r}, state)
             self.assertEqual(len(alerts), 1)
             self.assertIn('午餐开场记录未确认：店1', alerts[0])
+
+    def test_dinner_summary_sends_early_from_1710_when_all_confirmed(self):
+        ok_reports = {
+            '美团': dict(missing=[], failed=[], problem='', active=15, paused=1, confirmed=15, resumed=[]),
+            '淘宝闪购': dict(missing=[], failed=[], problem='', active=13, paused=3, confirmed=13, resumed=[]),
+        }
+        # Before 17:10: do not send yet
+        state = {}
+        self.assertEqual(s.evaluate(datetime(2026, 12, 17, 17, 9), ok_reports, state), [])
+        # At 17:10 with all active stores confirmed: send immediately, and never duplicate at 17:21
+        msgs = s.evaluate(datetime(2026, 12, 17, 17, 10), ok_reports, state)
+        self.assertEqual(len(msgs), 1)
+        self.assertIn('【晚餐推广开场核验】', msgs[0])
+        self.assertIn('15/15', msgs[0])
+        self.assertEqual(s.evaluate(datetime(2026, 12, 17, 17, 21), ok_reports, state), [])
+
+        # If any store is still unconfirmed at 17:10, wait until confirmed or fallback at 17:21
+        partial = {
+            '美团': dict(missing=['丽泽店'], failed=[], problem='', active=15, paused=1, confirmed=14, resumed=[]),
+            '淘宝闪购': dict(missing=[], failed=[], problem='', active=13, paused=3, confirmed=13, resumed=[]),
+        }
+        state2 = {}
+        self.assertEqual(s.evaluate(datetime(2026, 12, 17, 17, 10), partial, state2), [])
+        self.assertEqual(s.evaluate(datetime(2026, 12, 17, 17, 20), partial, state2), [])
+        fallback = s.evaluate(datetime(2026, 12, 17, 17, 21), partial, state2)
+        self.assertEqual(len(fallback), 1)
+        self.assertIn('未确认：丽泽店', fallback[0])

@@ -25,6 +25,42 @@ def load(path):
         return {}
 
 
+def verified_lunch_recovery(row, state, snap, identity, start, at):
+    """A verified intraday adjustment can resolve risk, never replace an opening receipt."""
+    label = snap.get('bidScope')
+    captured = snap.get('capturedAt')
+    bid = snap.get('bid')
+    result = state.get('fleetResult') or {}
+    if not (
+        row.get('bound') is True and row.get('storeName') == snap.get('storeName') and snap.get('storeName')
+        and row.get('status') == row.get('promotionStatus') == snap.get('status') == 'running'
+        and row.get('pending') == 0 and not row.get('openingPending')
+        and row.get('state') not in ('error', 'blocked', 'reconcile')
+        and state.get('state') not in ('error', 'blocked', 'reconcile')
+        and result.get('ok') is True and not result.get('cancelled')
+        and isinstance(label, str) and '午餐时段' in label
+        and all(snap.get(k) for k in ('accountId', 'storeId', 'planId'))
+        and (state.get('grant') or {}).get('identity') == identity
+        and type(bid) is int and bid > 0 and row.get('bid') == bid
+        and type(captured) is int and row.get('snapshotAt') == captured
+        and start <= captured <= at and at - captured <= 900000
+        and type(result.get('at')) is int and captured <= result['at'] <= at
+    ):
+        return False
+    ledger = (state.get('ledgers') or {}).get(identity + '|' + label) or {}
+    adjusted = ledger.get('lastAdjustmentAt')
+    if ledger.get('pending') or type(adjusted) is not int or not start <= adjusted <= result['at']:
+        return False
+    # The ledger is stamped immediately before the verified event. A later
+    # submission without a matching readback must never reuse an older event.
+    event = next((x for x in reversed(state.get('logs') or [])
+                  if isinstance(x, dict) and x.get('type') == 'verified'), {})
+    return (event.get('opening') is False and not event.get('simulation')
+            and event.get('scope') == label and event.get('after') == bid
+            and type(event.get('at')) is int and adjusted <= event['at'] <= result['at']
+            and event['at'] - adjusted <= 5000)
+
+
 def inspect(base,platform,now):
     directory,file,field=FILES[platform]
     folder=base/directory
@@ -63,6 +99,12 @@ def inspect(base,platform,now):
         snap=state.get('lastSnapshot') or {}
         key='|'.join(str(snap.get(k,'')) for k in ('accountId','storeId','planId'))+'|'+day+'|'+meal
         receipt=(state.get('openingBids') or {}).get(key) or {}
+        if (platform == '美团' and meal == 'lunch' and snap.get('day') == day
+            and key not in (state.get('openingBids') or {})
+            and verified_lunch_recovery(row, state, snap, key.rsplit('|', 1)[0],
+                                        win_start + 30 * 60000, at)):
+            result['resumed'].append(name)
+            continue
         resumed=state.get('resumedDinner') or {}
         if (meal=='dinner' and platform=='淘宝闪购' and resumed.get('key')==key and snap.get('day')==day
             and str(snap.get('storeId'))==str(row[field]) and snap.get('status')=='running'
@@ -85,7 +127,11 @@ def evaluate(now,reports,state):
     minute=now.hour*60+now.minute
     stamp=int(now.timestamp())
     messages=[]
-    if 1041<=minute<1065 and not state.get('summary'):
+    all_confirmed = bool(reports) and all(
+        not r['problem'] and not r['failed'] and not r['missing'] and not r.get('resumed')
+        for r in reports.values()
+    )
+    if not state.get('summary') and (1041<=minute<1065 or (1030<=minute<1041 and all_confirmed)):
         lines=['【晚餐推广开场核验】']
         for platform,r in reports.items():
             detail=r['problem'] or f"已回读 {r['confirmed']}/{r['active']} 家，暂停跳过 {r['paused']} 家"
@@ -126,7 +172,10 @@ def evaluate(now,reports,state):
             item.update(end=stamp,platform=key)
             state.setdefault('history',[]).append(item)
             if item.get('alert') or item.get('interruption'):
-                messages.append(f'【推广巡检恢复】{key}已重新取得完整数据，当前无待核对错误。历时约{(stamp-item["start"])//60}分钟。开场以逐店回读为准。')
+                note = ('未确认开场，盘中已回读：' + '、'.join(r['resumed']) + '。'
+                        if platform == '美团' and minute < 900 and r.get('resumed')
+                        else '开场以逐店回读为准。')
+                messages.append(f'【推广巡检恢复】{key}已重新取得完整数据，当前无待核对错误。历时约{(stamp-item["start"])//60}分钟。{note}')
     return messages
 
 
