@@ -115,13 +115,29 @@ class WatchesTest(unittest.TestCase):
         self.assertAlmostEqual(w['summary']['newConvAvg'], 9.5, places=1)
         self.assertAlmostEqual(w['summary']['newConvPrevAvg'], 14.0, places=1)
 
-        # Dashboard returns enriched schedule with explicit countdown
+        # Dashboard returns enriched schedule with explicit countdown, baseline, focusMetric & targetValue
         dash = self._run({'action': '驾驶舱'})
         self.assertEqual(len(dash['watches']), 1)
-        sc = dash['watches'][0]['schedule']
+        w0 = dash['watches'][0]
+        sc = w0['schedule']
         self.assertIn('明天 08:35', sc['nextUpdateLabel'])
         self.assertIn('12-21 08:35', sc['resultAtLabel'])
         self.assertEqual(sc['progressText'], '已收齐 3/7 天')
+        self.assertEqual(w0['focusMetric'], 'newConv')
+        self.assertAlmostEqual(w0['targetValue'], 13.03, places=2)
+        self.assertEqual(len(w0['timelineDays']), 7)
+        self.assertIsInstance(w0['preDaily'], list)
+
+        # Updating focusMetric and targetValue persists cleanly
+        w_upd = self._run({
+            'action': '更新监测',
+            'id': w['id'],
+            'focusMetric': 'orders',
+            'targetValue': 55,
+        })
+        self.assertEqual(w_upd['focusMetric'], 'orders')
+        self.assertAlmostEqual(w_upd['targetValue'], 55.0, places=2)
+        self._run({'action': '更新监测', 'id': w['id'], 'focusMetric': 'newConv', 'targetValue': 13.03})
 
         # Adjust watch: record offline action + extend 2 days
         w2 = self._run({

@@ -118,7 +118,7 @@ def action(db,b,h,owner,root):
         stages=read(db,'store-stages',{})
         paused_map=store_advisor.detect_paused_from_memories(h.latest(db),today)
         advisor=store_advisor.build_view(board,stages,decisions,paused_map,today)
-        watch_items=watches.enrich_for_view(watches.load(db),h.now(),board.get('day',''),board.get('issues'))
+        watch_items=watches.enrich_for_view(watches.load(db),h.now(),board.get('day',''),board.get('issues'),root=root)
         watch_attention=sum(1 for w in watch_items if w.get('status')!='已结束' and w.get('needsAttention'))
         return dict(**{k:v for k,v in board.items() if k not in ('calls','storeSeries')},calls=calls,rates=rates,
                     decisions=decisions,watches=watch_items,watchAttention=watch_attention,today=today,health=read(db,'health',''),

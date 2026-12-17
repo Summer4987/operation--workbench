@@ -40,6 +40,19 @@ SIGNAL_TO_CATEGORY = {
     'review': 'review',
 }
 
+FOCUS_METRICS = {
+    'newConv': ('新客转化率', '%', 'higher', 'newConvPrev'),
+    'oldConv': ('老客转化率', '%', 'higher', 'oldConvPrev'),
+    'orderConv': ('整体下单率', '%', 'higher', 'orderConvPrev'),
+    'orders': ('日订单量', '单', 'higher', 'ordersPrev'),
+    'avgTicket': ('单均收入', '元', 'higher', 'avgTicketPrev'),
+    'profit': ('订单毛利', '元', 'higher', 'profitPrev'),
+    'spend': ('推广花费', '元', 'neutral', None),
+    'cpc': ('单次进店成本', '元', 'lower', None),
+    'negative': ('差评数', '条', 'lower', None),
+}
+PRE_BASELINE_DAYS = 5
+
 CN_NUMS = {'一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10, '十四': 14}
 
 WATCH_PROMPT = (
@@ -90,6 +103,46 @@ def category_for_signal(signal, text=''):
     if any(k in sample for k in ('客单', '单均', '实付')):
         return 'ticket'
     return 'orders_conv'
+
+
+def infer_focus_metric(category, text=''):
+    sample = str(text or '')
+    if '新客' in sample:
+        return 'newConv'
+    if '老客' in sample:
+        return 'oldConv'
+    if '下单率' in sample or '转化' in sample:
+        return 'orderConv'
+    if category == 'profit' or '毛利' in sample:
+        return 'profit'
+    if category == 'ticket' or any(k in sample for k in ('客单', '单均')):
+        return 'avgTicket'
+    if category == 'review' or any(k in sample for k in ('差评', '评价', '评分')):
+        return 'negative'
+    if any(k in sample for k in ('单次进店', 'CPC', 'cpc', '进店成本')):
+        return 'cpc'
+    if any(k in sample for k in ('推广费', '花费', '预算')):
+        return 'spend'
+    return 'orders'
+
+
+def parse_target_value(raw, condition='', metric='orders'):
+    if raw not in (None, ''):
+        num = ix.number(raw)
+        if num is None:
+            raise ValueError('目标参考线须为有效数字')
+        return round(num, 2)
+    text = str(condition or '')
+    if not text:
+        return None
+    if metric in ('newConv', 'oldConv', 'orderConv'):
+        m = re.search(r'(\d+(?:\.\d+)?)\s*%', text)
+        if m:
+            return round(float(m.group(1)), 2)
+    m = re.search(r'(?:>=|<=|>|<|达到|恢复至|恢复到|回到|目标|高于|低于|不低于|不超过)\s*(\d+(?:\.\d+)?)', text)
+    if m:
+        return round(float(m.group(1)), 2)
+    return None
 
 
 def load(db):
@@ -256,14 +309,31 @@ def _recompute_summary(w, data_day):
 
 
 def sync_watch(w, rows, data_day, stamp, report_ready=True):
-    """Backfill daily snapshots from local rows and mark pendingEval when due."""
+    """Backfill daily snapshots + pre-watch baseline from local rows and mark pendingEval when due."""
     start = w['start']
     days = int(w['days'])
     target = ix.shift(start, days - 1)
     w['targetDay'] = target
     w['resultDate'] = ix.shift(target, 1)
+    if not w.get('focusMetric') or w['focusMetric'] not in FOCUS_METRICS:
+        w['focusMetric'] = infer_focus_metric(
+            w.get('category'),
+            f"{w.get('title', '')} {w.get('question', '')} {w.get('condition', '')}",
+        )
 
     if data_day:
+        pre_daily = []
+        pre_start = ix.shift(start, -PRE_BASELINE_DAYS)
+        pre_end = min(ix.shift(start, -1), data_day)
+        if pre_end >= pre_start:
+            cur = pre_start
+            while cur <= pre_end:
+                snap = _day_snapshot(rows, w['scope'], w['platform'], cur)
+                if snap:
+                    pre_daily.append(snap)
+                cur = ix.shift(cur, 1)
+        w['preDaily'] = pre_daily
+
         end_scan = min(target, data_day)
         daily = []
         if end_scan >= start:
@@ -319,14 +389,21 @@ def _day_label(day_str, today_str):
     return day_str[5:]
 
 
-def enrich_for_view(items, stamp, board_day='', board_issues=None):
-    """Return UI-ready watches with explicit next-update time and countdown."""
+def enrich_for_view(items, stamp, board_day='', board_issues=None, root=None):
+    """Return UI-ready watches with explicit next-update time, countdown, and baseline history."""
     today = stamp[:10]
     yesterday = ix.shift(today, -1)
     now_dt = datetime.fromisoformat(stamp)
     tz = now_dt.tzinfo
     data_day = board_day or ''
     has_issues = bool(board_issues)
+
+    # Lazily backfill preDaily for pre-existing watches created before trend baseline existed
+    lazy_rows = None
+    if root and data_day and any('preDaily' not in x for x in items):
+        scopes = sorted({x['scope'] for x in items if 'preDaily' not in x and x.get('scope') in ix.STORES})
+        if scopes:
+            lazy_rows, _ = ix.read(root, data_day, scopes)
 
     def _clock_dt(day_str):
         d = date.fromisoformat(day_str)
@@ -335,6 +412,28 @@ def enrich_for_view(items, stamp, board_day='', board_issues=None):
     out = []
     for raw in items:
         w = json.loads(json.dumps(raw, ensure_ascii=False))
+        if not w.get('focusMetric') or w['focusMetric'] not in FOCUS_METRICS:
+            w['focusMetric'] = infer_focus_metric(
+                w.get('category'),
+                f"{w.get('title', '')} {w.get('question', '')} {w.get('condition', '')}",
+            )
+        if w.get('targetValue') is None:
+            inferred_tv = parse_target_value(None, w.get('condition', ''), w['focusMetric'])
+            if inferred_tv is not None:
+                w['targetValue'] = inferred_tv
+        if 'preDaily' not in w and lazy_rows is not None:
+            pre_daily = []
+            pre_start = ix.shift(w['start'], -PRE_BASELINE_DAYS)
+            pre_end = min(ix.shift(w['start'], -1), data_day)
+            if pre_end >= pre_start:
+                cur = pre_start
+                while cur <= pre_end:
+                    snap = _day_snapshot(lazy_rows, w['scope'], w['platform'], cur)
+                    if snap:
+                        pre_daily.append(snap)
+                    cur = ix.shift(cur, 1)
+            w['preDaily'] = pre_daily
+        w['timelineDays'] = [ix.shift(w['start'], i) for i in range(int(w.get('days') or 1))]
         target = w['targetDay']
         res_date = w.get('resultDate') or ix.shift(target, 1)
         summary = w.get('summary') or {}
@@ -391,6 +490,7 @@ def enrich_for_view(items, stamp, board_day='', board_issues=None):
             'progressText': f"已收齐 {collected}/{expected} 天" if w['kind'] == 'observe' else ('已收到目标日数据' if collected >= 1 else f"等待 {target[5:]} 日报"),
             'categoryLabel': CATEGORIES.get(w.get('category'), '订单与转化'),
             'kindLabel': KINDS.get(w.get('kind'), '长期观察'),
+            'focusLabel': FOCUS_METRICS.get(w['focusMetric'], FOCUS_METRICS['orders'])[0],
         }
         out.append(w)
     return out
@@ -634,11 +734,15 @@ def suggest_from_followup(task, text, today):
 
     title_topic = '新客转化' if '新客' in raw else '老客转化' if '老客' in raw else '下单率' if '下单率' in raw or '转化' in raw else CATEGORIES.get(cat, '经营指标')
     title = f"{title_topic}{'次日复查' if kind == 'scheduled' else f'{days}天观察'}"
+    focus_metric = infer_focus_metric(cat, raw + ' ' + task.get('title', ''))
+    target_value = parse_target_value(None, raw, focus_metric)
     return {
         'kind': kind,
         'scope': task['scope'],
         'platform': platform,
         'category': cat,
+        'focusMetric': focus_metric,
+        'targetValue': target_value,
         'title': title,
         'question': raw[:300],
         'condition': '',
@@ -678,6 +782,9 @@ def action(db, b, h, root):
         title = h.field(b, 'title', 100)
         question = h.field(b, 'question', 1000)
         condition = str(b.get('condition') or '').strip()[:500]
+        focus_metric = (b.get('focusMetric') or '').strip() or infer_focus_metric(category, f'{title} {question} {condition}')
+        h.require(focus_metric in FOCUS_METRICS, '请选择有效主观察指标')
+        target_value = parse_target_value(b.get('targetValue'), condition, focus_metric)
         start = _valid_date((b.get('start') or today).strip(), today, h)
         try:
             days = int(b.get('days', 1 if kind == 'scheduled' else 7))
@@ -718,6 +825,8 @@ def action(db, b, h, root):
             'scope': scope,
             'platform': platform,
             'category': category,
+            'focusMetric': focus_metric,
+            'targetValue': target_value,
             'title': title,
             'question': question,
             'condition': condition,
@@ -733,6 +842,7 @@ def action(db, b, h, root):
             'closed': '',
             'closeNote': '',
             'actions': [],
+            'preDaily': [],
             'daily': [],
             'suppressed': [],
             'summary': {},
@@ -764,6 +874,15 @@ def action(db, b, h, root):
         if 'category' in b and b['category']:
             h.require(b['category'] in CATEGORIES, '请选择有效问题分类')
             w['category'] = b['category']
+        if 'focusMetric' in b and b['focusMetric']:
+            h.require(b['focusMetric'] in FOCUS_METRICS, '请选择有效主观察指标')
+            w['focusMetric'] = b['focusMetric']
+        if 'targetValue' in b:
+            raw_tv = b.get('targetValue')
+            if raw_tv in (None, ''):
+                w['targetValue'] = None
+            else:
+                w['targetValue'] = parse_target_value(raw_tv, '', w.get('focusMetric', 'orders'))
         if 'start' in b and str(b['start']).strip():
             new_start = _valid_date(str(b['start']).strip(), today, h)
             if new_start != w['start']:

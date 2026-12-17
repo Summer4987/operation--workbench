@@ -321,7 +321,24 @@ label input[type=checkbox]{display:inline;width:auto;margin-right:8px}
 .watch-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--line-soft)}
 .watch-bar button{min-height:32px;padding:5px 11px;font-size:12.5px}
 .watch-filter-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 14px}
-@media(max-width:720px){.watch-clock-strip{grid-template-columns:1fr}.watch-store-list{padding:10px}.watch-card{padding:12px}}
+.watch-trend-box{margin:10px 0;padding:12px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-xs)}
+.watch-trend-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.watch-trend-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.watch-trend-title strong{font-size:13.5px;font-weight:750;color:var(--ink)}
+.watch-metric-tabs{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.watch-metric-tabs button{min-height:26px;padding:2px 9px;font-size:12px;font-weight:600;border-radius:999px;background:var(--surface-2);color:var(--ink-2);border:1px solid var(--line)}
+.watch-metric-tabs button:hover{border-color:var(--brand);color:var(--brand);background:var(--brand-soft)}
+.watch-metric-tabs button.active{background:var(--brand);color:#fff;border-color:transparent}
+.watch-daily-pulse{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0 10px;padding:8px 11px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line-soft);font-size:12.5px;line-height:1.55;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.watch-daily-pulse b{color:var(--ink);font-weight:750}
+.watch-daily-pulse button{min-height:26px;padding:2px 9px;font-size:12px}
+.watch-svg-wrap{overflow-x:auto;padding-bottom:2px}
+.watch-svg-wrap svg{display:block;width:100%;min-width:440px;height:auto;max-height:240px}
+.watch-legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:11.5px;color:var(--muted)}
+.watch-legend-item{display:inline-flex;align-items:center;gap:5px}
+.watch-legend-swatch{width:14px;height:3px;border-radius:2px;display:inline-block}
+.watch-legend-swatch.dashed{background:none;border-top:2px dashed currentColor;height:0}
+@media(max-width:720px){.watch-clock-strip{grid-template-columns:1fr}.watch-store-list{padding:10px}.watch-card{padding:12px}.watch-trend-box{padding:10px}.watch-svg-wrap svg{min-width:340px}}
 </style>
 <dialog id="flow"><form id="fedit"><h2 id="ftitle"></h2><p class="sub" id="fhint"></p><div id="fbody"></div><p id="ferror" role="alert"></p><div class="row"><button type="button" id="back">取消</button><button id="confirm" class="primary">确认</button></div></form></dialog>
 <script>
@@ -1495,7 +1512,7 @@ function flow(title,hint,body,fields,after,readExtra){
  for(const [key,name,type,init] of fields){
   const label=node($('fbody'),'label',name)
   const el=node(label,Array.isArray(type)?'select':type==='area'?'textarea':'input','')
-  el.name=key;el.required=!['control','until','note','condition','memoryContent','saveMemory'].includes(key)
+  el.name=key;el.required=!['control','until','note','condition','memoryContent','saveMemory','targetValue'].includes(key)
   if(Array.isArray(type))for(const opt of type){const [v,t]=Array.isArray(opt)?opt:[opt,opt];node(el,'option',t).value=v}
   else if(type==='area')el.rows=4
   else {el.type=type||'text';if(type==='number'){el.min=key==='days'?1:0;if(key==='days')el.max=30;el.step=key==='days'?1:'any'}}
@@ -1512,19 +1529,36 @@ function flow(title,hint,body,fields,after,readExtra){
  $('flow').showModal()
 }
 let watchFilter='active',watchStoreFilter='全部门店'
+const watchMetricChoice={}
 const watchCatOpts=[['orders_conv','订单与转化（含下单率/掉单）'],['ticket','单均收入 / 客单'],['profit','订单毛利 / 成本'],['review','差评与评价']]
 const watchKindOpts=[['scheduled','定期复查（指定天查一次，次日出结论）'],['observe','长期观察（多天连续跟踪，满期出结论）']]
+const watchMetricMeta={
+ newConv:{label:'新客转化率',unit:'%',prev:'newConvPrev',dir:'higher',digits:2,diffUnit:'pp'},
+ oldConv:{label:'老客转化率',unit:'%',prev:'oldConvPrev',dir:'higher',digits:2,diffUnit:'pp'},
+ orderConv:{label:'整体下单率',unit:'%',prev:'orderConvPrev',dir:'higher',digits:2,diffUnit:'pp'},
+ orders:{label:'日订单量',unit:'单',prev:'ordersPrev',dir:'higher',digits:0,diffUnit:'单'},
+ avgTicket:{label:'单均收入',unit:'元',prev:'avgTicketPrev',dir:'higher',digits:2,diffUnit:'元'},
+ profit:{label:'订单毛利',unit:'元',prev:'profitPrev',dir:'higher',digits:1,diffUnit:'元'},
+ spend:{label:'推广花费',unit:'元',prev:null,dir:'neutral',digits:1,diffUnit:'元'},
+ cpc:{label:'单次进店成本',unit:'元',prev:null,dir:'lower',digits:2,diffUnit:'元'},
+ negative:{label:'差评数',unit:'条',prev:null,dir:'lower',digits:0,diffUnit:'条'},
+}
+const watchMetricOpts=Object.entries(watchMetricMeta).map(([k,m])=>[k,`${m.label}（${m.unit}）`])
 function defaultWatchPreset(r){
  const plat=(r.title||'').split(' · ')[0]
  const platform=['美团','淘宝闪购'].includes(plat)?plat:'双平台'
  const sig=r.signal||''
  const cat=sig==='profit'?'profit':sig==='review'?'review':sig==='ticket'?'ticket':'orders_conv'
  const rawQ=(r.feedback||r.goal||'').trim()
+ const sample=rawQ+' '+(r.title||'')
+ const focusMetric=sample.includes('新客')?'newConv':sample.includes('老客')?'oldConv':(sample.includes('下单率')||sample.includes('转化'))?'orderConv':cat==='profit'?'profit':cat==='ticket'?'avgTicket':cat==='review'?'negative':'orders'
  return {
   kind:'observe',
   scope:r.scope,
   platform,
   category:cat,
+  focusMetric,
+  targetValue:'',
   title:titleOf(r).replace(/^(美团|淘宝闪购)\s*·\s*/,'').slice(0,48)+' 持续监测',
   question:rawQ?rawQ.slice(0,300):'持续跟踪核心订单与转化能否恢复至上周同期水平',
   condition:'',
@@ -1532,6 +1566,295 @@ function defaultWatchPreset(r){
   days:7,
   sourceTask:r.id,
  }
+}
+function fmtWatchVal(v,meta){
+ if(v==null)return '—'
+ const n=Number(v)
+ if(!Number.isFinite(n))return '—'
+ const s=meta.digits===0?String(Math.round(n)):n.toFixed(meta.digits).replace(/\.0+$/,'').replace(/(\.\d*?[1-9])0+$/,'$1')
+ return meta.unit==='%'?s+'%':s+meta.unit
+}
+function fmtWatchDelta(diff,meta){
+ if(diff==null||!Number.isFinite(diff))return ''
+ const sign=diff>0?'+':''
+ const d=meta.digits===0?Math.round(diff):Number(diff.toFixed(meta.digits))
+ return `${sign}${d}${meta.diffUnit}`
+}
+function svgEl(tag,attrs={}){
+ const el=document.createElementNS('http://www.w3.org/2000/svg',tag)
+ for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v))
+ return el
+}
+function renderWatchTrend(card,w){
+ const primaryKey=watchMetricMeta[w.focusMetric]?w.focusMetric:'orders'
+ const metricKey=watchMetricChoice[w.id]&&watchMetricMeta[watchMetricChoice[w.id]]?watchMetricChoice[w.id]:primaryKey
+ const meta=watchMetricMeta[metricKey]
+ const box=node(card,'div','','watch-trend-box')
+
+ const pre=Array.isArray(w.preDaily)?w.preDaily:[]
+ const daily=Array.isArray(w.daily)?w.daily:[]
+ const dailyMap=Object.fromEntries(daily.map(d=>[d.day,d]))
+ const preMap=Object.fromEntries(pre.map(d=>[d.day,d]))
+ const timeline=Array.isArray(w.timelineDays)&&w.timelineDays.length?w.timelineDays:daily.map(d=>d.day)
+ const points=[]
+ for(const d of pre){
+  points.push({day:d.day,wd:d.wd||'',phase:'pre',val:d[metricKey],prev:meta.prev?d[meta.prev]:null,row:d})
+ }
+ for(const dayStr of timeline){
+  const d=dailyMap[dayStr]
+  points.push({day:dayStr,wd:d?.wd||'',phase:'obs',val:d?d[metricKey]:null,prev:d&&meta.prev?d[meta.prev]:null,row:d||null})
+ }
+
+ const obsVals=points.filter(p=>p.phase==='obs'&&p.val!=null)
+ const allVals=points.filter(p=>p.val!=null)
+ const latest=obsVals.at(-1)||allVals.at(-1)||null
+ const prevPoint=allVals.length>=2?allVals.at(-2):null
+ const showTarget=metricKey===primaryKey&&w.targetValue!=null&&Number.isFinite(Number(w.targetValue))
+ const targetVal=showTarget?Number(w.targetValue):null
+
+ // Compute status pill
+ let statusTxt='等待首日采集',statusCls='tag'
+ if(latest&&latest.phase==='obs'){
+  if(targetVal!=null){
+   const hit=meta.dir==='lower'?latest.val<=targetVal:latest.val>=targetVal
+   statusTxt=hit?'已达目标线 ✓':'暂未达目标线'
+   statusCls=hit?'tag ok':'tag gold'
+  }else if(latest.prev!=null){
+   const diff=latest.val-latest.prev
+   const good=meta.dir==='lower'?diff<=0:diff>=0
+   statusTxt=good?'追平/高于上周':'低于上周同日'
+   statusCls=good?'tag ok':'tag gold'
+  }else if(prevPoint){
+   const diff=latest.val-prevPoint.val
+   const good=meta.dir==='lower'?diff<=0:diff>=0
+   statusTxt=good?'较前日改善':'较前日回落'
+   statusCls=good?'tag ok':'tag gold'
+  }else{
+   statusTxt='已收首日数据'
+   statusCls='tag ok'
+  }
+ }
+
+ const head=node(box,'div','','watch-trend-head')
+ const titleWrap=node(head,'div','','watch-trend-title')
+ node(titleWrap,'strong',`每日进度走势 · ${meta.label}`)
+ node(titleWrap,'span',statusTxt,statusCls)
+
+ const tabs=node(head,'div','','watch-metric-tabs')
+ const orderedKeys=[primaryKey,...['newConv','oldConv','orderConv','orders','avgTicket','profit','spend','cpc','negative'].filter(k=>k!==primaryKey)].slice(0,7)
+ for(const k of orderedKeys){
+  const m=watchMetricMeta[k]
+  const lbl=(k===primaryKey?'★ ':'')+m.label
+  const btn=button(tabs,lbl,()=>{watchMetricChoice[w.id]=k;draw()},k===metricKey?'active':'')
+  btn.title=k===primaryKey?'本任务主观察指标（点此切换折线图展示指标）':'切换折线图查看 '+m.label
+ }
+
+ // Daily progress one-liner + quick evolve button
+ const pulse=node(box,'div','','watch-daily-pulse')
+ const pulseTxt=node(pulse,'span','')
+ if(latest){
+  const bits=[]
+  const tagDay=latest.phase==='obs'
+   ?`最新 ${latest.day.slice(5)}（观察第 ${obsVals.length}/${w.days} 天）`
+   :`观察前最新 ${latest.day.slice(5)}（等待 ${w.start.slice(5)} 首日数据）`
+  bits.push(tagDay+'：')
+  const strongVal=document.createElement('b')
+  strongVal.textContent=`${meta.label} ${fmtWatchVal(latest.val,meta)}`
+  pulseTxt.append(document.createTextNode(bits[0]),strongVal)
+  const extras=[]
+  if(prevPoint&&prevPoint.day!==latest.day){
+   extras.push('较前日 '+fmtWatchDelta(latest.val-prevPoint.val,meta))
+  }
+  if(latest.prev!=null){
+   extras.push('较上周同日 '+fmtWatchDelta(latest.val-latest.prev,meta))
+  }
+  if(targetVal!=null){
+   const gap=meta.dir==='lower'?latest.val-targetVal:targetVal-latest.val
+   extras.push(gap<=0?`已达目标 ${fmtWatchVal(targetVal,meta)}`:`距目标 ${fmtWatchVal(targetVal,meta)} 还差 ${fmtWatchDelta(Math.abs(gap),meta).replace(/^\+/,'')}`)
+  }
+  if(extras.length)pulseTxt.append(document.createTextNode(' ｜ '+extras.join(' ｜ ')))
+ }else{
+  pulseTxt.textContent=`暂无「${meta.label}」历史读数（可点上方其他指标标签切换走势，或等待 ${w.schedule?.nextUpdateLabel||'次日 08:35'} 自动采集）。`
+ }
+ if(w.status!=='已结束'){
+  button(pulse,'＋ 记今日调整',()=>openWatchAction(w))
+ }
+
+ if(!points.length||!allVals.length){
+  return
+ }
+
+ // Compute SVG geometry
+ const W=Math.max(640,points.length*56+84),H=208
+ const padL=48,padR=28,padT=28,padB=34
+ const plotW=W-padL-padR,plotH=H-padT-padB
+ const nums=[]
+ for(const p of points){
+  if(p.val!=null)nums.push(p.val)
+  if(p.prev!=null)nums.push(p.prev)
+ }
+ if(targetVal!=null)nums.push(targetVal)
+ let minV=Math.min(...nums),maxV=Math.max(...nums)
+ if(minV===maxV){minV=minV>0?minV*0.8:minV-1;maxV=maxV>0?maxV*1.2:maxV+1}
+ else{const pad=(maxV-minV)*0.18;minV=Math.max(meta.dir!=='neutral'&&minV>=0?0:minV-pad,minV-pad);maxV=maxV+pad}
+ const xAt=i=>points.length===1?padL+plotW/2:padL+(i/(points.length-1))*plotW
+ const yAt=v=>padT+plotH-((v-minV)/(maxV-minV))*plotH
+
+ const wrap=node(box,'div','','watch-svg-wrap')
+ const svg=svgEl('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':`${w.scope} ${meta.label}每日走势图`})
+ wrap.append(svg)
+
+ // Shaded pre-observation baseline zone + start divider
+ const obsStartIdx=points.findIndex(p=>p.phase==='obs')
+ if(obsStartIdx>0){
+  const splitX=(xAt(obsStartIdx-1)+xAt(obsStartIdx))/2
+  svg.append(svgEl('rect',{x:padL,y:padT-10,width:Math.max(0,splitX-padL),height:plotH+10,fill:'#f1f5f9',rx:4}))
+  const preLbl=svgEl('text',{x:padL+6,y:padT+2,'font-size':10.5,fill:'#64748b','font-weight':650})
+  preLbl.textContent='观察前基线'
+  svg.append(preLbl)
+  svg.append(svgEl('line',{x1:splitX,y1:padT-12,x2:splitX,y2:padT+plotH,stroke:'#94a3b8','stroke-width':1.2,'stroke-dasharray':'3 3'}))
+  const startLbl=svgEl('text',{x:splitX+5,y:padT+2,'font-size':10.5,fill:'#2563eb','font-weight':700})
+  startLbl.textContent='开始观察 '+w.start.slice(5)
+  svg.append(startLbl)
+ }
+
+ // Horizontal gridlines (3 ticks)
+ for(const frac of [0,0.5,1]){
+  const val=minV+(maxV-minV)*frac
+  const y=yAt(val)
+  svg.append(svgEl('line',{x1:padL,y1:y,x2:W-padR,y2:y,stroke:'#e2e8f0','stroke-width':1}))
+  const t=svgEl('text',{x:padL-6,y:y+3.5,'text-anchor':'end','font-size':10.5,fill:'#94a3b8'})
+  t.textContent=meta.digits===0?String(Math.round(val)):val.toFixed(meta.digits===2?1:meta.digits)+(meta.unit==='%'?'%':'')
+  svg.append(t)
+ }
+
+ // Target horizontal reference line
+ if(targetVal!=null){
+  const ty=yAt(targetVal)
+  svg.append(svgEl('line',{x1:padL,y1:ty,x2:W-padR,y2:ty,stroke:'#d97706','stroke-width':1.6,'stroke-dasharray':'5 4'}))
+  const tl=svgEl('text',{x:W-padR-2,y:Math.max(padT+8,ty-5),'text-anchor':'end','font-size':11,fill:'#b45309','font-weight':700})
+  tl.textContent='目标 '+fmtWatchVal(targetVal,meta)
+  svg.append(tl)
+ }
+
+ // Offline store action vertical markers
+ const actByDay={}
+ for(const a of (w.actions||[])){
+  actByDay[a.date]=actByDay[a.date]?actByDay[a.date]+'；'+a.note:a.note
+ }
+ const supDays=new Set((w.suppressed||[]).map(s=>s.day))
+ points.forEach((p,i)=>{
+  if(actByDay[p.day]){
+   const x=xAt(i)
+   svg.append(svgEl('line',{x1:x,y1:padT-8,x2:x,y2:padT+plotH,stroke:'#7c3aed','stroke-width':1.5,'stroke-dasharray':'3 2'}))
+   const al=svgEl('text',{x:x,y:padT-12,'text-anchor':'middle','font-size':10.5,fill:'#6d28d9','font-weight':700})
+   al.textContent='⚡ 调店'
+   const tt=svgEl('title');tt.textContent=`${p.day} 改店动作：${actByDay[p.day]}`
+   al.append(tt)
+   svg.append(al)
+  }
+ })
+
+ // Last-week same-weekday dashed polyline
+ const prevSegs=[]
+ let curSeg=[]
+ points.forEach((p,i)=>{
+  if(p.prev!=null){curSeg.push(`${xAt(i).toFixed(1)},${yAt(p.prev).toFixed(1)}`)}
+  else if(curSeg.length){prevSegs.push(curSeg);curSeg=[]}
+ })
+ if(curSeg.length)prevSegs.push(curSeg)
+ for(const seg of prevSegs){
+  if(seg.length>=2){
+   svg.append(svgEl('polyline',{points:seg.join(' '),fill:'none',stroke:'#94a3b8','stroke-width':1.6,'stroke-dasharray':'4 3'}))
+  }
+ }
+
+ // Primary actual polyline (pre + obs connected seamlessly, highlighted on obs)
+ const actualSegs=[]
+ let aSeg=[]
+ points.forEach((p,i)=>{
+  if(p.val!=null){aSeg.push({x:xAt(i),y:yAt(p.val),phase:p.phase,p,i})}
+  else if(aSeg.length){actualSegs.push(aSeg);aSeg=[]}
+ })
+ if(aSeg.length)actualSegs.push(aSeg)
+ const primaryColor=w.kind==='scheduled'?'#2563eb':'#0f6b5b'
+ for(const seg of actualSegs){
+  if(seg.length>=2){
+   // Area fill under observation segment
+   const ptsStr=seg.map(q=>`${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ')
+   const areaPts=`${seg[0].x.toFixed(1)},${(padT+plotH).toFixed(1)} ${ptsStr} ${seg.at(-1).x.toFixed(1)},${(padT+plotH).toFixed(1)}`
+   svg.append(svgEl('polygon',{points:areaPts,fill:primaryColor,'fill-opacity':'0.08'}))
+   svg.append(svgEl('polyline',{points:ptsStr,fill:'none',stroke:primaryColor,'stroke-width':2.4,'stroke-linecap':'round','stroke-linejoin':'round'}))
+  }
+ }
+
+ // Draw dots, value labels, future pending slots, and X-axis labels
+ points.forEach((p,i)=>{
+  const x=xAt(i)
+  if(p.val!=null){
+   const y=yAt(p.val)
+   const isLatest=latest&&p.day===latest.day
+   const isObs=p.phase==='obs'
+   if(supDays.has(p.day)){
+    svg.append(svgEl('circle',{cx:x,cy:y,r:isLatest?8:6.5,fill:'none',stroke:'#d97706','stroke-width':1.8}))
+   }
+   const dot=svgEl('circle',{
+    cx:x,cy:y,r:isLatest?5.2:isObs?4.2:3.4,
+    fill:isObs?primaryColor:'#64748b',
+    stroke:'#fff','stroke-width':1.6,
+   })
+   const tip=svgEl('title')
+   const tipParts=[`${p.day} ${p.wd}（${isObs?'观察期':'观察前'}）`,`${meta.label}：${fmtWatchVal(p.val,meta)}`]
+   if(p.prev!=null)tipParts.push(`上周同日：${fmtWatchVal(p.prev,meta)}（${fmtWatchDelta(p.val-p.prev,meta)}）`)
+   if(actByDay[p.day])tipParts.push(`改店动作：${actByDay[p.day]}`)
+   if(supDays.has(p.day))tipParts.push('当日触发同类预警（已自动并入）')
+   tip.textContent=tipParts.join('\n')
+   dot.append(tip)
+   svg.append(dot)
+
+   const lbl=svgEl('text',{
+    x:x,y:Math.max(padT+6,y-9),'text-anchor':'middle','font-size':isLatest?11.5:10.5,
+    fill:isLatest?primaryColor:isObs?'#0f172a':'#64748b','font-weight':isLatest?750:600,
+   })
+   lbl.textContent=meta.digits===0?String(Math.round(p.val)):p.val.toFixed(meta.digits===2&&points.length>10?1:meta.digits)+(meta.unit==='%'?'%':'')
+   svg.append(lbl)
+  }else{
+   // Future pending day slot in the observation window
+   const py=padT+plotH-10
+   svg.append(svgEl('circle',{cx:x,cy:py,r:3.5,fill:'#fff',stroke:'#cbd5e1','stroke-width':1.5,'stroke-dasharray':'2 2'}))
+   const waitLbl=svgEl('text',{x:x,y:py-8,'text-anchor':'middle','font-size':9.5,fill:'#94a3b8'})
+   waitLbl.textContent='待采'
+   svg.append(waitLbl)
+  }
+
+  // X-axis date label
+  const xl=svgEl('text',{
+   x:x,y:H-14,'text-anchor':'middle','font-size':10.5,
+   fill:p.phase==='obs'?(p.val!=null?'#334155':'#94a3b8'):'#94a3b8',
+   'font-weight':p.phase==='obs'&&p.val!=null?650:500,
+  })
+  xl.textContent=p.day.slice(5)
+  svg.append(xl)
+  if(p.wd){
+   const wl=svgEl('text',{x:x,y:H-3,'text-anchor':'middle','font-size':9.5,fill:'#94a3b8'})
+   wl.textContent=p.wd
+   svg.append(wl)
+  }
+ })
+
+ // Legend bar
+ const leg=node(box,'div','','watch-legend')
+ const addLeg=(txt,color,dashed=false)=>{
+  const it=node(leg,'span','','watch-legend-item')
+  const sw=node(it,'span','',dashed?'watch-legend-swatch dashed':'watch-legend-swatch')
+  sw.style.color=color;if(!dashed)sw.style.background=color
+  it.append(document.createTextNode(txt))
+ }
+ addLeg('实际走势',primaryColor,false)
+ if(meta.prev)addLeg('上周同日', '#94a3b8', true)
+ if(targetVal!=null)addLeg('目标参考线 '+fmtWatchVal(targetVal,meta), '#d97706', true)
+ if((w.actions||[]).length)addLeg('⚡ 改店动作', '#7c3aed', true)
+ if(points.some(p=>p.phase==='obs'&&p.val==null))addLeg('○ 待采集日（每日 08:35 自动点亮）', '#94a3b8', false)
 }
 function watchJump(id){
  const target=(board.watches||[]).find(w=>w.id===id)
@@ -1556,6 +1879,8 @@ function openCreateWatch(preset={},sourceTask=null){
   ['scope','监测门店',names,preset.scope||store||names[0]],
   ['platform','监测平台',['美团','淘宝闪购','双平台'],preset.platform||'美团'],
   ['category','问题大类（用于去重同问题预警）',watchCatOpts,preset.category||'orders_conv'],
+  ['focusMetric','主观察指标（折线图默认展示）',watchMetricOpts,preset.focusMetric||'newConv'],
+  ['targetValue','目标参考线数值（可选，例如新客转化填 13.03，图上画虚线）','number',preset.targetValue!=null&&preset.targetValue!==''?String(preset.targetValue):''],
   ['title','监测标题（简短明了）','text',preset.title||''],
   ['start','开始观察业务日（定期复查通常选今天，明早出结果）','date',preset.start||board.today],
   ['days','观察天数（定期复查填 1，长期观察填 2~30）','number',String(preset.days||(preset.kind==='scheduled'?1:7))],
@@ -1570,15 +1895,17 @@ function openCreateWatch(preset={},sourceTask=null){
  })
 }
 function openEditWatch(w){
- flow('调节监测任务 · '+w.scope,'可直接修改观察天数、关注问题或判断红线；延长天数后会自动恢复观察状态并重新计算更新倒计时。',{action:'更新监测',id:w.id},[
+ flow('调节监测任务 · '+w.scope,'可直接修改主观察指标、目标线、观察天数、关注问题或判断红线；延长天数后会自动恢复观察状态并重新计算更新倒计时。',{action:'更新监测',id:w.id},[
   ['kind','监测类型',watchKindOpts,w.kind],
   ['category','问题大类',watchCatOpts,w.category],
+  ['focusMetric','主观察指标（折线图默认展示）',watchMetricOpts,w.focusMetric||'orders'],
+  ['targetValue','目标参考线数值（可选，留空清除）','number',w.targetValue!=null?String(w.targetValue):''],
   ['title','监测标题','text',w.title],
   ['start','开始观察业务日','date',w.start],
   ['days','总观察天数（1~30）','number',String(w.days)],
   ['question','关注问题','area',w.question],
   ['condition','判断红线 / 动作条件（可选）','area',w.condition||''],
- ],()=>watchJump(w.id))
+ ],()=>{delete watchMetricChoice[w.id];watchJump(w.id)})
 }
 function openWatchAction(w){
  flow('登记线下动作 · '+w.scope,'记下你在观察中途实际改了什么（如上线新客券、调起送价或调推广），方便系统对照改前与改后表现。不会自动改店。',{action:'更新监测',id:w.id},[
@@ -1735,6 +2062,8 @@ function watchesBoard(b){
      node(det,'p',`${item.day.slice(5)} · ${item.platform} · ${plain(item.title)}：${plain(item.evidence)}`)
     }
    }
+
+   renderWatchTrend(card,w)
 
    if((w.daily||[]).length){
     const kg=node(card,'div','','watch-kpi-grid')
