@@ -26,6 +26,7 @@ const HUB_HASH_TABS = {
   "hub-activity": "活动",
   "hub-tasks": "协作",
   "hub-effects": "决策追踪",
+  "hub-bot": "BOT",
 };
 let isOwnerAccount = false;
 let ownerChecked = false;
@@ -33,7 +34,7 @@ let pendingHubStore = "";
 
 function isWorkspace() {
   const h = window.location.hash.replace("#", "");
-  return h === "hub-bot" || h === "skills" || Boolean(HUB_HASH_TABS[h]);
+  return h === "skills" || Boolean(HUB_HASH_TABS[h]);
 }
 
 function revealOwnerWorkspace() {
@@ -2563,7 +2564,7 @@ syncNavigationLabels();
 const loadedFrameSet = new WeakSet();
 
 function ensureSectionFramesLoaded(section) {
-  if (!section || (section.id === "hub-bot" && !isOwnerAccount)) return;
+  if (!section || (location.hash === "#hub-bot" && !isOwnerAccount)) return;
   section.querySelectorAll("iframe").forEach((frame) => {
     if (loadedFrameSet.has(frame)) return;
     loadedFrameSet.add(frame);
@@ -2638,7 +2639,7 @@ function activatePage() {
       } else link.removeAttribute("aria-current");
     });
   });
-  mainView?.classList.toggle("is-ai-workspace", isHubTab || activeHash === "skills" || activeHash === "hub-bot");
+  mainView?.classList.toggle("is-ai-workspace", isHubTab || activeHash === "skills");
   mainView?.classList.toggle("is-recap", activeHash === "business-recap");
   if (isHubTab) {
     const storeToOpen = pendingHubStore;

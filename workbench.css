@@ -1920,7 +1920,7 @@ h1, h2, h3, p {
 .workspace-switch a[aria-current] {background:var(--brand);color:#fff;box-shadow:0 2px 6px rgba(37,99,235,.28)}
 .topbar:has(.workspace-switch:not([hidden])) {justify-content:flex-start;gap:18px}
 .topbar:has(.workspace-switch:not([hidden])) .topbar-meta {margin-left:auto}
-.is-ai-workspace :is(#hub,#skills,#hub-bot) {padding-bottom:0}
+.is-ai-workspace :is(#hub,#skills) {padding-bottom:0}
 .is-ai-workspace .tool-page-frame {height:calc(100dvh - 88px);min-height:480px;margin:0;border:0;box-shadow:none;border-radius:0}
 .embedded-ai-panel {margin-top:4px}
 .embedded-ai-panel[hidden],#businessRecap[hidden] {display:none!important}

@@ -70,6 +70,6 @@
 
 ## 熊小小BOT 管理中心（一期）
 
-老板从左侧「AI 工作台 → 熊小小BOT」进入独立页 /operation-workbench/#hub-bot，也可从工作台顶部或 /operation-workbench/hub/#bot 进入。档案号按群独立生成，群名和可选的设备编号摘要仅供核对。未证实能取得稳定会话编号前，禁止按群名路由。仅手工登记和管理，群回调不能读取或写入档案。暂停关闭手工记录，恢复后需重开。归属错误先清除不应保留的内容，再归档并新建，禁止迁移旧记忆。档案、记录、操作日志在 hub.sqlite 独立表，不进经营记忆、工作背景或模型。删除不改写历史备份。
+老板从 AI 驾驶舱顶部最后一个标签「熊小小BOT」进入 /operation-workbench/#hub-bot，也可从工作台顶部或 /operation-workbench/hub/#bot 进入。档案号按群独立生成，群名和可选的设备编号摘要仅供核对。未证实能取得稳定会话编号前，禁止按群名路由。仅手工登记和管理，群回调不能读取或写入档案。暂停关闭手工记录，恢复后需重开。归属错误先清除不应保留的内容，再归档并新建，禁止迁移旧记忆。档案、记录、操作日志在 hub.sqlite 独立表，不进经营记忆、工作背景或模型。删除不改写历史备份。
 
 生产从干净 main 的 ~/.local/share/xiong-wecom-assistant/source 执行 zsh scripts/install_qwai_inbound_macmini.zsh --group-silent。先核对无在途任务。企微回调仅保存群标题、身份摘要和时间到 hub-private/bot-seen.sqlite，每次观察清理超过 30 天的旧线索。禁用全部群问答含测试群草稿，不删除原测试记录。私聊、回执和原有业务推送不变。更新机器人后须核对补丁仍生效，不能仅凭管理页状态认定桥接入口已同步。运行 python3 -m unittest test_bot_center 和 python3 test_bot_ui.py 验证临时数据，禁止向门店发测试消息。
