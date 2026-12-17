@@ -142,7 +142,7 @@ class Digest(unittest.TestCase):
         self.assertTrue(self.route(issue))
         self.assertFalse(self.route("结论：熊小小助手的手机端一小时内自动恢复了 3 次仍不正常，需要人看一下。"))
         self.assertFalse(self.route(issue))
-        self.assertFalse(self.route("结论：熊小小助手的手机端已恢复收消息。"))
+        self.assertFalse(self.route("结论：熊小小BOT的手机端已恢复收消息。"))
         self.assertTrue(self.route(issue))
 
     def test_closure_memory_parsing(self):

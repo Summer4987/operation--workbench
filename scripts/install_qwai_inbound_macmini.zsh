@@ -19,6 +19,10 @@ case "${1:-}" in
     message='Route verified owner-only conversations to the local operations hub'
     [[ -r "$project/wecom-assistant/hub.mjs" && -r "$HOME/Library/Application Support/xiong-operation/hub-release/ai-business-center/hub/dialogue.py" ]]
     ;;
+  --bot-name)
+    patch_name=bot_name
+    message='Use current WeCom name in phone and delivery alerts'
+    ;;
   --warehouse-file)
     patch_name=warehouse_file
     message='Allow one daily Excel attachment only in the external warehouse group'
@@ -43,6 +47,11 @@ patch_file="$project/scripts/qwai_patches/$patch_name.patch"
 [[ -r "$project/wecom-assistant/node_modules/exceljs/package.json" ]]
 launchctl print "$label" > /dev/null
 
+if [[ "$patch_name" == warehouse_file ]] && git -C "$robot" apply --reverse --check "$project/scripts/qwai_patches/bot_name.patch" 2>/dev/null; then
+  sed 's/熊小小助手/熊小小BOT/g' "$patch_file" | git -C "$robot" apply --reverse --check -
+  print -r -- "已安装 $patch_name"
+  exit 0
+fi
 if git -C "$robot" apply --reverse --check "$patch_file" 2>/dev/null; then
   print -r -- "已安装 $patch_name"
 else
@@ -53,4 +62,7 @@ else
     commit -m "$message"
 fi
 
+if [[ "$patch_name" == bot_name ]]; then
+  python3 "$project/scripts/qwai_bot_name.py" "$robot/working/wechat-knowledge-bridge/control"
+fi
 launchctl kickstart -k "$label"

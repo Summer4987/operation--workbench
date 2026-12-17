@@ -2199,7 +2199,7 @@ def _send_inventory_warning_items(warning_items: list[dict], source: str) -> dic
     queued = qwai_notify.send_text("inventory_warning", text)
     if queued and (qwai_notify.order_routing_active() or not qwai_notify.keep_legacy("inventory_warning")):
         _write_inventory_warning_log("sent", text)
-        return {"status": "sent", "warning_count": len(warning_items), "message": "库存预警汇总已交给熊小小助手推送。"}
+        return {"status": "sent", "warning_count": len(warning_items), "message": "库存预警汇总已交给熊小小BOT推送。"}
     webhook = _inventory_warning_webhook()
     if qwai_notify.order_routing_active() and webhook == os.environ.get("ORDER_NOTIFY_WEBHOOK", "").strip():
         _write_inventory_warning_log("failed", text)

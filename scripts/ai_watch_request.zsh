@@ -1,12 +1,12 @@
 #!/bin/zsh
-# 企微工作助手转来的值守请求：后台唤醒 Codex 处理，结果经工作助手私聊回报老板。
+# 企微熊小小BOT转来的值守请求：后台唤醒 Codex 处理，结果经熊小小BOT私聊回报老板。
 # 用法：AI_WATCH_REQUEST="<老板原话>" ai_watch_request.zsh
 # 自动模式：AI_WATCH_MODE=auto 由 scripts/ai_watch_auto.py 在定时任务失败时调用，结果发到“通知助手”群，
 #   规则另见 docs/AI_WATCH_AUTO.md；锁被占用时返回 75，调度器下一轮再试。
 # 规则见 docs/AI_WATCH_CHAT.md；与上午运营值守共用一把锁，同一时间只跑一个 Codex。
 # 聊天模式排队：锁被占用时按到达顺序排队（outputs/ai_watch/queue），轮到时自动开始并告知；
 #   “值守：不用了/算了/取消/没事了”取消最近一件还在排队的请求（已开始的不中途停止）。
-# AI_WATCH_ACK_STDOUT=1（熊小小助手调用）：第一句确认只打印到标准输出，由助手作为唯一回复发出，
+# AI_WATCH_ACK_STDOUT=1（熊小小BOT调用）：第一句确认只打印到标准输出，由助手作为唯一回复发出，
 #   不再另发“已交给值守”之类的重复/矛盾消息。
 set -uo pipefail
 zmodload zsh/datetime
@@ -26,7 +26,7 @@ PY="$ROOT/business-report-dashboard/.venv/bin/python"
 [[ -x "$PY" ]] || PY=/usr/bin/python3
 REQUEST="${AI_WATCH_REQUEST:-}"
 
-# 值守回复发回工作助手对话（老板在那里提的请求）；其它自动化通知走“通知助手”群。
+# 值守回复发回熊小小BOT对话（老板在那里提的请求）；其它自动化通知走“通知助手”群。
 # 自动模式的结果发到“通知助手”群（默认通道）。
 if [[ "$MODE" == auto ]]; then
   reply() { "$PY" "$ROOT/scripts/ops_notify.py" "【自动值守｜${AI_WATCH_TITLE:-定时任务}】

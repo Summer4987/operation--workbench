@@ -65,7 +65,7 @@ def classify(text, now: datetime | None = None):
         if re.search("已恢复|已修复|恢复正常|已完成补跑", text) and not re.search("未恢复|未完全恢复|未确认恢复|仍需人工|仍未|仍有|未解决|仍需处理", text):
             return "恢复", "", "值守" + task
         return "值守", text, "值守" + task
-    if "手机端" in head and "熊小小助手" in head:
+    if "手机端" in head and ("熊小小BOT" in head or "熊小小助手" in head):
         if re.search("仍没恢复|未恢复|仍未|仍不正常|无法|没有(?:正常)?恢复", text):
             return "手机", text, "手机离线"
         if re.search("已恢复|已正常收消息", head):

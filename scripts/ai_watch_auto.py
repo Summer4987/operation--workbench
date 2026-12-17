@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""自动值守调度：定时任务失败后自动唤醒 Mac mini 上的 Codex 排查处理，不需要老板在工作助手里喊。
+"""自动值守调度：定时任务失败后自动唤醒 Mac mini 上的 Codex 排查处理，不需要老板在熊小小BOT里喊。
 
 由 launchd `com.summer.operation.ai-watch-auto` 每 2 分钟运行一次。规则见 docs/AI_WATCH_AUTO.md。
 发现失败的来源：

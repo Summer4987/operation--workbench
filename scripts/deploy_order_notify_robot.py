@@ -1,4 +1,4 @@
-"""Deploy 熊小小助手 order-group delivery to the cloud daily-order and inventory-board services.
+"""Deploy 熊小小BOT order-group delivery to the cloud daily-order and inventory-board services.
 
 Run on the Mac mini from a checkout whose deployed files match GitHub main:
   python3 scripts/deploy_order_notify_robot.py            # preview only

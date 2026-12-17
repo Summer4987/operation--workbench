@@ -2,7 +2,7 @@
 """Mac mini 上 Codex 额度提醒：快用完、已用完时发到“通知助手”群，免得值守悄悄停了没人知道。
 
 额度数据来自 Codex 自己写的会话记录（~/.codex/sessions/**/rollout-*.jsonl 里的 rate_limits），
-AI 值守（ai_watch_request.zsh / morning_ai_watch.zsh）和熊小小助手的 Codex 问答用的是同一个账号，所以一处就能看全。
+AI 值守（ai_watch_request.zsh / morning_ai_watch.zsh）和熊小小BOT的 Codex 问答用的是同一个账号，所以一处就能看全。
 
 用法：
   codex_quota.py check              定时检查（launchd 每 30 分钟），到 80% / 90% / 用完各提醒一次
@@ -159,12 +159,12 @@ def message(level: str, name: str, used: float, resets_at: float, now: float) ->
     when = fmt_time(resets_at) if resets_at else "额度重置后"
     if level == "exhausted":
         head = "【Codex 额度已用完】"
-        conclusion = "Mac mini 上的 Codex 额度用完了：AI 值守（自动值守、上午值守、“值守：…”）和熊小小助手的 Codex 问答都会停，定时任务失败后没人自动接手。"
+        conclusion = "Mac mini 上的 Codex 额度用完了：AI 值守（自动值守、上午值守、“值守：…”）和熊小小BOT的 Codex 问答都会停，定时任务失败后没人自动接手。"
         reason = f"{name}已用 {used:.0f}%。" if used else "Codex 运行时返回“额度已用完”。"
         nxt = f"约 {when} 自动恢复；在那之前定时任务失败要人工处理。等不及可以在 ChatGPT 网页的设置→用量里购买额度或升级套餐。"
     else:
         head = "【Codex 额度快用完】" if level == "critical" else "【Codex 额度提醒】"
-        conclusion = f"Mac mini 上的 Codex {name}已用 {used:.0f}%，用完后 AI 值守和熊小小助手的 Codex 问答会停。"
+        conclusion = f"Mac mini 上的 Codex {name}已用 {used:.0f}%，用完后 AI 值守和熊小小BOT的 Codex 问答会停。"
         reason = "值守排障和助手问答都在消耗同一个账号的额度。"
         nxt = f"{when} 重置。这段时间少让值守做非必要的事；如果重置前可能用完，可提前在 ChatGPT 网页的设置→用量里买额度。"
     return "\n".join([head, f"结论：{conclusion}", f"原因：{reason}", f"下一步：{nxt}",

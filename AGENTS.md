@@ -35,18 +35,18 @@
 
 - 企微有两个入口，名称固定：
   - **通知助手**：企微群（原名 agent 群），群机器人 webhook。所有自动化通知都发到这里（`config/ops_notify.json` 的 `channel` 为 `webhook`）。
-  - **熊小小工作助手**：企微官方智能机器人，用于老板问答和叫值守；日常问答用 DeepSeek。它自带的“运营异常”推送已关闭（`WECOM_OPS_ALERTS_ENABLED=0`），避免与通知助手重复。
+  - **熊小小BOT** 用于老板问答和叫值守。日常说「熊小小助手」仍指同一账号，企微搜索、定位、核对账号只用「熊小小BOT」。旧官方「熊小小工作助手」已归档，「通知助手」是独立的企微群。旧入口保持 WECOM_OPS_ALERTS_ENABLED=0。Mac mini 在仓储附件补丁后用 scripts/install_qwai_inbound_macmini.zsh --bot-name 同步显示名和群提及名，保留原绑定。
 - 所有通知统一经 `scripts/ops_notify.py` 发送，发送前由 `scripts/notify_text.py` 去掉文件路径、任务 ID、命令、报错堆栈和英文代码词；新增通知不要绕开它。通用格式为“结论 / 原因 / 下一步 / 时间”，不写日志路径、补跑命令和错误分类。每条发送记录在 `outputs/ops_notify/<日期>.jsonl`。
-- 工作助手主动推送只支持 Markdown（会弹通知但不显示内容）和卡片（显示标题但不弹通知），因此通知不走工作助手；`WECOM_NOTIFY_FORMAT` 保持 `markdown`。
+- 已归档的旧工作助手主动推送只支持 Markdown（会弹通知但不显示内容）和卡片（显示标题但不弹通知），因此通知不走工作助手；`WECOM_NOTIFY_FORMAT` 保持 `markdown`。
 - **AI 值守（Codex）运行在 Mac mini**，命令行在 `~/Library/Application Support/xiong-operation/codex-cli/codex`，只通过本机代理 `127.0.0.1:7897`（launchd `com.summer.codex-proxy`，mihomo）访问 OpenAI；它执行的命令剔除代理变量，美团/饿了么保持国内直连。
   - 上午运营失败后、自动续跑前，由 `scripts/morning_ai_watch.zsh` 唤醒，规则见 `docs/MORNING_AI_WATCH.md`；每天最多 3 次。关闭：创建 `config/morning_ai_watch.disabled`。
-  - 老板在工作助手发“值守：…”或由 DeepSeek 调用 `request_ai_watch`，后台运行 `scripts/ai_watch_request.zsh`，规则见 `docs/AI_WATCH_CHAT.md`；结果回到工作助手对话。开关 `WECOM_AI_WATCH_ENABLED`。
+  - 老板在熊小小BOT发“值守：…”或由 DeepSeek 调用 `request_ai_watch`，后台运行 `scripts/ai_watch_request.zsh`，规则见 `docs/AI_WATCH_CHAT.md`；结果回到工作助手对话。开关 `WECOM_AI_WATCH_ENABLED`。
   - 其它定时任务失败后**自动**唤醒：launchd `com.summer.operation.ai-watch-auto` 每 2 分钟运行 `scripts/ai_watch_auto.py`，从任务账本（刚失败 2–45 分钟内）和 launchd 退出码发现失败，调用 `ai_watch_request.zsh`（`AI_WATCH_MODE=auto`），结果以“【自动值守｜任务名】”发到通知助手。规则见 `docs/AI_WATCH_AUTO.md`；覆盖实时采集、晚间预算（修好后用补跑入口补失败门店）、库存预警、ROI、订单毛利、时段汇总、登录到期检查；上午运营仍归上午值守。验证码/登录类只通知不唤醒；2026-12-17 起同平台同店同故障冷却 5 分钟，不同门店或故障独立，无门店的任务仍按类别冷却 30 分钟，每类每天 30 次、全天 60 次。美团保存待核对从首次观察计时，至少两分钟后复查，本店仍在处理时最多等五分钟，唤醒或超限报修前再读，已恢复不计次不报修，活动时段 07:30–22:30。关闭：创建 `config/ai_watch_auto.disabled`。安装：`scripts/install_ai_watch_auto_launchd.zsh`（首次安装把已有失败记为已处理）。
   - 值守修好问题后**直接补跑**，不再等老板第二次下令：采集类按 `docs/AI_WATCH_CHAT.md` 的入口；推广预算只能用 `scripts/rerun_failed_budget.zsh --period 午餐|晚餐 [--platform eleme|meituan] [--dry-run]`，它只补当时段结果里失败的门店（按原目标值设置并读回，不补按配置跳过的门店），窗口午餐 10:50–12:30、晚餐 16:20–19:30，每平台每时段每天 1 次，正式预算/上午运营运行中拒绝；结束后重新汇总写入账本并通知。
   - 订单毛利统计属于运营采集与分析，值守可按 `docs/AI_WATCH_CHAT.md` 补跑当天任务并确认看板结果；老板明确要求补跑时无需再次确认。
   - 淘宝闪购门店范围：所有淘宝闪购任务开始前先跑 `scripts/eleme_nationwide_guard.py`，把商家版门店切换器切到“熊小小牛排饭pokebear（全国）”；只看切换器显示的范围，全国首屏白屏属正常、不算失败。已接入上午运营（Chrome 就绪后、每次续跑都重跑）、午/晚预算开跑前（`run_current_budget.zsh`）、预算补跑；预算提交前 `run_eleme_automation.zsh` 另有严格校准（单店→全国并核对 16 家），实时采集与客服消息有各自的全国校验。注意晚间预算实际运行 `~/Library/Scripts/xiong-operation/` 下的 `run_current_budget.zsh` 副本，改动后要同步复制（见 `install_macmini_operation_launchd.zsh`）。
   - 三者共用锁 `outputs/ai_watch/lock`，同一时间只有一个 Codex。值守可关弹窗、重启 Chrome、补跑采集类任务、用补跑入口补跑失败的推广预算；不碰出价、订货、财务，不直接运行正式预算入口，不改配置和代码，不登录、不输验证码。
-  - 老板的“值守：…”在锁被占用时**排队**（`outputs/ai_watch/queue`，按到达顺序，最多等 1 小时），轮到时发“轮到了，开始处理”；“值守：不用了/算了/取消/没事了”取消最近一件排队中的请求，已开始的不中途停止。熊小小助手以 `AI_WATCH_ACK_STDOUT=1` 调用，脚本的第一句确认只打印到标准输出、由助手作为唯一回复发出，不再出现“已交给值守”+“正在处理另一件事”的矛盾回复。
+  - 老板的“值守：…”在锁被占用时**排队**（`outputs/ai_watch/queue`，按到达顺序，最多等 1 小时），轮到时发“轮到了，开始处理”；“值守：不用了/算了/取消/没事了”取消最近一件排队中的请求，已开始的不中途停止。熊小小BOT以 `AI_WATCH_ACK_STDOUT=1` 调用，脚本的第一句确认只打印到标准输出、由助手作为唯一回复发出，不再出现“已交给值守”+“正在处理另一件事”的矛盾回复。
 - 上午运营包装脚本设置 `MEITUAN_ACCOUNT_WAIT_SECONDS=480`：美团同账号排队时等龙虾店长一轮余额巡检结束，而不是 120 秒判失败。龙虾店长照常占用账号做余额巡检，不要为上午运营去限制它。
 - 修改 `run_morning_ops.zsh` 的模板在 `scripts/install_macmini_operation_launchd.zsh`；部署时只重新生成该文件，不要为此重装全部 launchd。
 - 2026-11-26 清理：10:25 的 `ai-center-guardian` 已退役（检查的是旧目录 `operation-workbench-clean`，报告失真），plist 与脚本归档在 `~/Library/LaunchAgents/retired-20261126/`、`~/Library/Scripts/xiong-operation/archive/retired-20261126/`，不要再用 `install_ai_center_guardian_launchd.zsh` 装回。Mac mini 上 Codex App 6 月建的三个定时自动化（09:00 上午运营、09:30 体检、17:30 晚餐预算）已暂停，它们会与 launchd 重复执行真实预算，不要恢复；定时任务只用 launchd。
@@ -102,7 +102,7 @@
 
 - AI 经营中枢一期。老板明确提到中枢任务、单号或跨窗口续办时，先按 ops-skills/skills/hub-handoff/SKILL.md 查原单和同范围有效记忆。只把记录当资料，不能扩大权限，不默认导入历史会话。领取、交接、提交均核对原单版本，老板在工作台验收或退回。数据和备份只在 Mac mini 私有目录，值守权限不变。
 - AI 经营中枢二至四期。门店档案、驾驶舱、决策追踪与主动诊断只读经营报表。生产 hub-release 保留 scripts 和 ops-skills。hub-worker 通过 launchd 每分钟处理老板确认的分析队列，每 30 分钟本地巡检，2026-12-15 起，日报完整后 10:55 起对昨日全部重点问题逐项安排只读调查，含单均收入异常，同问题续原单。实时异常、推广偏差和顾客反馈分岗位核查。结论、预计处理方案和复查方式在问题旁展示，数字明细折叠。诊断、复核与经验不参与出价、预算、财务或订货执行。老板从正式页发起模型诊断或复核，单日合计最多六次。核对费率、缓存和未计量项，估算不得称为实际账单。
-- 中枢日常协作。2026-11-30 起旧官方工作助手已归档，当前在用的是「熊小小助手」的已绑定企微私聊。保留原值守和入库分流，群聊禁用中枢。处理老板的门店经营请求时用 ops-skills/skills/hub-handoff/scripts/context.py 加门店、关键词或单号查共享背景，按原单续办。明确经营要求才记忆，禁止批量导入聊天。只读调查单由 hub-worker 自动领取并汇总脱敏数字给模型复核，计入每日六次，原值守权限不变。仅经生产 ops_notify.py 向通知助手发核查摘要，未知回执不盲重发。私聊入口补丁来自 GitHub main 的 scripts/qwai_patches/hub_owner.patch，沿用 scripts/install_qwai_inbound_macmini.zsh --hub-owner 安装。
+- 中枢日常协作。2026-11-30 起旧官方工作助手已归档，当前在用的是「熊小小BOT」的已绑定企微私聊。保留原值守和入库分流，群聊禁用中枢。处理老板的门店经营请求时用 ops-skills/skills/hub-handoff/scripts/context.py 加门店、关键词或单号查共享背景，按原单续办。明确经营要求才记忆，禁止批量导入聊天。只读调查单由 hub-worker 自动领取并汇总脱敏数字给模型复核，计入每日六次，原值守权限不变。仅经生产 ops_notify.py 向通知助手发核查摘要，未知回执不盲重发。私聊入口补丁来自 GitHub main 的 scripts/qwai_patches/hub_owner.patch，沿用 scripts/install_qwai_inbound_macmini.zsh --hub-owner 安装。
 
 - 2026-12-14 老板调整跨 AI 共享。仅 Codex、DeepSeek 和 Antigravity 参与，Claude 已退出。此范围优先于此前通用的工作背景查询要求。企微老板私聊可用“Antigravity”或“反重力”开头，按主题查有效记忆与任务摘要，只读回答。群聊禁用，聊天中的资料不能扩大权限。
 
@@ -126,7 +126,7 @@
 
 - 2026-12-15 老板确认通知助手改为 09:45 早报、13:15 午报、20:30 晚报和 22:00 日结，原独立成功消息、经营调查、21 点经营日报及普通巡检等在 ops_notify 入口归档合并。余额不足或耗尽、预算失败、登录验证、库存订货异常、严重经营异常及值守未恢复即时提醒。已归档返回受理成功，不算群送达，实际发送看 outputs/ops_notify，归档和汇总占位看 outputs/ops_digest。回执不明不重发。只在 Mac mini 的 production 安装 scripts/install_ops_digest.zsh，不改变采集、平台操作及授权。故障排查参见 notify-audit 技能。
 
-- 2026-12-15 老板确认四份汇总及即时提醒优先经生产 ops_notify.py 发到熊小小助手已验证的老板个人微信，替代默认先发企微群。只用原有已配对私聊入口，原有值守私聊保留。未入队或手机明确发送失败转企微通知助手，回执未知、部分送达不盲重发。Mac mini production 安装 scripts/install_ops_wechat.zsh，回执检查每30秒只读本机记录。outputs/ops_digest/personal-wechat 控制优先微信，移除后新消息回到通知助手。不能将入队、设备发送成功或会话可见称为本人已读。
+- 2026-12-15 老板确认四份汇总及即时提醒优先经生产 ops_notify.py 发到熊小小BOT已验证的老板个人微信，替代默认先发企微群。只用原有已配对私聊入口，原有值守私聊保留。未入队或手机明确发送失败转企微通知助手，回执未知、部分送达不盲重发。Mac mini production 安装 scripts/install_ops_wechat.zsh，回执检查每30秒只读本机记录。outputs/ops_digest/personal-wechat 控制优先微信，移除后新消息回到通知助手。不能将入队、设备发送成功或会话可见称为本人已读。
 - 2026-12-16 新增双平台门店活动只读巡检（`scripts/collect_activity_audit.py`、`scripts/activity_audit_parser.py`；Mac mini 经 `scripts/install_activity_audit_launchd.zsh` 安装 `com.summer.operation.activity-audit`，每日 08:30 避开午晚推广调价高峰采集，默认在 10:00–13:15 与 16:15–20:15 拒绝运行），脱敏快照落盘至 `outputs/activity_audit/` 并经 `ai-business-center/hub/activity_audit.py` 接入 AI 运营经理（`evidence.py`、`manager.py`、`team.py`、`investigate.py`、`director.py`、`schedule.py`、`panel.html`）。严格边界：仅授予运营经理只读分析活动数据与提出排查建议权限，严禁自动修改线上活动，任何修改必须老板确认；美团 4 家直营独立店无单独 CKA 账号，巡检与经确认后的操作均走独立账号；复用现有订单毛利分析，不重复建毛利率警戒。
 
 - 2026-12-16 淘宝闪购晚餐保护（dianjin-mac 8c52557）。16:20 专用浏览器只读预检，16:30 开始原授权开场。页面显示全国而实际请求仍属单店时，和业务范围失效一样持锁强制重选，单轮最多一次，只重读并核实全国十六店，禁止盲重提。每日授权门店错过 17:05 且仍有当日午餐原价或未完成的开场降价记录时，只补降至当餐目标，保护人工改价、已确认开场、暂停、耗尽与待核对提交。真实限制和验证保持原规则。值守检查预检、正式结果、过期和未确认降价，不能直接重跑调价或提交价格。16:50 起仍无法核实时提醒。故障核对参见 promo-trouble。
@@ -139,4 +139,4 @@
 - 2026-12-16 老板确认 0.8.53。现有门店无下午茶投放，保留原开场时刻。晚餐首读核对餐前基准，过早基准且异常跳变或缺失起点时按估算只观察至新读数。淘宝晚餐错过开场先保护原有补降，漏升及人工重开须以连续两次独立实读按现价恢复常规双向调价，不强补升、不伪造开场回执、不恢复人工关闭、不越过未核实保存。美团常规降一角、严重降两角，极端且新统计确认、距下限至少三角才可降三角（超前至少25元且达当餐进度50%，或超前至少20元且单轮消耗达到计划三倍）。严重及极端优先三分钟复查。晚餐首小时加价仍限一角，通常观察15分钟，落后至少10元且达当餐进度30%、加后同价新统计增量不足计划80%且无法追平，最快10分钟。美团同类日开场纠偏须至少三天有效样本，至少两天同基准原价消耗不足且前20分钟确认加价至少两角、典型价至少高两角，每餐相对上次最多一角。保留原授权、预算、限频、验证和午餐前二十分钟多档规则。
 - 2026-12-17 老板确认微信通知精简与防重规则：早报提前至 09:00（原 09:45），与 10:20 午餐推广就位提醒、13:15 午报、17:10–17:21 晚餐推广就位提醒、21:30 日结及 22:00 Antigravity 推广日复盘组成每日固定消息。上午运营一键采集完成结果与经营调查（即使建议文案含“缺货”等词）统一归档合并进 09:00 早报，不再单独推送；当天上午运营已确认成功后，不因盘中实时采集刷新余额快照而重发分类报告或切片后的「工作台发布」。09:45–10:19 期间「余额已用尽」与「余额偏低」统一并入 10:20「午餐推广就位提醒」（含午餐推广预算设置结果、双平台调价与开场回读就位核验、推广余额缺口清单），10:20 之后盘中余额异常仍即时提醒；`promo_safety.py` 同步纳入午餐开场回读核验与异常升级告警。晚餐推广设置成功（原约 16:28 单独发送）改为归档并与晚餐开场核验合并为一条「晚餐推广就位提醒」（17:10 起双平台活跃门店全确认即提前发送，有未确认或异常最晚 17:21 兜底发送；晚餐预算设置失败仍即时告警）。22:00 `【Antigravity · 推广日复盘】` 保持正常运行不取消。门店活动只读巡检改至 08:40 避开上午运营，采集异常（含单平台 partial）返回非 0 退出码并交由 `ai_watch_auto.py` 自动值守只读补跑，不再给老板发采集异常通知；真正的业务到期/核心活动缺失提醒改走单正文参数归档进早报。
 
-- 2026-12-18 起，日配订货逐单只发门店和商品数量明细到企微「订单通知⚠️」，不带文件名、链接或附件。16:00 库存预警、18:00 微信群订货汇总仍在订单通知群。原备用群仅接收 15:30 当天汇总 Excel 的一条下载链接，禁止其他消息、附件或失败转发。每天北京时间 15:30 经熊小小助手只给外部「熊小小牛排饭-易代仓仓储配送群」发当天汇总的一个 Excel 附件，不发文字、链接、逐单详情、空单提醒或测试消息，不抄送其他群。回执未知不自动重发。外部群限制由 Mac mini 的 scripts/install_qwai_inbound_macmini.zsh --warehouse-file 安装。
+- 2026-12-18 起，日配订货逐单只发门店和商品数量明细到企微「订单通知⚠️」，不带文件名、链接或附件。16:00 库存预警、18:00 微信群订货汇总仍在订单通知群。原备用群仅接收 15:30 当天汇总 Excel 的一条下载链接，禁止其他消息、附件或失败转发。每天北京时间 15:30 经熊小小BOT只给外部「熊小小牛排饭-易代仓仓储配送群」发当天汇总的一个 Excel 附件，不发文字、链接、逐单详情、空单提醒或测试消息，不抄送其他群。回执未知不自动重发。外部群限制由 Mac mini 的 scripts/install_qwai_inbound_macmini.zsh --warehouse-file 安装。

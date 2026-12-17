@@ -1,0 +1,56 @@
+diff --git a/apps/wechat-knowledge-bridge/phone_watchdog.py b/apps/wechat-knowledge-bridge/phone_watchdog.py
+--- a/apps/wechat-knowledge-bridge/phone_watchdog.py
++++ b/apps/wechat-knowledge-bridge/phone_watchdog.py
+@@ -1,2 +1,2 @@
+-"""Phone-side watchdog for 智企微行 (the Android app that reads WeCom for 熊小小助手).
++"""Phone-side watchdog for 智企微行 (the Android app that reads WeCom for 熊小小BOT).
+
+@@ -167,3 +167,3 @@
+     if len(history) >= 3:
+-        notify_once(state, 'gave_up', '结论：熊小小助手的手机端一小时内自动恢复了 3 次仍不正常，需要人看一下。\n'
++        notify_once(state, 'gave_up', '结论：熊小小BOT的手机端一小时内自动恢复了 3 次仍不正常，需要人看一下。\n'
+                     '原因：' + reason + '\n下一步：请看一下 Mac mini 旁边的安卓手机（智企微行、企业微信是否打开，屏幕是否亮着）。')
+@@ -175,6 +175,6 @@
+     how = '已自动唤醒'
+-    if not (pid and kick('【熊小小助手】手机端刚才卡住了，正在自动恢复。') and worker_alive(pid)):
++    if not (pid and kick('【熊小小BOT】手机端刚才卡住了，正在自动恢复。') and worker_alive(pid)):
+         pid = start_apps()
+         time.sleep(10)
+-        kick('【熊小小助手】手机端已自动重启，继续收消息。')
++        kick('【熊小小BOT】手机端已自动重启，继续收消息。')
+         how = '已自动重启智企微行'
+@@ -183,3 +183,3 @@
+             log('recovery FAILED, pid', pid, 'reason:', reason)
+-            notify('结论：熊小小助手的手机端卡住了，自动重启后仍没恢复。\n原因：' + reason + '\n'
++            notify('结论：熊小小BOT的手机端卡住了，自动重启后仍没恢复。\n原因：' + reason + '\n'
+                    '下一步：看门程序 10 分钟后再试；也可以看一下 Mac mini 旁边的安卓手机。')
+@@ -188,3 +188,3 @@
+     log('recovered (' + how + '), pid', pid, 'reason:', reason)
+-    notify('结论：熊小小助手的手机端卡住了，' + how + '，已恢复收消息。\n原因：' + reason + '\n'
++    notify('结论：熊小小BOT的手机端卡住了，' + how + '，已恢复收消息。\n原因：' + reason + '\n'
+            '下一步：无需处理；如果你刚才发过消息，它会在几分钟内补读并回复。')
+@@ -197,4 +197,4 @@
+     if code != 0 or 'device' not in devices:
+-        notify_once(state, 'no_device', '结论：Mac mini 连不上熊小小助手用的安卓手机。\n原因：USB 连接断开或手机关机。\n'
+-                    '下一步：请检查手机电量和数据线；修好前熊小小助手收不到也发不出企业微信消息。')
++        notify_once(state, 'no_device', '结论：Mac mini 连不上熊小小BOT用的安卓手机。\n原因：USB 连接断开或手机关机。\n'
++                    '下一步：请检查手机电量和数据线；修好前熊小小BOT收不到也发不出企业微信消息。')
+         save_state(state)
+@@ -242,3 +242,3 @@
+     time.sleep(10)
+-    kick('【熊小小助手】手机已完成每周例行重启，继续收消息。')
++    kick('【熊小小BOT】手机已完成每周例行重启，继续收消息。')
+     state.update(pid=pid, pid_seen=time.time())
+@@ -246,3 +246,3 @@
+     if not (pid and worker_alive(pid, wait=120)):
+-        notify('结论：每周例行重启手机后，熊小小助手的手机端没有正常恢复。\n原因：重启后智企微行没有开始工作。\n'
++        notify('结论：每周例行重启手机后，熊小小BOT的手机端没有正常恢复。\n原因：重启后智企微行没有开始工作。\n'
+                '下一步：看门程序会继续自动重试；早上请留意它是否回复消息。')
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+@@ -269,3 +269,3 @@
+                 reason = '手机未确认附件发送成功。'
+-            ok = alert('结论：熊小小助手发往「' + item['target'] + '」的' + describe_body(item['body']) + outcome + '。\n'
++            ok = alert('结论：熊小小BOT发往「' + item['target'] + '」的' + describe_body(item['body']) + outcome + '。\n'
+                        '原因：' + reason + '\n'

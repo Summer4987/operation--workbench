@@ -1,4 +1,4 @@
-"""Optional delivery through the 熊小小助手 WeCom account (phone robot on the Mac mini).
+"""Optional delivery through the 熊小小BOT WeCom account (phone robot on the Mac mini).
 
 The Mac mini exposes a local relay that is tunnelled to this server's loopback
 (QWAI_NOTIFY_URL, e.g. http://127.0.0.1:28877). The relay queues the text or file

@@ -73,7 +73,7 @@ async function handle(frame){
   let text=body.text?.content||body.voice?.content||'';
   if(!access.authorize(body)){
     if(access.pair(body,text)) {update({paired:true});await sendText(frame,stream,'绑定成功，业务查询仅向你开放。\n'+HELP);}
-    else await sendText(frame,stream,body.chattype==='group'?'工作助手目前仅在绑定账号的私聊中提供服务。':'请使用管理员提供的“绑定 绑定码”完成首次绑定。');
+    else await sendText(frame,stream,body.chattype==='group'?'熊小小BOT目前仅在绑定账号的私聊中提供服务。':'请使用管理员提供的“绑定 绑定码”完成首次绑定。');
     return;
   }
   const key=sessionKey(body);
@@ -132,7 +132,7 @@ if(mode==='--smoke'){
   client.connect();
 }else{
   client.on('message',frame=>handle(frame).catch(()=>update({errors:status.errors+1,last_error:'消息回复失败'})));
-  client.on('event.enter_chat',frame=>client.replyWelcome(frame,{msgtype:'text',text:{content:'你好，我是熊小小工作助手。完成私聊绑定后可查询经营、订货，整理聊天和生成Excel。'}}).catch(()=>{}));
+  client.on('event.enter_chat',frame=>client.replyWelcome(frame,{msgtype:'text',text:{content:'你好，我是熊小小BOT。完成私聊绑定后可查询经营、订货，整理聊天和生成Excel。'}}).catch(()=>{}));
   const adminToken=operatorToken();
   const server=http.createServer(async(req,res)=>{
     // 可选：经助手私聊推送通知（默认通知走“通知助手”群机器人）；不占用对话忙碌锁。

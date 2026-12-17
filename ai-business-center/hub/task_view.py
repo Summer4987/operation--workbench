@@ -239,7 +239,7 @@ def summary(t):
         if t.get('verification'):
             return t['verification']
         if t['title']=='企微手机端新版私聊收发验证' and t['status']=='待领取':
-            return '服务端已通过测试。还需用手机给熊小小工作助手发「接通情况」，看能否收到回复。'
+            return '服务端已通过测试。还需用手机给熊小小BOT发「接通情况」，看能否收到回复。'
         return ''
     if t['status']=='待领取':
         goal=t.get('goal','')

@@ -14,6 +14,7 @@ from memory import ROOT
 DAY = dt.timedelta(days=1)
 
 NOISE_SOURCES = (
+    "熊小小BOT",
     "熊小小助手",
     "熊小小工作助手",
     "通知助手",

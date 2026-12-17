@@ -22,6 +22,10 @@ def _seed_inbox(root: Path, scan_id: str, stamp: str, summary: dict, chats=None)
 
 
 class BriefTests(TestCase):
+    def test_bot_sources(self):
+        for name in ("熊小小BOT", "熊小小助手"):
+            self.assertTrue(store.is_noise_source(name + " 熊小小"))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
