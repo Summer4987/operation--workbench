@@ -15,7 +15,7 @@ fi
 
 ssh "${SSH_OPTS[@]}" "$SERVER" "mkdir -p \"$(dirname "$REMOTE_SCRIPT")\""
 
-ssh "${SSH_OPTS[@]}" "$SERVER" "cat > '$REMOTE_SCRIPT'" <<'REMOTE_SCRIPT_EOF'
+ssh "${SSH_OPTS[@]}" "$SERVER" "cat > '$REMOTE_SCRIPT.new'" <<'REMOTE_SCRIPT_EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -24,10 +24,12 @@ RAW_BASE="${OPERATION_GITHUB_RAW_BASE:-https://raw.githubusercontent.com/Summer4
 COMMIT_API="${OPERATION_GITHUB_BRANCH_REF:-https://api.github.com/repos/Summer4987/operation--workbench/commits/main}"
 STATE_DIR="${OPERATION_GITHUB_UI_STATE_DIR:-/home/ubuntu/.operation-workbench}"
 LOG_FILE="${OPERATION_GITHUB_UI_DEPLOY_LOG:-/home/ubuntu/operation-ui-github-deploy.log}"
-FILES=(index.html workbench.css workbench.js account-session.js)
+FILES=(workbench.css workbench.js index.html)
 
 mkdir -p "$STATE_DIR"
 touch "$LOG_FILE"
+exec 9>"$STATE_DIR/github-ui.lock"
+flock -n 9 || exit 0
 
 latest_sha="$(
   python3 - "$COMMIT_API" <<'PY'
@@ -43,6 +45,11 @@ print(payload["sha"])
 PY
 )"
 
+# Resolve main only once. Branch URLs can serve different cached commits per file.
+[[ "$latest_sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+RAW_BASE="${RAW_BASE%/}"
+[[ "$RAW_BASE" == */main ]] || exit 1
+RAW_BASE="${RAW_BASE%/main}/$latest_sha"
 state_file="$STATE_DIR/github-ui.sha"
 current_sha=""
 if [[ -f "$state_file" ]]; then
@@ -53,14 +60,14 @@ if [[ "$latest_sha" == "$current_sha" ]]; then
   exit 0
 fi
 
-tmp_dir="$(mktemp -d)"
+tmp_dir="$(mktemp -d "$REMOTE_DIR/.github-ui.XXXXXXXX")"
 cleanup() {
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
 
 for file in "${FILES[@]}"; do
-  curl -fsSL --connect-timeout 10 --max-time 30 "$RAW_BASE/$file" -o "$tmp_dir/$file"
+  curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 "$RAW_BASE/$file" -o "$tmp_dir/$file"
   test -s "$tmp_dir/$file"
 done
 
@@ -72,22 +79,25 @@ from pathlib import Path
 path = Path(sys.argv[1])
 version = sys.argv[2]
 html = path.read_text(encoding="utf-8")
-for name in ("workbench-data.js", "workbench.js"):
+for name in ("workbench-data.js", "workbench.js", "workbench.css"):
     html = re.sub(rf'(\./{re.escape(name)}\?v=)[^"]+', rf'\g<1>{version}', html)
 path.write_text(html, encoding="utf-8")
 PY
 
 for file in "${FILES[@]}"; do
-  cp "$tmp_dir/$file" "$REMOTE_DIR/$file"
-  chmod 644 "$REMOTE_DIR/$file"
+  chmod 644 "$tmp_dir/$file"
+  mv -f "$tmp_dir/$file" "$REMOTE_DIR/$file"
 done
 
-find "$REMOTE_DIR" -maxdepth 1 -type d -exec chmod 755 {} +
 printf '%s' "$latest_sha" > "$state_file"
 date '+%F %T github ui deployed '"$latest_sha" >> "$LOG_FILE"
 REMOTE_SCRIPT_EOF
 
-ssh "${SSH_OPTS[@]}" "$SERVER" "chmod +x '$REMOTE_SCRIPT' && OPERATION_CLOUD_REMOTE_DIR='$REMOTE_DIR' OPERATION_GITHUB_RAW_BASE='$REPO_RAW_BASE' OPERATION_GITHUB_BRANCH_REF='$REPO_BRANCH_REF' OPERATION_GITHUB_UI_DEPLOY_LOG='$LOG_FILE' '$REMOTE_SCRIPT'"
+ssh "${SSH_OPTS[@]}" "$SERVER" "bash -n '$REMOTE_SCRIPT.new' && chmod +x '$REMOTE_SCRIPT.new' && mv -f '$REMOTE_SCRIPT.new' '$REMOTE_SCRIPT'"
+if [[ "${1:-}" == "--update-only" ]]; then
+  exit 0
+fi
+ssh "${SSH_OPTS[@]}" "$SERVER" "OPERATION_CLOUD_REMOTE_DIR='$REMOTE_DIR' OPERATION_GITHUB_RAW_BASE='$REPO_RAW_BASE' OPERATION_GITHUB_BRANCH_REF='$REPO_BRANCH_REF' OPERATION_GITHUB_UI_DEPLOY_LOG='$LOG_FILE' '$REMOTE_SCRIPT'"
 
 cron_line="* * * * * OPERATION_CLOUD_REMOTE_DIR='$REMOTE_DIR' OPERATION_GITHUB_RAW_BASE='$REPO_RAW_BASE' OPERATION_GITHUB_BRANCH_REF='$REPO_BRANCH_REF' OPERATION_GITHUB_UI_DEPLOY_LOG='$LOG_FILE' '$REMOTE_SCRIPT' >/dev/null 2>&1"
 ssh "${SSH_OPTS[@]}" "$SERVER" "(crontab -l 2>/dev/null | grep -v \"deploy-operation-ui-from-github.sh\"; printf '%s\n' \"$cron_line\") | crontab -"
