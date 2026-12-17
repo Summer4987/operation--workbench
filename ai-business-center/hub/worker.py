@@ -8,6 +8,8 @@ from datetime import datetime,timedelta
 import hub
 import investigate
 import center
+import recap_priority
+import insights as ix
 import evolution
 import team
 import director
@@ -27,6 +29,7 @@ def work(db,force=False):
     dispatch.process(db,PRODUCTION,stamp)
     board=center.read(db,'board',{})
     pending=(not board.get('storeSeries')
+             or board.get('recapPriorities')!=recap_priority.load(PRODUCTION,stamp[:10],ix.STORES)
              or (not board.get('issues')
                  and (any('analysis' not in a for a in board.get('alerts',[]))
                       or (stamp[11:16]>=center.AUTO_ASSIGN_AT and any('task' not in a for a in board.get('alerts',[]))))))

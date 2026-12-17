@@ -16,7 +16,7 @@ CHECKS=['核对当日营业与缺货时段','对照曝光来源和推广覆盖�
         '核对成本模板、异常订单和优惠承担','核对低分评价中的商品和履约问题']
 METRICS={'orders':'订单','income':'收入','impressions':'曝光','visit_conversion':'进店率',
          'order_conversion':'下单率','profit':'订单毛利','spend':'推广花费','roi':'估算投入产出比','promo_visits':'推广进店','negative':'样本差评'}
-CODES={'conversion','orders','ticket','profit','review','snapshot'}
+CODES={'recap','conversion','orders','ticket','profit','review','snapshot'}
 
 
 def fmt(n):
@@ -135,10 +135,28 @@ def claim(db,h):
     found=[]
     with db:
         db.execute('BEGIN IMMEDIATE')
+        board=center.read(db,'board',{})
         for t in reversed(h.latest(db)):
             if (t.get('signal') not in CODES or t['scope'] not in ix.STORES or
                 t['title'].split(' · ')[0] not in ix.PLATFORMS or not t.get('observed')):
                 continue
+            if t['signal']=='recap' and not t.get('feedback'):
+                if (not board.get('issues') and board.get('day')==t['observed'] and
+                        any(x['store']==t['scope'] and x.get('closed') for x in board.get('profiles',[]))):
+                    if t['status']=='待领取':
+                        t=h.change(db,dict(id=t['id'],rev=t['rev'],action='领取',actor=dialogue.ACTOR))
+                    if t['status']=='进行中' and t['holder']==dialogue.ACTOR:
+                        h.change(db,dict(id=t['id'],rev=t['rev'],action='提交',actor=dialogue.ACTOR,
+                                         delivery='完整日报确认双平台全天零单，按暂停营业处理，排除经营异常。'))
+                    continue
+                if (board.get('issues') or board.get('day','')<t['observed'] or
+                    (board.get('day')==t['observed'] and
+                     not any(a.get('task')==t['id'] for a in board.get('alerts',[])))):
+                    if t['status']=='待领取':
+                        r=h.change(db,dict(id=t['id'],rev=t['rev'],action='领取',actor=dialogue.ACTOR))
+                        h.change(db,dict(id=r['id'],rev=r['rev'],action='进度',actor=dialogue.ACTOR,
+                                         progress=t['goal'],next='等待完整日报，核对双平台订单、进店和下单率。'))
+                    continue
             if t['status'] in ('待领取','待修改'):
                 t=h.change(db,dict(id=t['id'],rev=t['rev'],action='领取',actor=dialogue.ACTOR))
             if t['status']=='进行中' and t['holder']==dialogue.ACTOR:

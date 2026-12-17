@@ -49,6 +49,43 @@ class TestCenter(unittest.TestCase):
         self.api('追踪异常',alert=self.b['alerts'][0])
         self.assertEqual(len(self.api('列表')),2)
 
+    def test_recap_priority(self):
+        import json, investigate, team
+        source=self.root.parent/'production'
+        path=source/'outputs/business_recap/latest.json'
+        path.parent.mkdir(parents=True)
+        stamp=self.b['updated']
+        day=self.b['day']
+        def report(d,period,name):
+            return dict(day=d,period=period,stores=[dict(store='望京',diff=8),dict(store='望京',diff=None),
+                dict(store=name,diff=-3,parts=[dict(platform='美团',diff=-4),dict(platform='淘宝闪购',diff=1)])])
+        reports=[report(day,'全天','清河'),report(day,'午间','清河'),report(day,'晚间','望京')]
+        path.write_text(json.dumps(dict(reports=reports)))
+        with closing(hub.connect(self.root)) as db:
+            for _ in range(2):
+                with db:
+                    b=center.refresh(db,source,hub,stamp,['望京','清河'])
+                self.assertEqual(len(hub.latest(db)),3)
+                self.assertEqual(len(b['alerts']),3)
+                a=next(a for a in b['alerts'] if a['store']=='清河')
+                self.assertEqual(a['platform'],'美团')
+                self.assertIn('午间',a['evidence'])
+                self.assertIn(a['task'],center.read(db,'manager'))
+            investigate.finish(db,hub,investigate.claim(db,hub),source,None)
+            self.assertEqual(hub.history(db,a['task'])[0]['status'],'待验收')
+            reports.append(report(stamp[:10],'午间','清河'))
+            path.write_text(json.dumps(dict(reports=reports)))
+            with db:
+                center.refresh(db,source,hub,stamp,['望京','清河'])
+            self.assertEqual(len(investigate.claim(db,hub)),0)
+            quick=next(t for t in hub.latest(db) if t['observed']==stamp[:10])
+            self.assertEqual(quick['status'],'进行中')
+            self.assertFalse(team.overdue([quick],stamp[:10]+'T22:00:00+08:00'))
+            with db:
+                center.write(db,'board',dict(day=quick['observed'],alerts=[dict(task=quick['id'])]))
+            self.assertIn(quick['id'],[t['id'] for t in investigate.claim(db,hub)])
+            self.assertEqual(len(hub.latest(db)),4)
+
     def test_track(self):
         d=self.api('记录决策',title='试点',reason='测试',goal='观察',scope='望京',platform='双平台',control='清河',
                    metric='orders',days='3',start=ix.shift(self.b['day'],-2))

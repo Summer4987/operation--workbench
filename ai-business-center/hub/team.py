@@ -302,6 +302,9 @@ def overdue(tasks,stamp):
     limits={'待领取':24,'进行中':24,'待接手':12,'待修改':24,'待验收':48}
     result=[]
     for t in tasks:
+        if (t.get('signal')=='recap' and t['status'] in ('待领取','进行中') and
+                stamp[:16]<ix.shift(t['observed'],1)+'T09:35'):
+            continue  # The full-day report is not due during the quick-report window.
         limit=limits.get(t['status'])
         if t.get('signal') and t['status'] in ('待领取','进行中'):
             limit=1

@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 import insights as ix
 import store_advisor
+import recap_priority
 
 
 def schema(db):
@@ -27,9 +28,15 @@ def assess(decisions,rows,day):
 
 
 def create_alert(db,item,h,auto):
+    if item.get('recap') or item['code']=='recap':
+        for r in h.latest(db):
+            if (r.get('observed')==item['day'] and r['scope']==item['store'] and
+                    (r.get('signal')=='recap' or (r.get('signal') in ('orders','conversion')
+                     and r['title'].startswith(item['platform']+' · ')))):
+                return r
     title=item['platform']+' · '+item['title']
     records=[r for r in h.latest(db) if r['kind']=='task' and r['scope']==item['store']
-             and (r['title']==title or (r.get('signal')==item['code'] and r['title'].startswith(item['platform']+' · ')))]
+             and (r['title']==title or (item['code']!='recap' and r.get('signal')==item['code'] and r['title'].startswith(item['platform']+' · ')))]
     for r in records:
         if r['status']!='已验收' or r.get('observed')==item['day']:
             return r
@@ -44,6 +51,10 @@ AUTO_ASSIGN_AT='08:35'
 def refresh(db,root,h,stamp,stores=ix.STORES):
     day=ix.shift(stamp[:10],-1)
     board,rows=ix.build(root,day,stores)
+    priorities=recap_priority.load(root,stamp[:10],stores)
+    board['recapPriorities']=priorities
+    recap_priority.merge(board,rows,priorities)
+    board['alerts'].sort(key=lambda a:-a['priority'])
     board['storeSeries']=store_advisor.collect_store_series(root,rows,day,stores)
     board['updated']=stamp
     board['calls']=ix.imports(root,stamp[:10])
@@ -57,6 +68,9 @@ def refresh(db,root,h,stamp,stores=ix.STORES):
     decisions=read(db,'decisions',[])
     assess(decisions,rows,day)
     write(db,'decisions',decisions)
+    for item in priorities:
+        if item['day']==stamp[:10]:
+            create_alert(db,item,h,True)
     if assign:
         for a in board['alerts']:
             a['task']=create_alert(db,a,h,True)['id']
