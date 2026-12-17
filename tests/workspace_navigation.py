@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         return route.fulfill(status=404, body='{}')
 
     b = pw.chromium.launch()
-    # 1. Verify Owner unified 7-tab navigation + embedded AI panels + no double nav bar (desktop + mobile)
+    # 1. Verify Owner unified 6-tab navigation + embedded AI panels + no double nav bar (desktop + mobile)
     for width in (1440, 390):
         is_owner['val'] = True
         p = b.new_page(viewport={'width': width, 'height': 860})
@@ -59,15 +59,22 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert not reports, reports
         assert f.locator('body').evaluate('e=>e.scrollWidth<=innerWidth')
 
-        p.locator('.workspace-switch a[href="#hub-bot"]').click()
-        f.locator('body.bot-inline #botDesk:visible').wait_for()
-        f.get_by_text('最近 30 天的群身份线索').wait_for()
-        assert f.locator('main').is_hidden()
-        assert f.locator('#botDesk').evaluate('e=>e.scrollWidth<=innerWidth')
+        assert not p.locator('.workspace-switch a[href="#hub-bot"]').count()
+        if width < 600:
+            p.locator('#menuToggleBtn').click()
+        p.locator('[data-nav-group="ai-workbench"] a[href="#hub-bot"]').click()
+        bot=p.frame_locator('#hub-bot iframe')
+        bot.locator('body.bot-inline #botDesk:visible').wait_for()
+        bot.get_by_text('最近 30 天的群身份线索').wait_for()
+        assert p.locator('#hub').is_hidden() and p.locator('.workspace-switch').first.is_hidden()
+        assert p.locator('.nav a.active').first.get_attribute('href')=='#hub-bot'
+        bot.locator('#botGuide summary').click()
+        bot.locator('#botGuide ol:visible').wait_for()
+        assert bot.locator('#botDesk').evaluate('e=>e.scrollWidth<=innerWidth')
         p.reload()
-        f.locator('body.bot-inline #botDesk:visible').wait_for()
-        p.locator('.workspace-switch a[href="#hub-stores"]').click()
-        f.locator('#botDesk').wait_for(state='hidden')
+        bot.locator('body.bot-inline #botDesk:visible').wait_for()
+        p.goto(base+'#hub-stores')
+        p.locator('#hub-bot').wait_for(state='hidden')
         f.locator('#business:visible').wait_for()
         # Switch across unified tabs from top bar
         for href, sec_id in [
@@ -131,6 +138,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert p.locator('#homeAiLive').is_hidden()
     assert p.locator('a[href="#skills"]').is_hidden()
     assert p.locator('a[href="#hub-bot"]').is_hidden()
+    p.goto('https://demo.invalid/operation-workbench/#hub-bot')
+    p.wait_for_url('**/#home')
+    assert not p.locator('#hub-bot iframe').get_attribute('src')
     print('non-owner isolation OK')
     p.close()
     b.close()

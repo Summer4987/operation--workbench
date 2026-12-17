@@ -1022,7 +1022,6 @@ function draw(){
   const th=node(b,'div','','section-head')
   node(th,'h2','工具仓库 · AI 技能、对账与系统维护')
   sub(th,'低频工具与后台核对统一收纳在这里，日常看数决策只需看顶部导航。')
-  button(th,'熊小小BOT 管理中心',()=>$('botOpen').click())
   skillsPanel(b)
   const book=fold(b,'补资料和对账',ledgerOpen)
   book.id='ledger';book.classList.add('utility-fold')
