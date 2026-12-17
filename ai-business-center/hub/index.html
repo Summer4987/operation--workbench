@@ -393,7 +393,7 @@ function senderName(x){
  if(x.action==='更正补答')return 'AI 复核更正'
  return x.actor||'系统'
 }
-function renderChatTask(d,history,packet,brief,watchSuggestion,activeWatch){
+function renderChatTask(d,history,packet,brief,watchSuggestion,activeWatch,approvalSuggestion){
  const r=history[0]
  const chron=[...history].reverse()
  const follow=director.queue?.find(x=>x.id===r.id)
@@ -603,6 +603,32 @@ function renderChatTask(d,history,packet,brief,watchSuggestion,activeWatch){
   button(sRow,'修改参数再转入',()=>openCreateWatch(watchSuggestion,r))
  }
 
+ if(approvalSuggestion&&r.status!=='已验收'&&typeof openCreateApproval==='function'){
+  const ac=node(d,'div','','watch-suggest-card approval-suggest-card')
+  const ah=node(ac,'div','','watch-suggest-head')
+  node(ah,'strong','检测到可落地的受控执行建议：'+approvalSuggestion.kindLabel)
+  node(ah,'span','风险·'+approvalSuggestion.riskLevel+' · '+approvalSuggestion.payload.scope+' · '+approvalSuggestion.payload.platform,approvalSuggestion.riskLevel==='高'?'tag danger':approvalSuggestion.riskLevel==='中'?'tag gold':'tag ok')
+  node(ac,'div',`${approvalSuggestion.summary}（仅生成待审批单，需你在「执行与观察 › 审批执行」核对批准后才生效，不会跳过确认直接改店）`,'watch-suggest-meta')
+  const aRow=node(ac,'div','','row')
+  if(approvalSuggestion.ready){
+   const aQuick=button(aRow,'一键生成审批单',async()=>{
+    aQuick.disabled=true;aQuick.textContent='生成中…'
+    try{
+     const res=await api({action:'提交审批',...approvalSuggestion.payload})
+     await refresh(r.id,false)
+     $('alert').textContent=`已生成审批单 ${res.id}（${res.diffSummary}），请前往「执行与观察 › 审批执行」核对批准。`
+     if(typeof approvalJump==='function')approvalJump(res.id)
+    }catch(err){
+     $('alert').textContent=err.message
+     aQuick.disabled=false;aQuick.textContent='一键生成审批单'
+    }
+   },'primary')
+   button(aRow,'修改参数再生成',()=>openCreateApproval(approvalSuggestion.payload))
+  }else{
+   button(aRow,'打开预填审批表单',()=>openCreateApproval(approvalSuggestion.payload),'primary')
+  }
+ }
+
  // Inline follow-up composer for AI signal investigations
  if(r.signal&&['待验收','待接手'].includes(r.status)){
   const form=node(d,'form','','chat-composer')
@@ -657,6 +683,11 @@ function renderChatTask(d,history,packet,brief,watchSuggestion,activeWatch){
  if(r.signal&&['待验收','待接手'].includes(r.status)&&typeof openCreateWatch==='function'){
   button(bar,'转入监测观察',()=>openCreateWatch(watchSuggestion||defaultWatchPreset(r),r),'primary')
  }
+ if(r.signal&&['待验收','待接手'].includes(r.status)&&typeof openCreateApproval==='function'){
+  const defPlat=['美团','淘宝闪购'].includes((r.title||'').split(' · ')[0])?(r.title||'').split(' · ')[0]:'美团'
+  const preset=approvalSuggestion?.payload||{scope:r.scope,platform:defPlat,sourceTask:r.id,reason:`来自工作室调查 ${r.id}：${(brief||r.goal||'').slice(0,120)}`}
+  button(bar,'发起受控审批',()=>openCreateApproval(preset))
+ }
  if(r.status==='已验收'&&!all.some(x=>x.source?.startsWith(r.id+' · ')))button(bar,'记住这个做法',()=>experience(r))
  investigationDetails(d,r)
  const more=fold(d,r.delivery?'复制给其他 AI 或下载结果':'复制给其他 AI')
@@ -675,9 +706,9 @@ function renderChatTask(d,history,packet,brief,watchSuggestion,activeWatch){
   node(item,'pre',[x.goal,x.content,x.source,x.progress,x.next,x.note,x.delivery].filter(Boolean).join('\n'))
  }
 }
-function show({history,packet,brief,watchSuggestion,activeWatch}){
+function show({history,packet,brief,watchSuggestion,activeWatch,approvalSuggestion}){
  const r=history[0],d=$('detail')
- if(r.kind==='task'&&!r.systemWork){renderChatTask(d,history,packet,brief,watchSuggestion,activeWatch);return}
+ if(r.kind==='task'&&!r.systemWork){renderChatTask(d,history,packet,brief,watchSuggestion,activeWatch,approvalSuggestion);return}
  const follow=director.queue?.find(x=>x.id===r.id)
  node(d,'h2',titleOf(r))
  sub(d,[scopeOf(r),statusOf(r),r.holder&&!follow&&'负责人 '+r.holder,r.time.slice(0,16).replace('T',' ')].filter(Boolean).join(' · '))

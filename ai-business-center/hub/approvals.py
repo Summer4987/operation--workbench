@@ -651,3 +651,182 @@ def view(db, stamp):
             activity=ACTIVITY_LIMITS,
         ),
     )
+
+
+def _extract_num_pair(text):
+    """Extract (before, after) numeric values from phrases like '从1.5元调整至2元' or '150→180元'."""
+    m = re.search(
+        r'(?:从|由)?\s*(\d+(?:\.\d+)?)\s*(?:元)?\s*(?:调整至|调至|改为|改成|提到|加到|加至|降至|降到|到|至|→|->)\s*(\d+(?:\.\d+)?)\s*(?:元)?',
+        text,
+    )
+    if m:
+        return float(m.group(1)), float(m.group(2))
+    return None, None
+
+
+def suggest_from_task(root, task, today):
+    """Extract a prefilled, guardrail-checked approval proposal from an AI studio task thread.
+
+    Never bypasses approval: only builds a draft payload for the owner's one-click button.
+    Strictly enforces the 3-type activity allowlist and +-2 yuan cap.
+    """
+    if not task or task.get('kind') != 'task' or task.get('scope') not in ix.STORES:
+        return None
+    scope = task['scope']
+    title = str(task.get('title') or '')
+    default_plat = title.split(' · ')[0]
+    if default_plat not in ix.PLATFORMS:
+        default_plat = '美团'
+    feedback = str(task.get('feedback') or '').strip()
+    delivery = str(task.get('delivery') or '').strip()
+    # Focus on the boss's latest turn + top summary lines of AI reply (before raw evidence details)
+    core_delivery = delivery.split('【分岗核查依据】', 1)[0].split('核查依据', 1)[0].strip()
+    combined = (feedback + '\n' + core_delivery).strip()
+    if not combined:
+        return None
+
+    # Platform inference (prefer explicit mention in latest owner feedback)
+    plat_src = feedback or core_delivery[:260]
+    if '淘宝' in plat_src or '闪购' in plat_src or '饿了么' in plat_src:
+        platform = '淘宝闪购' if '美团' not in plat_src else default_plat
+    elif '美团' in plat_src:
+        platform = '美团'
+    else:
+        platform = default_plat
+
+    # Concise reason from feedback or AI core answer
+    reason_src = ''
+    for ln in core_delivery.splitlines():
+        s = ln.strip()
+        if s.startswith(('核心回答：', '明确行动建议：', '问题判断：')):
+            reason_src = s
+            break
+    if not reason_src:
+        reason_src = (feedback or core_delivery.splitlines()[0] if core_delivery else title)
+    reason = f"来自工作室调查 {task.get('id', '')}：{reason_src}"[:220]
+    if PRIVATE_RE.search(reason):
+        reason = f"来自工作室调查 {task.get('id', '')}（{scope}{platform}）"
+
+    # 1. Activity adjustment (strictly 3 allowlisted types + +-2 yuan cap)
+    act_map = [
+        ('神券/追加补贴', r'神券|追加补贴|追加(?:大券|券)|膨胀券|爆单红包|商补追加'),
+        ('门店新客立减', r'新客立减|新客专享|新客券|首单立减|新客优惠'),
+        ('减配送费', r'减配送费|减配|配送费补贴|满减配送'),
+    ]
+    act_type = next((name for name, pat in act_map if re.search(pat, combined)), None)
+    if act_type and re.search(r'调整|调至|改为|改成|提到|上调|下调|加|降|→|->|从\s*\d', combined):
+        # Look for numeric pair near the activity mention first, then fallback to combined
+        b_val, a_val = _extract_num_pair(feedback)
+        if b_val is None:
+            b_val, a_val = _extract_num_pair(core_delivery)
+        lim = ACTIVITY_LIMITS[act_type]
+        payload = {
+            'kind': 'activity_adjust',
+            'scope': scope,
+            'platform': platform,
+            'activityType': act_type,
+            'reason': reason,
+            'sourceTask': task.get('id', ''),
+        }
+        ready = False
+        summary = f"{scope}{platform} {act_type}调整"
+        if b_val is not None and a_val is not None:
+            b_r, a_r = round(b_val, 2), round(a_val, 2)
+            delta = round(a_r - b_r, 2)
+            if delta != 0 and abs(delta) <= lim['maxDelta'] and lim['min'] <= a_r <= lim['max']:
+                payload['beforeValue'] = b_r
+                payload['afterValue'] = a_r
+                ready = True
+                summary = f"{scope}{platform} {act_type}：{b_r:g} 元 → {a_r:g} 元（{delta:+.2f} 元，符合 ±2 元红线）"
+            else:
+                # Exceeds +-2 yuan cap: do not suggest an invalid one-click proposal
+                return None
+        return {
+            'kind': 'activity_adjust',
+            'kindLabel': KINDS['activity_adjust']['label'],
+            'riskLevel': KINDS['activity_adjust']['risk'],
+            'ready': ready,
+            'summary': summary,
+            'payload': payload,
+        }
+
+    # 2. Single-store promo budget adjust
+    if re.search(r'预算', combined) and re.search(r'调整|调至|加到|提到|降到|改为|改成|上调|下调|补充|增加|→|->', combined):
+        period = '午餐' if re.search(r'午餐|午间|午高峰', combined) and not re.search(r'晚餐|晚间|晚高峰', combined) else '晚餐'
+        b_val, a_val = _extract_num_pair(feedback)
+        if b_val is None:
+            b_val, a_val = _extract_num_pair(core_delivery)
+        target_int = None
+        before_int = None
+        if b_val is not None and a_val is not None and BUDGET_MIN_YUAN <= a_val <= BUDGET_MAX_YUAN:
+            before_int = int(round(b_val))
+            target_int = int(round(a_val))
+        else:
+            m_to = re.search(r'预算[^\d]{0,10}(?:调至|加到|提到|降到|改为|改成|设为)\s*(\d{2,3})\s*元?', combined)
+            if m_to:
+                cand = int(m_to.group(1))
+                if BUDGET_MIN_YUAN <= cand <= BUDGET_MAX_YUAN:
+                    target_int = cand
+                    before_int = _current_budget_yuan(root, scope, platform, period)
+        if not _is_paused_store(root, scope, platform):
+            payload = {
+                'kind': 'budget_adjust',
+                'scope': scope,
+                'platform': platform,
+                'period': period,
+                'reason': reason,
+                'sourceTask': task.get('id', ''),
+            }
+            ready = False
+            summary = f"{scope}{platform} {period}推广预算调整"
+            if target_int is not None:
+                ok_delta = True
+                if before_int is not None:
+                    delta = target_int - before_int
+                    ok_delta = (delta != 0 and abs(delta) <= BUDGET_MAX_DELTA_YUAN and (before_int <= 0 or abs(delta) / before_int <= BUDGET_MAX_DELTA_RATIO))
+                if ok_delta:
+                    if before_int is not None:
+                        payload['beforeBudget'] = before_int
+                    payload['targetBudget'] = target_int
+                    ready = True
+                    summary = f"{scope}{platform} {period}预算：{before_int if before_int is not None else '现值'} 元 → {target_int} 元"
+                else:
+                    return None
+            return {
+                'kind': 'budget_adjust',
+                'kindLabel': KINDS['budget_adjust']['label'],
+                'riskLevel': KINDS['budget_adjust']['risk'],
+                'ready': ready,
+                'summary': summary,
+                'payload': payload,
+            }
+
+    # 3. Review reply / appeal draft
+    if task.get('signal') == 'review' or re.search(r'差评回复|回复差评|差评申诉|提交申诉|回复文案', combined):
+        mode = '提交申诉' if '申诉' in combined else '回复差评'
+        review_day = task.get('observed') or ix.shift(today, -1)
+        m_txt = re.search(r'(?:回复建议|建议回复|回复文案|申诉正文|参考文案)[：:]\s*[「“"]?([^\n」”"]{15,280})[」”"]?', core_delivery)
+        reply_text = m_txt.group(1).strip() if m_txt else ''
+        if reply_text and (PRIVATE_RE.search(reply_text) or UNSAFE_PROMISE_RE.search(reply_text)):
+            reply_text = ''
+        payload = {
+            'kind': 'review_reply',
+            'scope': scope,
+            'platform': platform,
+            'reviewDay': review_day,
+            'actionMode': mode,
+            'reason': reason,
+            'sourceTask': task.get('id', ''),
+        }
+        if reply_text:
+            payload['replyText'] = reply_text
+        return {
+            'kind': 'review_reply',
+            'kindLabel': KINDS['review_reply']['label'],
+            'riskLevel': KINDS['review_reply']['risk'],
+            'ready': bool(reply_text),
+            'summary': f"{scope}{platform}（{review_day}）{mode}" + (f"：{reply_text[:36]}…" if reply_text else '（点开补填回复正文）'),
+            'payload': payload,
+        }
+
+    return None

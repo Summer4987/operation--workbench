@@ -171,6 +171,68 @@ class ApprovalsTest(unittest.TestCase):
         res_list = dialogue.conversation(hub, self.hub_root, {'channel': 'owner', 'event': 'e3', 'text': '待审批'})
         self.assertIn('待你审批 1 项', res_list['text'])
 
+    def test_suggest_from_task_for_activity_budget_and_review(self):
+        # 1. Valid activity adjustment within +-2 yuan -> ready=True
+        t_act = {
+            'id': 'T1111111111', 'kind': 'task', 'scope': '安贞', 'title': '美团 · 经营复盘优先排查',
+            'signal': 'recap', 'observed': '2026-12-16',
+            'feedback': '我把神券追加补贴从1.5元调整至2元试试',
+            'delivery': '核心回答：建议将美团神券追加补贴从1.5元调至2元，观察7天老客转化变化。',
+        }
+        sug = approvals.suggest_from_task(self.prod_root, t_act, '2026-12-17')
+        self.assertIsNotNone(sug)
+        self.assertTrue(sug['ready'])
+        self.assertEqual(sug['kind'], 'activity_adjust')
+        self.assertEqual(sug['payload']['activityType'], '神券/追加补贴')
+        self.assertEqual(sug['payload']['beforeValue'], 1.5)
+        self.assertEqual(sug['payload']['afterValue'], 2.0)
+
+        # 2. Activity adjustment exceeding +-2 yuan -> suppressed (None)
+        t_over = dict(t_act, feedback='把神券从1元提到5元', delivery='核心回答：建议把神券从1元提到5元')
+        self.assertIsNone(approvals.suggest_from_task(self.prod_root, t_over, '2026-12-17'))
+
+        # 3. Non-allowlisted activity (满减) -> suppressed (None)
+        t_forbid = dict(t_act, feedback='把满减从20减5改成20减8', delivery='核心回答：建议满减从5元调至8元')
+        self.assertIsNone(approvals.suggest_from_task(self.prod_root, t_forbid, '2026-12-17'))
+
+        # 4. Budget adjustment -> ready=True
+        t_bud = {
+            'id': 'T2222222222', 'kind': 'task', 'scope': '滨江', 'title': '淘宝闪购 · 推广分析',
+            'signal': 'orders', 'observed': '2026-12-16',
+            'feedback': '把晚餐预算从150元调至180元',
+            'delivery': '核心回答：淘宝闪购晚高峰消耗偏快，建议晚餐预算从150元调至180元。',
+        }
+        sug_b = approvals.suggest_from_task(self.prod_root, t_bud, '2026-12-17')
+        self.assertIsNotNone(sug_b)
+        self.assertTrue(sug_b['ready'])
+        self.assertEqual(sug_b['kind'], 'budget_adjust')
+        self.assertEqual(sug_b['payload']['targetBudget'], 180)
+        self.assertEqual(sug_b['payload']['period'], '晚餐')
+
+        # 5. Review reply with safe draft -> ready=True
+        t_rev = {
+            'id': 'T3333333333', 'kind': 'task', 'scope': '朝阳门', 'title': '美团 · 差评排查',
+            'signal': 'review', 'observed': '2026-12-16',
+            'feedback': '给我写一段差评回复文案',
+            'delivery': '核心回答：建议及时诚恳回复。\n回复建议：非常抱歉让您久等了，已立即复盘出餐流程并加强高峰备餐衔接，期待下次给您满意体验。',
+        }
+        sug_r = approvals.suggest_from_task(self.prod_root, t_rev, '2026-12-17')
+        self.assertIsNotNone(sug_r)
+        self.assertTrue(sug_r['ready'])
+        self.assertEqual(sug_r['kind'], 'review_reply')
+        self.assertIn('非常抱歉让您久等了', sug_r['payload']['replyText'])
+
+        # 6. hub.run('查看') exposes approvalSuggestion for signal task
+        created = self._run({'action': '建单', 'scope': '安贞', 'title': '美团 · 转化排查', 'goal': '排查转化'}, owner=True)
+        with closing(hub.connect(self.hub_root)) as db, db:
+            t_claim = hub.change(db, {'action': '领取', 'id': created['id'], 'rev': created['rev'], 'actor': '经营调查员'}, extra={'signal': 'conversion', 'observed': '2026-12-16'})
+            hub.change(db, {'action': '提交', 'id': t_claim['id'], 'rev': t_claim['rev'], 'actor': '经营调查员',
+                            'delivery': '核心回答：建议将门店新客立减从2元调至3元观察效果。'})
+        viewed = self._run({'action': '查看', 'id': created['id']})
+        self.assertIsNotNone(viewed.get('approvalSuggestion'))
+        self.assertTrue(viewed['approvalSuggestion']['ready'])
+        self.assertEqual(viewed['approvalSuggestion']['payload']['activityType'], '门店新客立减')
+
 
 if __name__ == '__main__':
     unittest.main()

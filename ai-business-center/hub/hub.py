@@ -228,10 +228,11 @@ def run(body, root=ROOT, owner=False):
                     if b:
                         item['brief'] = b
                 items.append(item)
-            import watches
+            import watches, approvals
             latest_t = rows[0] if rows else {}
             watch_suggestion = None
             active_watch = None
+            approval_suggestion = None
             if latest_t.get('kind') == 'task' and latest_t.get('signal'):
                 active_watch = watches.match_alert(watches.load(db), dict(
                     scope=latest_t.get('scope'),
@@ -241,8 +242,10 @@ def run(body, root=ROOT, owner=False):
                 ))
                 if latest_t.get('status') in ('待验收', '待接手'):
                     watch_suggestion = watches.suggest_from_followup(latest_t, latest_t.get('feedback'), now()[:10])
+                    approval_suggestion = approvals.suggest_from_task(root.parent/'production', latest_t, now()[:10])
             return dict(packet=packet(rows),history=items,brief=tv.summary(rows[0]),
                         watchSuggestion=watch_suggestion,
+                        approvalSuggestion=approval_suggestion,
                         activeWatch=dict(id=active_watch['id'],title=active_watch['title'],status=active_watch['status'],
                                          kind=active_watch['kind'],targetDay=active_watch['targetDay']) if active_watch else None)
         h=sys.modules[__name__]
