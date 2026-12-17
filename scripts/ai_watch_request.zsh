@@ -130,7 +130,7 @@ trap 'rm -rf "$LOCK"' EXIT
 
 COUNT_FILE="$STATE_DIR/$TODAY.$MODE.count"
 count="$(cat "$COUNT_FILE" 2>/dev/null || echo 0)"
-if [[ "$MODE" == auto ]]; then max_runs="${AI_WATCH_AUTO_MAX_RUNS:-8}"; else max_runs="${AI_WATCH_CHAT_MAX_RUNS:-10}"; fi
+if [[ "$MODE" == auto ]]; then max_runs="${AI_WATCH_AUTO_MAX_RUNS:-60}"; else max_runs="${AI_WATCH_CHAT_MAX_RUNS:-10}"; fi
 if (( count >= max_runs )); then
   [[ "$MODE" == auto ]] && { note "今天自动值守已达上限（${count} 次），跳过。"; exit 76; }
   ack "今天的值守次数已用完（${count} 次），明天自动恢复。"; exit 0

@@ -68,9 +68,11 @@ HUMAN_WORDS = ("验证码", "滑块", "安全验证", "登录过期", "登录失
 ACTIVE_START, ACTIVE_END = "07:30", "22:30"
 MIN_AGE_SECONDS = 120          # 给任务自身的内部重试留时间
 MAX_AGE_SECONDS = 45 * 60      # 太久之前的失败不再追
-FAMILY_COOLDOWN_SECONDS = 30 * 60
-FAMILY_DAILY_MAX = 3
-DAILY_MAX = int(os.environ.get("AI_WATCH_AUTO_MAX_RUNS") or 8)
+AUTH_NOTICE_SECONDS = 30 * 60
+TASK_COOLDOWN_SECONDS = 30 * 60
+FAULT_COOLDOWN_SECONDS = 5 * 60
+FAMILY_DAILY_MAX = 30
+DAILY_MAX = int(os.environ.get("AI_WATCH_AUTO_MAX_RUNS") or 60)
 BUSY_EXIT = 75                 # ai_watch_request.zsh：锁被占用，下一轮再试
 
 
@@ -236,14 +238,27 @@ def eleme_candidates(current, rows):
     if len(ids)!=16 or "" in ids or (mode["mode"]=="daily" and not set(map(str,mode["shops"])) <= ids):
         return fault("count", "全国门店清单不匹配")
     active = [x for x in stores if not scope.paused("el",x)]
-    if any(x.get("state")=="reconcile" or (x.get("state")=="error" and not x.get("cancelled") and "已取消本轮（调价目标）" not in str(x.get("message",""))) for x in active):
-        return fault("verify", "存在运行错误或出价待核对，禁止重复保存")
-    if minute >= 1010 and any(x.get("openingPending") for x in active):
-        return fault("opening", "晚餐开场降价尚未确认，可能沿用午餐高价")
-    return []
+    issues = []
+    for store in active:
+        kind = store.get("state")
+        if kind == "reconcile" or (kind == "error" and not store.get("cancelled")
+                                  and "已取消本轮（调价目标）" not in str(store.get("message", ""))):
+            issue = fault("verify", "存在运行错误或出价待核对，禁止重复保存")[0]
+        elif minute >= 1010 and store.get("openingPending"):
+            kind = "opening"
+            issue = fault("opening", "晚餐开场降价尚未确认，可能沿用午餐高价")[0]
+        else:
+            continue
+        sid = str(store["shopId"])
+        issue["key"] += f"|{sid}|{kind}"
+        issue["cooldown"] = f"eleme|{sid}|{kind}"
+        issue["detail"] = oneline(store.get("name") or sid, 40) + " " + issue["detail"]
+        issues.append(issue)
+    return issues
 
 
-def fleet_candidates(current: datetime) -> list[dict[str, Any]]:
+def fleet_candidates(current: datetime, observations=None) -> list[dict[str, Any]]:
+    """An in-flight save still carries the PREVIOUS resultAt. Time the pending episode itself."""
     doc = read_json(FLEET_STATUS_PATH, {})
     if not isinstance(doc, dict) or doc.get("schema") != 1 or doc.get("day") != current.strftime("%F"):
         return []
@@ -252,35 +267,57 @@ def fleet_candidates(current: datetime) -> list[dict[str, Any]]:
     if type(generated) is not int or not -60 <= now_ts - generated / 1000.0 <= 15 * 60:
         return []
     found = []
+    seen = observations if observations is not None else {}
     closed = scope.closed_stores(ROOT / "outputs", current.strftime("%F")) if current.hour >= 20 else set()
     for store in doc.get("stores") or []:
-        if not isinstance(store, dict) or scope.paused("mt",store):
+        if not isinstance(store, dict):
             continue
-        if closed and scope.name(store.get("name")) in closed:
+        sid = str(store.get("id") or "")
+        if not sid or scope.paused("mt",store) or (closed and scope.name(store.get("name")) in closed):
+            seen.pop(sid, None)
             continue
         is_pending = store.get("status") == "pending" or (type(store.get("pending")) is int and store.get("pending") > 0)
         is_error = store.get("status") == "error" and "已取消本轮（调价目标）" not in str(store.get("message",""))
+        if not is_pending:
+            seen.pop(sid, None)
         if not is_pending and not is_error:
             continue
         result_at = store.get("resultAt")
-        if type(result_at) is not int:
-            continue
-        age = now_ts - result_at / 1000.0
-        max_age = 6 * 3600 if is_pending else MAX_AGE_SECONDS
-        if not MIN_AGE_SECONDS <= age <= max_age:
-            continue
-        sid = str(store.get("id") or "")
         name = oneline(store.get("name") or sid, 40)
         msg = oneline(store.get("message") or ("保存结果待核对" if is_pending else "门店运行故障"), 200)
+        human = needs_human(msg)
         bid = store.get("bid")
         bid_text = f"{bid / 100:.2f} 元" if type(bid) is int and bid >= 0 else "未知"
         kind_tag = "pending" if is_pending else "error"
-        key = f"fleet|{sid}|pending|{doc['day']}" if is_pending else f"fleet|{sid}|error|{int(result_at // 1000)}"
+        cooldown = f"fleet|{sid}|{kind_tag}"
+        if is_pending:
+            # An intervening successful save can be missed between two dispatcher ticks.
+            attempt = None
+            if sid.isalnum():
+                data = read_json(FLEET_STATUS_PATH.with_name(f"state-{sid}.json"), {})
+                ledgers = data.get("ledgers") if isinstance(data, dict) else None
+                if isinstance(ledgers, dict):
+                    attempt = max((v["pending"]["at"] for v in ledgers.values()
+                                   if isinstance(v, dict) and isinstance(v.get("pending"), dict)
+                                   and type(v["pending"].get("at")) is int), default=None)
+            episode = seen.get(sid)
+            if not episode or (attempt and attempt != episode.get("attempt")) or now_ts - episode.get("last", 0) > 900:
+                episode = seen[sid] = {"first": now_ts, "attempt": attempt}
+            episode["last"] = now_ts
+            age = now_ts - episode["first"]
+            saving = doc.get("busy") and doc.get("current") == sid
+            if not human and (age < MIN_AGE_SECONDS or (saving and age < 300)):
+                continue
+            key = f"{cooldown}|{doc['day']}|{int(episode['first'] * 1000)}"
+        else:
+            if type(result_at) is not int or not MIN_AGE_SECONDS <= now_ts - result_at/1000 <= MAX_AGE_SECONDS:
+                continue
+            key = f"{cooldown}|{result_at}"
         found.append({
-            "family": "longxia_fleet", "source": "fleet", "key": key,
+            "family": "longxia_fleet", "source": "fleet", "key": key, "cooldown": cooldown,
             "detail": f"美团龙虾店长：{name} 状态为{'待核对（pending）' if is_pending else '运行异常（error）'}，"
                       f"最近读数出价 {bid_text}；说明：{msg}",
-            "human": needs_human(msg),
+            "human": human,
         })
     return found
 
@@ -511,7 +548,8 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
     audit, audit_recovered = activity_audit_candidates(current)
     if audit or audit_recovered:
         launches = [c for c in launches if c["family"] != "activity_audit"]
-    fleet = eleme_candidates(current, rows) + fleet_candidates(current)
+    pending = state.setdefault("fleet_pending", {})
+    fleet = eleme_candidates(current, rows) + fleet_candidates(current, pending)
     # A launchd exit can precede the ledger age threshold. Never route an auth failure to AI.
     for task_id, task in (runs.get("tasks") or {}).items():
         if not isinstance(task, dict) or task.get("status") != "failed":
@@ -585,7 +623,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             if not args.dry_run and os.environ.get("WATCH_PRODUCTION") == "1":
                 for family in {item["family"] for item in human}:
                     sent = state.setdefault("auth_contact", {})
-                    if time.time()-sent.get(family,0) >= FAMILY_COOLDOWN_SECONDS and not auth_notice_exists(current,family):
+                    if time.time()-sent.get(family,0) >= AUTH_NOTICE_SECONDS and not auth_notice_exists(current,family):
                         sent[family] = time.time()
                         write_json(STATE_PATH, state)
                         contact(family, auth=True)
@@ -595,8 +633,20 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             if not c["human"]:
                 by_family.setdefault(c["family"], []).append(c)
         family_runs = state.setdefault("family_runs", {})
+        cooldowns = state.setdefault("fault_runs", {})
         for family, items in sorted(by_family.items(), key=lambda pair: (pair[0]!="eleme_fleet",pair[0])):
             history = family_runs.get(family, [])
+            # Filter each store before batching, including before a limit escalation.
+            now = time.time()
+            items = [c for c in items if (
+                now - cooldowns.get(c["cooldown"], 0) >= FAULT_COOLDOWN_SECONDS
+                if "cooldown" in c else not history or now - history[-1] >= TASK_COOLDOWN_SECONDS
+            )]
+            if family == "longxia_fleet" and items:
+                live = {c["key"]: c for c in fleet_candidates(now_local(), pending) if not c["human"]}
+                items = [live[c["key"]] for c in items if c["key"] in live]
+            if not items:
+                continue
             if len(history) >= FAMILY_DAILY_MAX or state.get("runs", 0) >= DAILY_MAX:
                 mark(items, "daily-limit")
                 if not args.dry_run and os.environ.get("WATCH_PRODUCTION")=="1" and family not in state.setdefault("limit_notice",[]):
@@ -604,8 +654,6 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
                     escalate(state, family, items, rows, "limit")
                 log(f"{FAMILIES[family]['name']}今天的自动值守次数已用完。")
                 continue
-            if history and time.time() - history[-1] < FAMILY_COOLDOWN_SECONDS:
-                continue  # 刚处理过同一类问题，冷却后再看
             if lock_busy():
                 result["action"] = "busy"
                 break  # 下一轮再试，不标记
@@ -637,6 +685,9 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
                 stats["reported"]=stats.get("reported",0)+1
             history.append(time.time())
             family_runs[family] = history
+            for item in items:
+                if "cooldown" in item:
+                    cooldowns[item["cooldown"]] = history[-1]
             state["runs"] = state.get("runs", 0) + 1
             result["returncode"] = rc
             break  # 每轮只处理一件，其余下一轮

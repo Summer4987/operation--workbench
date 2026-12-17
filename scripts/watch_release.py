@@ -37,7 +37,7 @@ def update():
             target=Path(folder)/name
             target.parent.mkdir(parents=True,exist_ok=True)
             target.write_text(git('show',version+':'+name)+'\n')
-        subprocess.run(['/bin/zsh','-n',FILES[1]],cwd=folder,check=True)
+        subprocess.run(['/bin/zsh','-n','scripts/ai_watch_request.zsh'],cwd=folder,check=True)
         subprocess.run([sys.executable,'-m','unittest','discover','-s','tests','-p','test_ai_watch_auto.py','-k','AutoWatchTest'],
                        cwd=folder,check=True,timeout=90,env=dict(os.environ,WATCH_PRODUCTION='0',OPERATION_ROOT=folder))
     if (BASE/'production/outputs/ai_watch/lock').exists() or git('status','--porcelain'):

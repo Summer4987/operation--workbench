@@ -139,19 +139,106 @@ class AutoWatchTest(unittest.TestCase):
         self.assertEqual(len(self.calls), 2)
 
     def test_daily_limit(self):
-        for i in range(3):
-            state = json.loads(self.m.STATE_PATH.read_text()) if self.m.STATE_PATH.exists() else None
-            if state:
-                state["family_runs"]["realtime"] = [0] * len(state["family_runs"].get("realtime", []))
-                self.m.STATE_PATH.write_text(json.dumps(state))
-            self.run_once(runs(minutes_ago=5 + i))
-        self.assertEqual(len(self.calls), 3)
-        state = json.loads(self.m.STATE_PATH.read_text())
-        state["family_runs"]["realtime"] = [0, 0, 0]
-        self.m.STATE_PATH.write_text(json.dumps(state))
-        self.run_once(runs(minutes_ago=10))
-        self.assertEqual(len(self.calls), 3)
+        self.assertEqual((self.m.FAMILY_DAILY_MAX, self.m.DAILY_MAX), (30, 60))
+        for used, total, expected in [(3, 3, 1), (29, 59, 1), (30, 30, 0), (4, 60, 0)]:
+            with self.subTest(used=used, total=total):
+                self.calls.clear()
+                self.m.write_json(self.m.STATE_PATH, dict(day=NOW.strftime("%F"), runs=total,
+                                  family_runs={"realtime": [0]*used}))
+                self.run_once(runs())
+                self.assertEqual(len(self.calls), expected)
+                self.assertEqual(json.loads(self.m.STATE_PATH.read_text())["runs"], total+expected)
 
+    def test_mt_transient_pending_never_spends_or_escalates(self):
+        ms = int(NOW.timestamp()*1000)
+        row = dict(id="a", name="甲", status="pending", pending=1, resultAt=ms-550000)
+        doc = dict(schema=1, generatedAt=ms, day=NOW.strftime("%F"), stores=[row], busy=True, current="a")
+        with mock.patch.dict(self.m.os.environ, WATCH_PRODUCTION="1"), mock.patch.object(self.m, "escalate") as alert:
+            for total in (3, 60):
+                self.m.write_json(self.m.STATE_PATH, dict(day=doc["day"], runs=total))
+                row.update(status="pending", pending=1)
+                self.m.write_json(self.m.FLEET_STATUS_PATH, doc)
+                self.m.now_local = lambda: NOW
+                self.run_once()
+                self.m.now_local = lambda: NOW+timedelta(seconds=121)
+                self.run_once()  # still processing the same store
+                row.update(status="running", pending=0)
+                self.m.write_json(self.m.FLEET_STATUS_PATH, doc)
+                self.m.now_local = lambda: NOW+timedelta(minutes=6)
+                self.run_once()
+                self.assertEqual(json.loads(self.m.STATE_PATH.read_text())["fleet_pending"], {})
+            alert.assert_not_called()
+            self.assertFalse(self.calls)
+
+    def test_mt_stuck_save_and_changed_attempt_between_ticks(self):
+        ms = int(NOW.timestamp()*1000)
+        row = dict(id="a", name="甲", status="pending", pending=1, resultAt=ms-550000)
+        self.m.write_json(self.m.FLEET_STATUS_PATH, dict(schema=1, generatedAt=ms, day=NOW.strftime("%F"),
+                          stores=[row], busy=True, current="a"))
+        def tick(seconds, attempt):
+            self.m.write_json(self.m.ROOT/"state-a.json", dict(ledgers={"plan":{"pending":{"at":attempt}}}))
+            self.m.now_local = lambda: NOW+timedelta(seconds=seconds)
+            return self.run_once()["action"]
+        self.assertEqual(tick(0,ms),"none")
+        self.assertEqual(tick(300,ms+299000),"none")
+        self.assertEqual(tick(599,ms+299000),"none")
+        self.assertEqual(tick(600,ms+299000),"run")
+        self.assertEqual(tick(720,ms+299000),"none")
+
+    def test_mt_rechecks_before_limit(self):
+        ms = int(NOW.timestamp()*1000)
+        day = NOW.strftime("%F")
+        row = dict(id="a", name="甲", status="pending", pending=1, resultAt=ms-550000)
+        self.m.write_json(self.m.FLEET_STATUS_PATH, dict(schema=1, generatedAt=ms, day=day, stores=[row]))
+        self.m.write_json(self.m.STATE_PATH, dict(day=day, runs=60))
+        self.run_once()
+        self.m.now_local = lambda: NOW+timedelta(minutes=3)
+        real = self.m.fleet_candidates
+        def race(*args):
+            found = real(*args)
+            row.update(status="running", pending=0)
+            self.m.write_json(self.m.FLEET_STATUS_PATH, dict(schema=1, generatedAt=ms, day=day, stores=[row]))
+            return found
+        with mock.patch.object(self.m, "fleet_candidates", side_effect=race) as check, mock.patch.dict(
+                self.m.os.environ, WATCH_PRODUCTION="1"), mock.patch.object(self.m, "escalate") as alert:
+            self.run_once()
+            self.assertEqual(check.call_count, 2)
+            alert.assert_not_called()
+
+    def test_store_cooldown_filters_batch_and_allows_new_incident(self):
+        ms = int(NOW.timestamp()*1000)
+        a = dict(id="a", name="甲店", status="error", resultAt=ms-200000)
+        b = dict(id="b", name="乙店", status="error", resultAt=ms-200000)
+        def tick(seconds, rows):
+            self.m.now_local = lambda: NOW+timedelta(seconds=seconds)
+            self.m.write_json(self.m.FLEET_STATUS_PATH, dict(schema=1, generatedAt=ms+seconds*1000,
+                              day=NOW.strftime("%F"), stores=rows))
+            with mock.patch.object(self.m.time,"time",return_value=NOW.timestamp()+seconds):
+                return self.run_once()["action"]
+        self.assertEqual(tick(0,[a]),"run")
+        a["resultAt"] += 1000
+        self.assertEqual(tick(120,[a,b]),"run")
+        self.assertNotIn("甲店",self.calls[-1][1])
+        self.assertIn("乙店",self.calls[-1][1])
+        self.assertEqual(tick(299,[a]),"none")
+        self.assertEqual(tick(300,[a]),"run")
+        a.update(status="pending",pending=1)
+        self.assertEqual(tick(301,[a]),"none")
+        self.assertEqual(tick(421,[a]),"run")
+        a.update(status="running",pending=0)
+        tick(430,[a])
+        a.update(status="pending",pending=1)
+        tick(440,[a])
+        self.assertEqual(tick(600,[a]),"none")
+        self.assertEqual(tick(721,[a]),"run")
+        self.assertEqual(tick(1100,[a]),"none")
+
+    def test_eleme_distinct_store_and_fault_cooldowns(self):
+        stores = self.eleme()["stores"]
+        for i,kind,expected in [(0,"error","run"),(0,"error","none"),(1,"error","run"),(1,"reconcile","run")]:
+            stores[i]["state"]=kind
+            self.eleme(stores=stores, generatedAt=int(NOW.timestamp()*1000)+len(self.calls))
+            self.assertEqual(self.run_once()["action"],expected)
 
     def test_local_recompute_then_ai(self):
         self.m.now_local=lambda: NOW.replace(hour=21,minute=35)
@@ -206,7 +293,7 @@ class AutoWatchTest(unittest.TestCase):
 
     def test_limit_creates_one_handoff(self):
         self.launchd["com.summer.operation.hub-worker"]=("-", "0")
-        self.m.write_json(self.m.STATE_PATH,dict(day=NOW.strftime("%F"),runs=8))
+        self.m.write_json(self.m.STATE_PATH,dict(day=NOW.strftime("%F"),runs=60))
         with mock.patch.dict(self.m.os.environ,WATCH_PRODUCTION="1"):
             self.run_once(runs())
             self.run_once(runs(minutes_ago=6))
@@ -329,7 +416,9 @@ class AutoWatchTest(unittest.TestCase):
             ],
         }
         self.m.write_json(self.m.FLEET_STATUS_PATH, fleet_doc)
-        result = self.run_once({"tasks": {}})
+        self.assertEqual(self.run_once({"tasks": {}})["action"], "none")
+        self.m.now_local = lambda: NOW+timedelta(seconds=120)
+        result = self.run_once()
         self.assertEqual(result["action"], "run")
         self.assertEqual(self.calls[0][0], "longxia_fleet")
         self.assertIn("银泰城店", self.calls[0][1])
