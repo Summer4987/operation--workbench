@@ -746,7 +746,7 @@ def suggest_from_followup(task, text, today):
     if not raw or not task or task.get('scope') not in ix.STORES:
         return None
     has_intent = bool(re.search(
-        r'定时|定期复查|长期观察|持续观察|持续监测|继续观察|继续监测|再观察|再监测|再盯|满\s*[\d一二两三四五六七八九十]+\s*天|明天再|次日再|后天再',
+        r'定时|定期复查|长期观察|持续观察|持续监测|继续观察|继续监测|再观察|再监测|再盯|盯着|帮我盯|监测|观察\s*[\d一二两三四五六七八九十]+\s*天|满\s*[\d一二两三四五六七八九十]+\s*天|明天(?:再|复查)|次日(?:再|复查)|后天(?:再|复查)',
         raw,
     ))
     if not has_intent:

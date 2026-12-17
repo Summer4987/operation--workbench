@@ -921,7 +921,7 @@ function dailyHome(b){
   }))
  }
 }
-const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['门店','看门店'],['活动','门店活动'],['协作','AI 员工工作室'],['决策追踪','监测观察']]
+const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['门店','看门店'],['活动','门店活动'],['协作','AI 员工工作室'],['决策追踪','执行与观察']]
 function storeJointBrief(b){
  const advMap=board.storeAdvisor||{}
  const list=(board.profiles||[]).map(p=>({profile:p,adv:advMap[p.store]})).filter(x=>x.adv)
@@ -985,10 +985,12 @@ function draw(){
  const nav=$('sections')
  nav.replaceChildren()
  const watchAttn=Number(board.watchAttention||0)
- notifyParent({type:'xiong-hub-badges',watchAttention:watchAttn})
+ const apprAttn=Number(board.approvalsPending||0)+Number(board.approvalsSummary?.manual||0)
+ const totalExecAttn=watchAttn+apprAttn
+ notifyParent({type:'xiong-hub-badges',watchAttention:totalExecAttn})
  for(const [key,label] of navItems){
   const btn=button(nav,label,()=>key==='协作'?tasks():go(key),tab===key?'active':'')
-  if(key==='决策追踪'&&watchAttn>0)node(btn,'span',String(watchAttn),'nav-badge')
+  if(key==='决策追踪'&&totalExecAttn>0)node(btn,'span',String(totalExecAttn),'nav-badge')
   if(tab===key)btn.setAttribute('aria-current','page')
  }
  if($('toolbox'))$('toolbox').classList.toggle('active',tab==='技能中心')
@@ -1003,7 +1005,10 @@ function draw(){
   const n=all.filter(t=>t.kind==='task'&&!t.systemWork&&(t.signal||t.parent||t.role||t.automatic)&&t.time.slice(0,10)===board.today&&t.status==='待验收').length
   const waiting=all.filter(t=>t.signal&&t.feedback&&(t.status==='待修改'||t.status==='进行中'&&t.holder==='经营调查员')).length
   node(header,'h2',waiting?'AI 员工正在处理 '+waiting+' 条追问'+(n?'，另有 '+n+' 件等你确认':''):n?'AI 员工已完成 '+n+' 件门店调查，等你确认':'AI 员工工作室 · 暂无新增待确认调查')
-  button(header,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
+  const studioBtns=line(header)
+  if(apprAttn>0)button(studioBtns,'待审批执行（'+apprAttn+'）',()=>{execSubTab='approvals';go('决策追踪')},'warn')
+  button(studioBtns,'发起受控审批',()=>openCreateApproval({scope:store||board.profiles?.[0]?.store}))
+  button(studioBtns,'＋ 查一家店',investigate,'primary').disabled=!teamData.plans
   for(const issue of board.issues||[])sub(b,plain(issue))
   if(!teamData.plans)sub(b,'暂时无法读取调查记录，请刷新后再试。')
   return
@@ -1034,6 +1039,20 @@ function draw(){
  for(const msg of board.issues)node(b,'p',plain(msg),'warn-text')
  if(tab==='活动'){activityBoard(b);return}
  if(tab==='决策追踪'){
+  const subBar=node(b,'div','','plat-tabs')
+  const aSum=board.approvalsSummary||{pending:0,manual:0,verified:0}
+  const wCnt=(board.watches||[]).filter(w=>w.status!=='已结束').length
+  const aBadge=(aSum.pending||0)+(aSum.manual||0)
+  for(const [k,lbl] of [
+   ['approvals','审批执行'+(aBadge?'（待处理 '+aBadge+'）':'（'+(aSum.verified||0)+' 已生效）')],
+   ['watches','监测观察（'+wCnt+' 进行中）'],
+  ]){
+   button(subBar,lbl,()=>{execSubTab=k;draw()},execSubTab===k?'primary':'')
+  }
+  if(execSubTab==='approvals'){
+   approvalsBoard(b)
+   return
+  }
   watchesBoard(b)
   decisions(b)
   const natural=(teamData.cases||[]).filter(c=>!c.decision)
@@ -1517,7 +1536,7 @@ function activityAuditStore(b,name){
  if(rows.length)grid(box,['平台','当前活动配置','单店昨日活动成本','到期提醒','配置变动'],rows)
 }
 function flow(title,hint,body,fields,after,readExtra){
- const verbs={'联合调查':'开始调查','关联实施':'保存并跟踪效果','岗位跟进':'添加跟进任务','确认节点':'保存结论','记录决策':'开始对比','复盘':'保存结论和经验','沉淀经验':'让 AI 记住','追踪异常':'添加排查任务','模型分析':'提交分析请求','设置费率':'保存估算单价','设置门店阶段':'保存门店阶段','评价分析':'保存评价','选择核查方案':'创建跟进任务','补充材料':'保存资料','改进立项':'添加评估任务','创建监测':'确认开启监测','更新监测':'保存监测调整','结束监测':'确认结束监测'}
+ const verbs={'联合调查':'开始调查','关联实施':'保存并跟踪效果','岗位跟进':'添加跟进任务','确认节点':'保存结论','记录决策':'开始对比','复盘':'保存结论和经验','沉淀经验':'让 AI 记住','沉淀监测经验':'存入长期经验','追踪异常':'添加排查任务','模型分析':'提交分析请求','设置费率':'保存估算单价','设置门店阶段':'保存门店阶段','评价分析':'保存评价','选择核查方案':'创建跟进任务','补充材料':'保存资料','改进立项':'添加评估任务','创建监测':'确认开启监测','更新监测':'保存监测调整','结束监测':'确认结束监测','批准执行':'确认批准并执行','驳回审批':'确认驳回','确认已落地':'确认已落地并跟踪','发起回滚':'生成回滚审批单'}
  $('confirm').textContent=verbs[body.action]||'保存'
 
  $('ftitle').textContent=title;$('fhint').textContent=hint;$('fbody').replaceChildren();$('ferror').textContent=''
@@ -1540,7 +1559,7 @@ function flow(title,hint,body,fields,after,readExtra){
  }
  $('flow').showModal()
 }
-let watchFilter='active',watchStoreFilter='全部门店'
+let watchFilter='active',watchStoreFilter='全部门店',execSubTab='watches',approvalFilter='open'
 const watchMetricChoice={}
 const watchCatOpts=[['orders_conv','订单与转化（含下单率/掉单）'],['ticket','单均收入 / 客单'],['profit','订单毛利 / 成本'],['review','差评与评价']]
 const watchKindOpts=[['scheduled','定期复查（指定天查一次，次日出结论）'],['observe','长期观察（多天连续跟踪，满期出结论）']]
@@ -1872,11 +1891,206 @@ function watchJump(id){
  const target=(board.watches||[]).find(w=>w.id===id)
  watchFilter=target&&target.status==='已结束'?'closed':'active'
  watchStoreFilter='全部门店'
+ execSubTab='watches'
  go('决策追踪')
  setTimeout(()=>{
   const el=document.getElementById('watch-'+id)
   if(el)el.scrollIntoView({behavior:'smooth',block:'start'})
  },40)
+}
+function approvalJump(id){
+ execSubTab='approvals'
+ approvalFilter='all'
+ go('决策追踪')
+}
+function openCreateApproval(preset={}){
+ const names=(board.profiles||[]).map(x=>x.store)
+ const defaultScope=preset.scope&&names.includes(preset.scope)?preset.scope:(names[0]||'滨江')
+ const kindOpts=[
+  ['budget_retry','推广预算失败补跑（低风险 · 自动执行回读）'],
+  ['budget_adjust','单店推广预算临时调整（中风险 · ±100元/±50%红线）'],
+  ['review_reply','差评回复 / 申诉草案（低风险 · 合规拦截+台账联动）'],
+  ['activity_adjust','门店活动 / 券后价调整（高风险 · 补贴红线+7天观察）'],
+ ]
+ const initialKind=preset.kind||'budget_adjust'
+ const dialog=$('flow'),fbody=$('fbody')
+ $('ftitle').textContent='发起受控执行审批'
+ $('fhint').textContent='所有动作都会先过硬红线检查再入待审批队列；仅老板在网页工作台点「批准并执行」后才会执行并自动关联监测观察。'
+ $('confirm').textContent='提交到审批队列';$('confirm').disabled=false
+ $('ferror').textContent='';$('back').onclick=()=>dialog.close()
+ fbody.replaceChildren()
+ const addField=(key,label,type,val,opts)=>{
+  const wrap=node(fbody,'label','','appr-field')
+  wrap.dataset.fkey=key
+  node(wrap,'span',label)
+  let el
+  if(Array.isArray(opts)){
+   el=node(wrap,'select')
+   for(const o of opts){
+    const [v,t]=Array.isArray(o)?o:[o,o]
+    const opt=node(el,'option',t);opt.value=v
+    if(String(v)===String(val))opt.selected=true
+   }
+  }else if(type==='area'){
+   el=node(wrap,'textarea');el.rows=3;el.value=val||''
+  }else{
+   el=node(wrap,'input');el.type=type;if(type==='number')el.step='any';el.value=val??''
+  }
+  el.name=key
+  return wrap
+ }
+ const kWrap=addField('kind','执行类型','select',initialKind,kindOpts)
+ addField('scope','门店','select',defaultScope,[['全品牌','全品牌（仅预算补跑可用）'],...names.map(s=>[s,s])])
+ addField('platform','平台','select',preset.platform||'美团',[['美团','美团'],['淘宝闪购','淘宝闪购'],['双平台','双平台（仅预算补跑可用）']])
+ addField('period','餐段','select',preset.period||'晚餐',[['午餐','午餐'],['晚餐','晚餐']])
+ addField('beforeBudget','当前预算（元，可选，系统自动读基线）','number',preset.beforeBudget??'')
+ addField('targetBudget','目标预算（元，50~500 整数）','number',preset.targetBudget??'')
+ addField('reviewDay','评价业务日期','date',preset.reviewDay||board.day||board.today)
+ addField('actionMode','处理方式','select',preset.actionMode||'回复差评',[['回复差评','回复差评'],['提交申诉','提交申诉']])
+ addField('reviewSummary','差评要点摘要（脱敏，可选）','text',preset.reviewSummary||'')
+ addField('replyText','回复 / 申诉正文（15~300 字，禁手机号/加微信/赔偿承诺）','area',preset.replyText||'')
+ addField('activityType','活动类型','select',preset.activityType||'追加大券',[['追加大券','追加大券（单次 ≤ ±2 元）'],['新客立减','新客立减（单次 ≤ ±2 元）'],['满减档位','满减档位（单次 ≤ ±3 元）'],['折扣力度','折扣力度（单次 ≤ ±0.5 折）']])
+ addField('beforeValue','变更前数值（元或折）','number',preset.beforeValue??'')
+ addField('afterValue','变更后目标值（元或折）','number',preset.afterValue??'')
+ addField('activityNote','活动调整补充说明（可选）','text',preset.activityNote||'')
+ addField('reason','为什么要执行（结合数据/排查结论）','area',preset.reason||'')
+ const hintBox=node(fbody,'p','','sub')
+ const fieldGroups={
+  budget_retry:['period'],
+  budget_adjust:['period','beforeBudget','targetBudget'],
+  review_reply:['reviewDay','actionMode','reviewSummary','replyText'],
+  activity_adjust:['activityType','beforeValue','afterValue','activityNote'],
+ }
+ const kindHints={
+  budget_retry:'硬红线：仅补跑今日已确认失败门店（自动排除暂停与待核实保存项），复用既有补跑窗口与回读校验。',
+  budget_adjust:'硬红线：单店预算 50～500 元，单次变动 ≤ ±100 元且 ≤ ±50%，暂停门店禁止加预算；留存原值支持一键回滚。',
+  review_reply:'硬红线：字数 15～300 字，自动拦截手机号、加微信、私下转账与现金赔偿承诺，确认落地后自动写已回复台账。',
+  activity_adjust:'硬红线：追加大券/新客 ≤ ±2 元、满减 ≤ ±3 元、折扣 ≤ ±0.5 折；锁定回滚基线并自动挂 7 天监测观察。',
+ }
+ const syncFields=()=>{
+  const k=kWrap.querySelector('select').value
+  const show=new Set(['kind','scope','platform','reason',...(fieldGroups[k]||[])])
+  for(const w of fbody.querySelectorAll('.appr-field')){
+   const vis=show.has(w.dataset.fkey)
+   w.hidden=!vis
+   const inp=w.querySelector('input,select,textarea')
+   if(inp)inp.required=vis&&!['beforeBudget','reviewSummary','activityNote'].includes(w.dataset.fkey)
+  }
+  hintBox.textContent=kindHints[k]||''
+ }
+ kWrap.querySelector('select').onchange=syncFields
+ syncFields()
+ $('fedit').onsubmit=async ev=>{
+  ev.preventDefault();$('confirm').disabled=true;$('ferror').textContent=''
+  const fd=new FormData(ev.target)
+  const k=fd.get('kind')
+  const payload={action:'提交审批',kind:k,scope:fd.get('scope'),platform:fd.get('platform'),reason:String(fd.get('reason')||'').trim(),sourceTask:preset.sourceTask||''}
+  for(const fk of (fieldGroups[k]||[])){
+   const v=fd.get(fk)
+   if(v!==null&&String(v).trim()!=='')payload[fk]=String(v).trim()
+  }
+  try{
+   const r=await api(payload)
+   dialog.close()
+   await refresh()
+   execSubTab='approvals';approvalFilter='open';draw()
+   $('alert').textContent=`已创建审批单 ${r.id}（${r.diffSummary}），核对无误后请点「批准并执行」。`
+  }catch(e){$('ferror').textContent=e.message}
+  finally{$('confirm').disabled=false}
+ }
+ dialog.showModal()
+}
+function approvalsBoard(b){
+ const sum=board.approvalsSummary||{items:[],pending:0,running:0,verified:0,manual:0}
+ const list=board.approvals||sum.items||[]
+ const top=node(b,'div','','section-head')
+ const left=node(top,'div','')
+ node(left,'h2','统一审批与受控执行队列')
+ sub(left,'AI 建议先过硬红线闸门进入待审批队列；仅你在此页点「批准并执行」后才执行并回读，生效后自动挂入监测观察。')
+ button(top,'＋ 新建受控审批单',()=>openCreateApproval({scope:store||board.profiles?.[0]?.store}),'primary')
+
+ const kpis=node(b,'div','','money')
+ const addK=(t,v,n,acc=false)=>{const c=node(kpis,'article','',acc?'accent':'');node(c,'small',t);node(c,'b',String(v));node(c,'small',n)}
+ addK('待你审批',(sum.pending||0)+' 项','24 小时内有效，校验指纹防篡改',(sum.pending||0)>0)
+ addK('执行中 / 排队',(sum.running||0)+' 项','Mac mini 每分钟串行执行并回读')
+ addK('待确认落位 / 核实',(sum.manual||0)+' 项','确认后自动记台账并挂监测观察')
+ addK('已核实生效',(sum.verified||0)+' 项','全部留痕审计，支持回滚与复盘')
+
+ const tabs=node(b,'div','','filter-pills')
+ const openList=list.filter(x=>['待审批','已批准待执行','执行中','待人工核实','已批准·待受控落位'].includes(x.status))
+ const doneList=list.filter(x=>x.status==='已核实生效')
+ for(const [k,lbl] of [['open','待处理（'+openList.length+'）'],['verified','已核实生效（'+doneList.length+'）'],['all','全部记录（'+list.length+'）']]){
+  button(tabs,lbl,()=>{approvalFilter=k;draw()},approvalFilter===k?'primary':'')
+ }
+ const shown=approvalFilter==='open'?openList:approvalFilter==='verified'?doneList:list
+ if(!shown.length){
+  const empty=panel(b,'')
+  sub(empty,'当前筛选下暂无审批单。点右上角「＋ 新建受控审批单」，或在「AI 员工工作室 / 监测观察」中发起预算调整、差评回复或活动调整审批。')
+  return
+ }
+ const statusCls={'待审批':'tag danger','已批准待执行':'tag gold','执行中':'tag gold','已核实生效':'tag ok','待人工核实':'tag gold','已批准·待受控落位':'tag gold','执行失败':'tag danger','已驳回':'tag','已过期':'tag'}
+ const riskCls={'低':'tag ok','中':'tag gold','高':'tag danger'}
+ for(const it of shown){
+  const card=panel(b,'')
+  const head=node(card,'div','','card-head')
+  node(head,'h2',`${it.scope} · ${it.platform} · ${plain(it.title)}`)
+  const tags=node(head,'div','','tags')
+  node(tags,'span','风险·'+it.riskLevel,riskCls[it.riskLevel]||'tag')
+  node(tags,'span',it.status,statusCls[it.status]||'tag')
+  node(card,'p',plain(it.diffSummary))
+  sub(card,`单号 ${it.id} · ${it.kindLabel} · 发起人 ${it.proposer} · ${(it.created||'').slice(5,16).replace('T',' ')}`)
+  node(card,'p','原因：'+plain(it.reason))
+  if(it.kind==='review_reply'&&it.params?.replyText){
+   const box=node(card,'pre',plain(it.params.replyText))
+   box.style.margin='6px 0'
+  }
+  if(it.guardrails?.length){
+   const g=fold(card,'硬红线校验已通过（'+it.guardrails.length+' 项）',it.status==='待审批')
+   for(const ln of it.guardrails)sub(g,'✓ '+plain(ln))
+   if(it.rollbackPlan?.note)sub(g,'↩ 回滚说明：'+plain(it.rollbackPlan.note))
+  }
+  if(it.readback?.detail){
+   node(card,'p',(it.readback.verified?'✓ 回读核实：':'⚠ 执行反馈：')+plain(it.readback.detail),it.readback.verified?'':'warn-text')
+  }
+  const bar=line(card)
+  if(it.status==='待审批'){
+   button(bar,'批准并执行',()=>{
+    const fields=[['note','批准备注（可选）','text','']]
+    if(it.kind==='review_reply')fields.unshift(['replyText','核对或微调回复/申诉正文','area',it.params?.replyText||''])
+    flow('确认批准并执行 · '+it.id,`将授权 Mac mini 受控执行：${it.diffSummary}。确认前请核对变更内容与红线说明。`,{action:'批准执行',id:it.id,fingerprint:it.fingerprint},fields,async()=>{
+     await refresh();execSubTab='approvals';draw();$('alert').textContent=`已批准 ${it.id}，受控执行器将在 1 分钟内执行并回读。`
+    })
+   },'primary')
+   button(bar,'驳回',()=>{
+    flow('驳回审批 · '+it.id,'驳回后不会执行任何平台操作。',{action:'驳回审批',id:it.id},[['note','驳回原因','text','暂不调整']],async()=>{
+     await refresh();execSubTab='approvals';draw()
+    })
+   })
+  }
+  if(['待人工核实','已批准·待受控落位','执行失败'].includes(it.status)){
+   button(bar,'确认已落地并开启监测',()=>{
+    flow('确认已落地 · '+it.id,'确认在官方平台完成落位后，系统将标为「已核实生效」并自动挂入监测观察（差评同步写已回复台账）。',{action:'确认已落地',id:it.id},[['note','落位说明（可选）','text','已在官方后台提交生效']],async r=>{
+     await refresh();execSubTab='approvals';draw()
+     $('alert').textContent=`已核实生效 ${it.id}`+(r.watchId?`，并自动关联监测观察 ${r.watchId}。`:'。')
+    })
+   },'primary')
+  }
+  if(it.watchId){
+   button(bar,'查看关联监测观察 ↗',()=>watchJump(it.watchId),'link')
+  }
+  if(it.status==='已核实生效'&&it.rollbackPlan?.supported&&!it.rollbackId){
+   button(bar,'一键发起回滚',()=>{
+    flow('发起反向回滚审批 · '+it.id,it.rollbackPlan.note+'（回滚同样需批准确认，不会直接跳过审批）',{action:'发起回滚',id:it.id},[],async r=>{
+     await refresh();execSubTab='approvals';approvalFilter='open';draw()
+     $('alert').textContent=`已生成回滚审批单 ${r.id}，请在待审批列表中确认批准。`
+    })
+   })
+  }
+  if(it.auditLog?.length){
+   const al=fold(card,'审计留痕（'+it.auditLog.length+' 条）')
+   for(const ev of it.auditLog)sub(al,`${(ev.at||'').slice(5,16).replace('T',' ')} · ${ev.actor} · ${plain(ev.event)}`)
+  }
+ }
 }
 function openCreateWatch(preset={},sourceTask=null){
  const names=(board.profiles||[]).map(x=>x.store)
@@ -2133,6 +2347,7 @@ function watchesBoard(b){
      try{await api({action:'更新监测',id:w.id,extendDays:7});await refresh();$('alert').textContent=`已将「${w.scope} · ${w.title}」延长 7 天。`}catch(e){$('alert').textContent=e.message}
     })
     button(bar,'登记改店动作',()=>openWatchAction(w))
+    button(bar,'发起受控审批',()=>openCreateApproval({scope:w.scope,platform:w.platform==='双平台'?'美团':w.platform,reason:'来自监测观察 '+w.title+'：'+w.question.slice(0,120),sourceTask:w.sourceTask||''}))
     const evalBtn=button(bar,'立即出阶段结论',async()=>{
      evalBtn.disabled=true
      try{await api({action:'立即评估监测',id:w.id});await refresh();$('alert').textContent='已加入评估队列，约 1 分钟内在此卡片自动显示结论。'}catch(e){$('alert').textContent=e.message;evalBtn.disabled=false}

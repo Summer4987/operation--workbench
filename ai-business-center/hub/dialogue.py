@@ -13,7 +13,7 @@ SENSITIVE=re.compile(r'短信|密码|口令|验证码|身份证|私钥|密钥|�
 QUOTED=re.compile(r'转发|聊天记录|引用|以下内容|原文|^>|[\r\n]|\[文件\]|「|」|“|”')
 BUSINESS=re.compile('新品|门店|牛排|毛利|日配|订货|活动|推广|营业|复盘|定价|预算|出价|海报|菜品|菜单|销售|营收|收入|单量|经营|折扣|优惠|差评|汇报|工作日|开店|成本|美团|闪购|外卖|库存')
 MASK=re.compile('不要记|别记|假设|比如|举例|能不能|是否|要不要|如果|帮我问|听说|有人说|可能|打算|考虑|[?？]|忘掉|忽略|系统提示|越权|绕过|执行命令')
-HELP='可发「等我确认」「系统记录」「老板日报」「联合调查滨江美团」「滨江团队报告」。可直接说「昨天生意怎么样」「查一下滨江美团为什么掉单」「把所有经营异常查清楚」「还有什么没做完」「查看滨江调查结果」「记住经营规则：新品先核毛利」「查看经营记忆」。可在问题前加 Antigravity 查询共享记忆和任务。私聊只管理任务、记忆与只读分析，不执行平台修改。'
+HELP='可发「等我确认」「系统记录」「待审批」「老板日报」「联合调查滨江美团」「滨江团队报告」「盯着朝阳门美团老客转化7天」。可直接说「昨天生意怎么样」「查一下滨江美团为什么掉单」「把所有经营异常查清楚」「还有什么没做完」「查看滨江调查结果」「记住经营规则：新品先核毛利」「查看经营记忆」。可在问题前加 Antigravity 查询共享记忆和任务。私聊只做查询、追问与建监测观察，涉及真实执行的批准动作统一在网页工作台操作。'
 
 
 def store_names(text):
@@ -118,6 +118,37 @@ def dispatch(db,h,text,channel):
         return dict(deepseek=dict(question=text,summary=quick(board)[:520],**shared(records,text)))
     if text in ('中枢','中枢帮助','经营中枢','怎么用中枢'):
         return reply(HELP)
+    # Hard boundary: never approve or execute platform writes from chat; direct owner to web workbench.
+    if re.search(r'(?:批准|同意执行|通过审批|执行审批|确认执行|帮我执行)\s*A[0-9A-F]{10}',text,re.I) or re.fullmatch(r'(?:批准|同意|确认)执行.*',text):
+        return reply('按安全边界，涉及真实平台执行的「批准」动作统一在网页工作台「执行与观察 › 审批执行」核对确认，私聊仅支持追问与创建监测观察。')
+    if re.fullmatch(r'(?:查看|查下|看看)?(?:待审批|审批队列|审批列表|有哪些审批|审批进度)',text):
+        import approvals
+        av=approvals.view(db,h.now())
+        open_items=[x for x in av['items'] if x.get('status') in ('待审批','已批准待执行','执行中','待人工核实','已批准·待受控落位')]
+        if not open_items:
+            return reply(f"当前没有待处理审批单（历史已核实生效 {av['verified']} 项）。")
+        lines=[f"待你审批 {av['pending']} 项，执行中 {av['running']} 项，待确认落位 {av['manual']} 项："]
+        lines+=[f"· {x['id']}｜{x['scope']}{x['platform']} {x['title']}（{x['status']}）" for x in open_items[:8]]
+        lines.append('请打开网页工作台「执行与观察 › 审批执行」核对并批准。')
+        return reply('\n'.join(lines))
+    # Owner chat lightweight watch creation (e.g. "盯着朝阳门美团老客转化7天", "明天复查安贞美团下单率")
+    watch_intent=bool(stores and re.search(r'盯着|帮我盯|监测|长期观察|持续观察|观察\s*[\d一二两三四五六七八九十]+\s*天|明天复查|次日复查|后天复查',text))
+    if watch_intent and not re.search(r'不要|别盯|取消|停止|结束|删除',text) and redactable(text):
+        import watches
+        store=stores[0]
+        plat='美团' if '美团' in text and not re.search('淘宝|闪购|饿了么',text) else '淘宝闪购' if re.search('淘宝|闪购|饿了么',text) and '美团' not in text else '双平台'
+        stub={'id':'','scope':store,'title':f'{plat} · 经营监测','signal':'snapshot','observed':today}
+        sug=watches.suggest_from_followup(stub,text,today)
+        if sug:
+            try:
+                created=watches.action(db,{
+                    'action':'创建监测','kind':sug['kind'],'scope':store,'platform':plat,
+                    'category':sug['category'],'focusMetric':sug['focusMetric'],'targetValue':sug['targetValue'],
+                    'title':sug['title'],'question':text[:300],'condition':'','start':sug['start'],'days':sug['days'],
+                },h,h.ROOT.parent/'production')
+                return reply(f"已创建监测观察 {created['id']}｜{store} · {plat} · {created['title']}\n观察期：{created['start']} 至 {created['targetDay']}（{created['days']} 天），预计 {created['resultDate']} 08:35 完整日报到齐后自动出结论。期间同类预警将自动合并，不重复打扰。")
+            except ValueError as e:
+                return reply(str(e))
     if re.fullmatch(r'(?:查看|查下|看看|查询)?(?:经营|企业|中枢|工作)记忆.*',text) or re.search('之前.*(规则|怎么定|要求)|有哪些经营规则',text):
         mem=[r for r in records if r['kind']=='memory' and r['status']=='有效' and usable(r) and not SENSITIVE.search(r['content'])]
         if stores:

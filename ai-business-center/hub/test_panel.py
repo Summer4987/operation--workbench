@@ -187,7 +187,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     click('不再使用')
     fill(note='到期')
     page.wait_for_selector('#detail:has-text("已失效")')
-    for label in ['看门店','AI 的分析结果和费用','监测观察']:
+    for label in ['看门店','AI 的分析结果和费用','执行与观察']:
         click(label)
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),label
     click('＋ 记录一项调整')
@@ -332,7 +332,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.get_by_text('想针对某一项深查？').first.click()
     page.get_by_text('跟进单 · ',exact=False).first.click()
     page.wait_for_selector('#detail #actions')
-    click('监测观察')
+    click('执行与观察')
     assert page.locator('#learning').is_hidden()
     page.get_by_text('推广出价的调整记录',exact=True).click()
     page.wait_for_selector('#learning')
@@ -488,7 +488,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.set_viewport_size(dict(width=1250,height=810))
     # Verify 监测观察 (scheduled re-check + long-term watch) end-to-end flow
-    click('监测观察')
+    click('执行与观察')
     page.wait_for_selector('#business h2:has-text("监测观察 · 定期复查与长期观察")')
     click('＋ 新建监测任务')
     page.locator('#fbody [name=kind]').select_option('observe')
@@ -535,7 +535,23 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     confirm()
     click('已结束（1）')
     page.wait_for_selector('.watch-card.is-closed:has-text("测试结案")')
+    # Verify unified approval queue creation & owner approval in browser
+    page.locator('#business .plat-tabs button:has-text("审批执行")').click()
+    page.wait_for_selector('#business h2:has-text("统一审批与受控执行队列")')
+    click('＋ 新建受控审批单')
+    page.locator('#fbody [name=kind]').select_option('activity_adjust')
+    page.locator('#fbody [name=scope]').select_option('清河')
+    page.locator('#fbody [name=platform]').select_option('美团')
+    page.locator('#fbody [name=activityType]').select_option('追加大券')
+    page.locator('#fbody [name=beforeValue]').fill('1.5')
+    page.locator('#fbody [name=afterValue]').fill('2.0')
+    page.locator('#fbody [name=reason]').fill('测试补贴红线内调整')
+    confirm()
+    page.wait_for_selector('#business h2:has-text("追加大券")')
+    page.locator('#business button:text-is("批准并执行")').first.click()
+    confirm()
+    page.wait_for_selector('#alert:has-text("受控执行器将在 1 分钟内执行并回读")')
     assert not errors,errors
     browser.close()
     srv.shutdown()
-    print('浏览器建单、交接、重载、退回、验收、记忆、监测观察及手机宽度测试通过')
+    print('浏览器建单、交接、重载、退回、验收、记忆、审批执行、监测观察及手机宽度测试通过')

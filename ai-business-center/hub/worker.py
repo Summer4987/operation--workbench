@@ -67,8 +67,10 @@ def work(db,force=False):
     except ImportError:
         longxia_advisor=None
     if not job:
+        import approvals
         investigate.process(db,hub,PRODUCTION,longxia_advisor,lambda text:investigate.send_live(PRODUCTION,text))
         watches.process_pending(db,hub,PRODUCTION,longxia_advisor)
+        approvals.process_queue(db,hub,PRODUCTION)
         team.backfill(db,hub,PRODUCTION,longxia_advisor)
         return
     try:

@@ -126,8 +126,12 @@ def action(db,b,h,owner,root):
         advisor=store_advisor.build_view(board,stages,decisions,paused_map,today)
         watch_items=watches.enrich_for_view(watches.load(db),h.now(),board.get('day',''),board.get('issues'),root=root)
         watch_attention=sum(1 for w in watch_items if w.get('status')!='已结束' and w.get('needsAttention'))
+        import approvals
+        approval_view=approvals.view(db,h.now())
         return dict(**{k:v for k,v in board.items() if k not in ('calls','storeSeries')},calls=calls,rates=rates,
-                    decisions=decisions,watches=watch_items,watchAttention=watch_attention,today=today,health=read(db,'health',''),
+                    decisions=decisions,watches=watch_items,watchAttention=watch_attention,
+                    approvals=approval_view['items'],approvalsSummary=approval_view,approvalsPending=approval_view['pending'],
+                    today=today,health=read(db,'health',''),
                     notices=read(db,'notices',[])[-15:],storeStages=stages,storeAdvisor=advisor)
     require(owner,'仅限老板操作')
     if op=='设置门店阶段':

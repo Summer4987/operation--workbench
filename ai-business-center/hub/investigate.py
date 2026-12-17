@@ -255,7 +255,8 @@ def finish(db,h,tasks,root,ai):
         db.execute('BEGIN IMMEDIATE')
         batch=[]
         stages=center.read(db,'store-stages',{})
-        paused_map=store_advisor.detect_paused_from_memories(h.latest(db),h.now()[:10])
+        all_records=h.latest(db)
+        paused_map=store_advisor.detect_paused_from_memories(all_records,h.now()[:10])
         for t,res in items:
             if h.history(db,t['id'])[0]['rev']!=t['rev']:
                 continue
@@ -265,6 +266,15 @@ def finish(db,h,tasks,root,ai):
                 advice+='；'+CHECKS[c]
             method='本机计算与模型复核' if c is not None else '本机计算，未获得模型复核'
             lines=res['lines']+[method+'。建议'+advice+'。','这是变化拆解，不能确认因果。复查下一经营日同口径日报，未修改任何平台设置。']
+            store_mems=[
+                m for m in all_records
+                if m.get('kind')=='memory' and m.get('status')=='有效' and dialogue.usable(m)
+                and m.get('category') in ('经验','经营决策','推广经验')
+                and dialogue.redactable(m.get('content',''))
+                and (m.get('scope') in (t['scope'],'全品牌') or t['scope'] in m.get('scope',''))
+            ][:3]
+            if store_mems:
+                lines+=['【相关门店历史经验（自动引用）】']+[f"· {m['time'][:10]} [{m['category']}] {m['content'][:160]}" for m in store_mems]
             plat=t['title'].split(' · ')[0]
             case=team.compile_case(root,t,res,c,provider,h.now(),rows=cache[t['observed']],
                                    stage_cfg=stages.get(t['scope']),paused_note=paused_map.get((t['scope'],plat),''))

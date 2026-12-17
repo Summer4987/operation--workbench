@@ -1,0 +1,172 @@
+"""End-to-end tests for unified approval queue, hard guardrails, execution linkage, and chat boundaries."""
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+import approvals
+import center
+import dialogue
+import hub
+import watches
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / 'scripts'
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+import execute_approved_action as executor
+
+
+class ApprovalsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.hub_root = self.base / 'hub-private'
+        self.prod_root = self.base / 'production'
+        self.prod_root.mkdir(parents=True, exist_ok=True)
+        self.orig_now = hub.now
+        hub.now = lambda: '2026-12-17T20:00:00+08:00'
+
+    def tearDown(self):
+        hub.now = self.orig_now
+        self.tmp.cleanup()
+
+    def _run(self, body, owner=True):
+        return hub.run(body, root=self.hub_root, owner=owner)
+
+    def test_guardrails_reject_unsafe_proposals(self):
+        # Paused Eleme store fixture
+        fleet = self.prod_root / 'outputs/eleme_bid_fleet/latest.json'
+        fleet.parent.mkdir(parents=True, exist_ok=True)
+        fleet.write_text(json.dumps({'day': '2026-12-17', 'stores': [
+            {'shopId': '544830199', 'name': '望京店', 'paused': True},
+            {'shopId': '545055537', 'name': '滨江店', 'paused': False, 'budget': 15000},
+        ]}, ensure_ascii=False))
+
+        # 1. Paused store budget adjust blocked
+        with self.assertRaises(ValueError):
+            self._run({'action': '提交审批', 'kind': 'budget_adjust', 'scope': '望京', 'platform': '淘宝闪购',
+                       'period': '晚餐', 'targetBudget': 180, 'reason': '测试暂停店加预算'})
+        # 2. Over delta >100 yuan blocked
+        with self.assertRaises(ValueError):
+            self._run({'action': '提交审批', 'kind': 'budget_adjust', 'scope': '滨江', 'platform': '淘宝闪购',
+                       'period': '晚餐', 'beforeBudget': 150, 'targetBudget': 280, 'reason': '大幅加预算'})
+        # 3. Activity subsidy delta >2 yuan blocked
+        with self.assertRaises(ValueError):
+            self._run({'action': '提交审批', 'kind': 'activity_adjust', 'scope': '滨江', 'platform': '美团',
+                       'activityType': '追加大券', 'beforeValue': 1.5, 'afterValue': 4.0, 'reason': '大幅加券'})
+        # 4. Unsafe review reply with phone/WeChat/refund blocked
+        with self.assertRaises(ValueError):
+            self._run({'action': '提交审批', 'kind': 'review_reply', 'scope': '滨江', 'platform': '美团',
+                       'reviewDay': '2026-12-16', 'actionMode': '回复差评',
+                       'replyText': '非常抱歉给您带来不好体验，请加微信私下转账赔您20元！', 'reason': '差评安抚'})
+
+    def test_budget_adjust_full_lifecycle_watch_linkage_and_rollback(self):
+        # Propose valid budget adjust
+        item = self._run({
+            'action': '提交审批', 'kind': 'budget_adjust', 'scope': '滨江', 'platform': '淘宝闪购',
+            'period': '晚餐', 'beforeBudget': 150, 'targetBudget': 180, 'reason': '晚高峰消耗偏快，补足30元预算',
+        })
+        self.assertEqual(item['status'], '待审批')
+        self.assertTrue(item['rollbackPlan']['supported'])
+
+        # Non-owner cannot approve
+        with self.assertRaises(ValueError):
+            self._run({'action': '批准执行', 'id': item['id'], 'fingerprint': item['fingerprint'], 'actor': 'AI助手'}, owner=False)
+        # Wrong fingerprint rejected
+        with self.assertRaises(ValueError):
+            self._run({'action': '批准执行', 'id': item['id'], 'fingerprint': 'bad-fp'}, owner=True)
+
+        # Owner approves on web workbench
+        approved = self._run({'action': '批准执行', 'id': item['id'], 'fingerprint': item['fingerprint'], 'note': '同意上调30元'})
+        self.assertEqual(approved['status'], '已批准待执行')
+
+        # Worker executes and verifies readback -> auto-attaches a 7-day watch with action marker
+        with closing(hub.connect(self.hub_root)) as db:
+            ran = approvals.process_queue(
+                db, hub, self.prod_root,
+                runner=lambda target, root: {
+                    'state': 'verified', 'method': 'mock-readback',
+                    'detail': '回读确认为 180 元', 'beforeObserved': 150, 'afterObserved': 180,
+                },
+            )
+        self.assertEqual(ran, 1)
+        view = self._run({'action': '审批列表'})
+        done = next(x for x in view['items'] if x['id'] == item['id'])
+        self.assertEqual(done['status'], '已核实生效')
+        self.assertTrue(done['watchId'].startswith('W'))
+
+        # Verify auto-created watch has action marker
+        dash = self._run({'action': '驾驶舱'})
+        w = next(x for x in dash['watches'] if x['id'] == done['watchId'])
+        self.assertEqual(w['scope'], '滨江')
+        self.assertEqual(w['days'], 7)
+        self.assertTrue(any(a.get('approvalId') == item['id'] for a in w['actions']))
+
+        # One-click rollback creates a reverse pending approval
+        rb = self._run({'action': '发起回滚', 'id': item['id']})
+        self.assertEqual(rb['status'], '待审批')
+        self.assertEqual(rb['params']['targetBudget'], 150)
+        self.assertEqual(rb['rollbackOf'], item['id'])
+
+    def test_review_reply_confirm_writes_ledger_and_watch(self):
+        item = self._run({
+            'action': '提交审批', 'kind': 'review_reply', 'scope': '安贞', 'platform': '美团',
+            'reviewDay': '2026-12-16', 'actionMode': '回复差评',
+            'replyText': '非常抱歉让您久等了，已立即复盘出餐动线并加强高峰期备餐衔接，期待下次给您更好体验。',
+            'reason': '12-16 出餐慢一星差评回复',
+        })
+        approved = self._run({'action': '批准执行', 'id': item['id'], 'fingerprint': item['fingerprint']})
+        with closing(hub.connect(self.hub_root)) as db:
+            approvals.process_queue(
+                db, hub, self.prod_root,
+                runner=lambda target, root: {'state': 'manual_confirm_ready', 'method': 'safe-handoff', 'detail': '文案合规，待提交后确认'},
+            )
+        confirmed = self._run({'action': '确认已落地', 'id': item['id'], 'note': '已在美团商家端提交'})
+        self.assertEqual(confirmed['status'], '已核实生效')
+        self.assertTrue(confirmed['watchId'].startswith('W'))
+        ledger = json.loads((self.prod_root / 'data/review_reply_records.json').read_text(encoding='utf-8'))
+        self.assertEqual(len(ledger['records']), 1)
+        self.assertEqual(ledger['records'][0]['store'], '安贞')
+
+    def test_expiry_and_executor_idempotency(self):
+        item = self._run({
+            'action': '提交审批', 'kind': 'activity_adjust', 'scope': '朝阳门', 'platform': '美团',
+            'activityType': '追加大券', 'beforeValue': 1.5, 'afterValue': 2.0, 'reason': '提升老客转化',
+        })
+        # Dry-run executor works and is idempotent
+        stub = dict(item, status='执行中', approvedBy='老板')
+        r1 = executor.run_approval(stub, self.prod_root, dry_run=True)
+        self.assertEqual(r1['state'], 'verified')
+        r2 = executor.run_approval(stub, self.prod_root, dry_run=True)
+        self.assertEqual(r2, r1)
+
+        # Advance clock > 24h -> auto-expires
+        hub.now = lambda: '2026-12-19T00:01:00+08:00'
+        with self.assertRaises(ValueError):
+            self._run({'action': '批准执行', 'id': item['id'], 'fingerprint': item['fingerprint']})
+
+    def test_chat_allows_watch_creation_and_blocks_approval_execution(self):
+        # Chat approval execution MUST be refused
+        res_block = dialogue.conversation(hub, self.hub_root, {'channel': 'owner', 'event': 'e1', 'text': '批准 A1234567890'})
+        self.assertIn('网页工作台', res_block['text'])
+
+        # Chat watch creation succeeds
+        res_watch = dialogue.conversation(hub, self.hub_root, {'channel': 'owner', 'event': 'e2', 'text': '盯着朝阳门美团老客转化7天'})
+        self.assertIn('已创建监测观察', res_watch['text'])
+        self.assertIn('朝阳门', res_watch['text'])
+        dash = self._run({'action': '驾驶舱'})
+        self.assertTrue(any(w['scope'] == '朝阳门' and w['days'] == 7 for w in dash['watches']))
+
+        # Chat pending approval query works read-only
+        self._run({
+            'action': '提交审批', 'kind': 'activity_adjust', 'scope': '滨江', 'platform': '美团',
+            'activityType': '追加大券', 'beforeValue': 1.0, 'afterValue': 2.0, 'reason': '测试待审批查询',
+        })
+        res_list = dialogue.conversation(hub, self.hub_root, {'channel': 'owner', 'event': 'e3', 'text': '待审批'})
+        self.assertIn('待你审批 1 项', res_list['text'])
+
+
+if __name__ == '__main__':
+    unittest.main()

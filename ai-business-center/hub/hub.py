@@ -261,6 +261,10 @@ def run(body, root=ROOT, owner=False):
         if action=='内核进化':
             db.execute('BEGIN')
             return evolution.view(db,h)
+        if action=='审批列表':
+            import approvals
+            db.execute('BEGIN')
+            return approvals.view(db,now())
         if action=='驾驶舱':
             db.execute('BEGIN')
             return center.action(db,body,h,owner,root.parent/'production')
@@ -284,6 +288,9 @@ def run(body, root=ROOT, owner=False):
                 import watches
                 require(owner,'仅限老板操作')
                 result=watches.action(db,body,h,root.parent/'production')
+            elif action in ('提交审批','批准执行','驳回审批','确认已落地','发起回滚'):
+                import approvals
+                result=approvals.action(db,body,h,owner,root.parent/'production')
             elif action in ('记录决策','复盘','沉淀经验','追踪异常','设置费率','设置门店阶段','模型分析','评价分析'):
                 result=center.action(db,body,h,owner,root.parent/'production')
             else:
