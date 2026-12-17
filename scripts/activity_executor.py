@@ -234,9 +234,13 @@ def _execute_meituan(item: dict, root: Path, dry_run: bool) -> dict:
                     page.wait_for_timeout(2500)
                     ef = next((f for f in page.frames if f != page.main_frame and 'createEditAct' in f.url), mf)
                     ph = '减去金额' if act_type == '门店新客立减' else '减配金额'
-                    inp = ef.locator(f'input[placeholder="{ph}"]:visible').first
-                    if inp.count() == 0:
-                        return {'state': 'manual_required', 'method': 'meituan_direct_activity', 'detail': f'未定位到金额输入框（{ph}），已中止防误改'}
+                    inp = ef.locator(f'input[placeholder="{ph}"]').first
+                    save_btn = ef.locator('button:has-text("确定修改")').first
+                    try:
+                        inp.wait_for(state='visible', timeout=8000)
+                        save_btn.wait_for(state='visible', timeout=5000)
+                    except Exception:
+                        return {'state': 'manual_required', 'method': 'meituan_direct_activity', 'detail': f'未定位到金额输入框（{ph}）或确定修改按钮，已中止防误改'}
                     live_before = inp.input_value(timeout=2000).strip()
                     if not _num_close(live_before, before_v):
                         return {
@@ -256,7 +260,7 @@ def _execute_meituan(item: dict, root: Path, dry_run: bool) -> dict:
                     after_input = _set_input_value(ef, inp, target_str)
                     if not _num_close(after_input, after_v):
                         return {'state': 'failed', 'method': 'meituan_direct_activity', 'detail': f'填入目标金额 {target_str} 后实读 {after_input}，已取消提交'}
-                    ef.locator('button:text-is("确定修改"):visible').first.click(timeout=4000)
+                    save_btn.click(timeout=4000)
                     page.wait_for_timeout(3000)
                     # Readback
                     page.goto('about:blank')
@@ -297,9 +301,12 @@ def _execute_meituan(item: dict, root: Path, dry_run: bool) -> dict:
                     if not ef:
                         return {'state': 'manual_required', 'method': 'meituan_hq_activity', 'detail': f'点击修改后未进入 {store} 编辑页（createEditAct）'}
                     ph = '减去金额' if act_type == '门店新客立减' else '减配金额'
-                    inp = ef.locator(f'input[placeholder="{ph}"]:visible').first
-                    save_btn = ef.locator('button:text-is("确定修改"):visible').first
-                    if inp.count() == 0 or save_btn.count() == 0:
+                    inp = ef.locator(f'input[placeholder="{ph}"]').first
+                    save_btn = ef.locator('button:has-text("确定修改")').first
+                    try:
+                        inp.wait_for(state='visible', timeout=8000)
+                        save_btn.wait_for(state='visible', timeout=5000)
+                    except Exception:
                         return {'state': 'manual_required', 'method': 'meituan_hq_activity', 'detail': f'编辑页缺少「{ph}」输入框或「确定修改」按钮'}
                     live_before = inp.input_value(timeout=2000).strip()
                     if not _num_close(live_before, before_v):
@@ -375,10 +382,13 @@ def _execute_meituan(item: dict, root: Path, dry_run: bool) -> dict:
                         break
                 if not found_row or not found_row.get('clicked'):
                     return {'state': 'manual_required', 'method': 'meituan_shenquan2', 'detail': f'在升级神券 2.0 列表中未找到 {store} 的「编辑」入口'}
-                page.wait_for_timeout(2000)
-                inp = cf.locator('input[placeholder="0.5-20"]:visible').first
-                sub_btn = cf.locator('button:text-is("提 交"):visible, button:text-is("提交"):visible').first
-                if inp.count() == 0 or sub_btn.count() == 0:
+                page.wait_for_timeout(1500)
+                inp = cf.locator('input[placeholder="0.5-20"]').first
+                sub_btn = cf.locator('.ant-modal button:has-text("提 交"), .ant-modal button:has-text("提交"), button:has-text("提 交")').last
+                try:
+                    inp.wait_for(state='visible', timeout=8000)
+                    sub_btn.wait_for(state='visible', timeout=5000)
+                except Exception:
                     return {'state': 'manual_required', 'method': 'meituan_shenquan2', 'detail': '神券编辑弹窗未找到追加商补输入框（0.5-20）或「提交」按钮'}
                 live_before = inp.input_value(timeout=2000).strip()
                 if not _num_close(live_before, before_v):

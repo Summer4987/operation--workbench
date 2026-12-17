@@ -129,9 +129,18 @@ def _execute_eleme(item: dict, root: Path, dry_run: bool) -> dict:
                     pass
 
                 frame.get_by_text('评价内容', exact=True).click(timeout=6000)
-                page.wait_for_timeout(2500)
+                page.wait_for_timeout(2200)
 
-                # Filter to 未回复 + 满意度差评/中评
+                # Filter to negative/medium satisfaction reviews first so 5-star reviews don't bury target!
+                rating_v = params.get('rating')
+                try:
+                    if rating_v is not None and float(rating_v) == 3:
+                        frame.get_by_text('满意度中评(3星)', exact=True).click(timeout=4000)
+                    else:
+                        frame.get_by_text('满意度评分', exact=True).click(timeout=4000)
+                    page.wait_for_timeout(2000)
+                except Exception:
+                    pass
                 try:
                     unrep = frame.get_by_text('未回复', exact=True).first
                     if unrep.count() > 0:
@@ -208,9 +217,12 @@ def _execute_eleme(item: dict, root: Path, dry_run: bool) -> dict:
 
                 btn_to_click.click(timeout=4000)
                 page.wait_for_timeout(1000)
-                ta = frame.locator('textarea.reply-textarea:visible, textarea:visible').first
-                sub_btn = frame.locator('button.kw-btn.btn-primary:text-is("提交"):visible, button:text-is("提交"):visible').first
-                if ta.count() == 0 or sub_btn.count() == 0:
+                ta = frame.locator('textarea.reply-textarea, textarea').first
+                sub_btn = frame.locator('button.kw-btn.btn-primary:has-text("提交"), button:has-text("提交")').first
+                try:
+                    ta.wait_for(state='visible', timeout=5000)
+                    sub_btn.wait_for(state='visible', timeout=5000)
+                except Exception:
                     return {'state': 'manual_required', 'method': 'eleme_review_reply', 'detail': '打开回复框后未检测到 textarea.reply-textarea 或提交按钮'}
 
                 if dry_run:
@@ -333,21 +345,20 @@ def _execute_meituan(item: dict, root: Path, dry_run: bool) -> dict:
                 if 'list_url' not in captured:
                     return {'state': 'manual_required', 'method': 'meituan_review_reply', 'detail': '未能捕获美团评价列表查询上下文，请检查页面登录状态'}
 
-                # Query exact review by date window to verify current unreplied state
+                # Query exact single-day window with pageSize=20 (matches collect_review_pages.py)
                 u = urlparse(captured['list_url'])
                 base_params = dict(parse_qsl(u.query))
                 base_params.pop('mtgsig', None)
-                day_dt = datetime.fromisoformat(review_day).replace(tzinfo=TZ)
-                begin = int((day_dt - timedelta(days=1)).timestamp())
-                end = int((day_dt + timedelta(days=1, seconds=86399)).timestamp())
+                begin = int(datetime.fromisoformat(review_day).replace(tzinfo=TZ).timestamp())
+                end = int(datetime.fromisoformat(review_day + 'T23:59:59').replace(tzinfo=TZ).timestamp())
 
                 def fetch_list(page_num=1):
-                    qp = dict(base_params, pageNum=str(page_num), pageSize='30', commScore='0', beginTime=str(begin), endTime=str(end))
+                    qp = dict(base_params, pageNum=str(page_num), pageSize='20', commScore='0', beginTime=str(begin), endTime=str(end))
                     qurl = urlunparse(u._replace(query=urlencode(qp)))
                     return frame.evaluate('async u => (await fetch(u, {credentials: "include"})).json()', qurl)
 
                 target_rec = None
-                for pn in range(1, 6):
+                for pn in range(1, 15):
                     resp_json = fetch_list(pn)
                     if resp_json.get('code') != 0:
                         break
@@ -356,7 +367,7 @@ def _execute_meituan(item: dict, root: Path, dry_run: bool) -> dict:
                         if str(r.get('id') or '') == review_id:
                             target_rec = r
                             break
-                    if target_rec or len(rows) < 30:
+                    if target_rec or len(rows) < 20:
                         break
 
                 if not target_rec:
