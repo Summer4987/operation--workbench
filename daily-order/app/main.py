@@ -1563,10 +1563,11 @@ def _daily_excel_url(day: str) -> str:
 
 
 def _send_notify_text(webhook: str, notify_type: str, text: str, extra_payload: dict | None = None) -> bool:
-    # 熊小小助手 (WeCom robot account) posts every kind to the order group; the old
-    # group-bot webhook keeps backup kinds and takes over whenever the robot path fails.
+    # The backup webhook is reserved for the 15:30 daily-supply link from Dec 18.
     kind = str((extra_payload or {}).get("message_type") or "store_order")
     robot_ok = qwai_notify.send_text(kind, text)
+    if qwai_notify.order_routing_active():
+        return robot_ok
     if robot_ok and not qwai_notify.keep_legacy(kind):
         return True
     if notify_type == "wecom":

@@ -13,7 +13,7 @@ import subprocess
 import time
 from urllib import request as url_request
 from urllib.parse import quote
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Optional
@@ -2092,20 +2092,20 @@ def _notify_order_submit(result: dict, filename: str, download_url: str = "", fi
         f"{item.get('product_name', item.get('sku', '商品')).replace('熊小小牛排饭-', '')} {item.get('quantity', '')}{item.get('unit', '')}"
         for item in items
     ]
+    details_only = qwai_notify.order_routing_active()
     text = "\n".join(
         [
             "有新的门店订货提交",
             f"门店：{store_name}",
             f"明细：{len(items)} 行",
             *lines,
-            f"文件：{filename}",
-            f"下载：{download_url}" if download_url else "",
+            *([] if details_only else [f"文件：{filename}", f"下载：{download_url}" if download_url else ""]),
         ]
     )
     robot_ok = qwai_notify.send_text("daily_order_submit", text)
     _write_order_notify_log("robot-queued" if robot_ok else "robot-unavailable", filename)
     # From Dec 18 the internal group alone receives individual order details.
-    if datetime.now(timezone(timedelta(hours=8))).date().isoformat() >= "2026-12-18":
+    if details_only:
         return
     if robot_ok and not qwai_notify.keep_legacy("daily_order_submit"):
         return
@@ -2128,8 +2128,28 @@ def _notify_order_submit(result: dict, filename: str, download_url: str = "", fi
 
 
 
+def _send_digest_link(filename: str, file_url: str) -> str:
+    """Reserve the day's link before posting. An ambiguous timeout must not duplicate it."""
+    webhook = os.environ.get("ORDER_NOTIFY_WEBHOOK", "").strip()
+    if not webhook or not re.fullmatch(r"熊小小订单模板_[0-9]{8}_1530[.]xlsx", filename):
+        return "unavailable"
+    directory = Path(os.environ.get("ORDER_NOTIFY_LOG_DIR", str(BASE_DIR / "data" / "notify_logs"))).expanduser()
+    marker = directory / (filename + ".link")
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        marker.touch(exist_ok=False)
+    except FileExistsError:
+        return "sent" if marker.read_text().strip() == "sent" else "unconfirmed"
+    try:
+        wecom_files._post_json(webhook, {"msgtype": "text", "text": {"content": file_url}})
+        marker.write_text("sent")
+        return "sent"
+    except Exception as exc:
+        return "unconfirmed: " + type(exc).__name__
+
+
 def send_daily_order_digest(now: datetime | None = None) -> dict:
-    """Queue one attachment in the external warehouse group, without a text or backup copy."""
+    """Queue one attachment in the external warehouse group, and send only its URL to the backup group."""
     digest = daily_order_digest.build(now)
     result = {"status": digest["status"], "orders": digest.get("orders", 0),
               "robot": False, "backup": "skipped", "missing": len(digest.get("missing", []))}
@@ -2138,6 +2158,7 @@ def send_daily_order_digest(now: datetime | None = None) -> dict:
         # The phone relay consumes this signed URL internally as a type 218 file.
         file_url = base + _signed_order_file_download_path(digest["filename"])
         result["robot"] = qwai_notify.send_file("daily_order_digest", file_url, digest["filename"])
+        result["backup"] = _send_digest_link(digest["filename"], file_url)
     _write_order_notify_log("daily-digest", json.dumps(result, ensure_ascii=False))
     return result
 
@@ -2175,10 +2196,14 @@ def _send_inventory_warning_items(warning_items: list[dict], source: str) -> dic
             "warning_count": len(warning_items),
             "message": "库存预警汇总已推送。" if delivered else "库存预警汇总推送失败。",
         }
-    if qwai_notify.send_text("inventory_warning", text) and not qwai_notify.keep_legacy("inventory_warning"):
+    queued = qwai_notify.send_text("inventory_warning", text)
+    if queued and (qwai_notify.order_routing_active() or not qwai_notify.keep_legacy("inventory_warning")):
         _write_inventory_warning_log("sent", text)
         return {"status": "sent", "warning_count": len(warning_items), "message": "库存预警汇总已交给熊小小助手推送。"}
     webhook = _inventory_warning_webhook()
+    if qwai_notify.order_routing_active() and webhook == os.environ.get("ORDER_NOTIFY_WEBHOOK", "").strip():
+        _write_inventory_warning_log("failed", text)
+        return {"status": "failed", "warning_count": len(warning_items), "message": "库存预警未能交给订单通知群。"}
     if not webhook:
         _write_inventory_warning_log("skipped", text)
         return {"status": "skipped", "warning_count": len(warning_items), "message": "库存预警通知通道未配置。"}

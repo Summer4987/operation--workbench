@@ -13,6 +13,7 @@ The same file is used by daily-order and inventory-board.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -20,6 +21,10 @@ from urllib import request as url_request
 
 WAREHOUSE_GROUP = "熊小小牛排饭-易代仓仓储配送群"
 DEFAULT_LEGACY_KINDS = frozenset({"daily_order_submit", "daily_order_digest", "wechat_group_order", "wechat_addon_order", "wechat_daily_digest"})
+
+
+def order_routing_active() -> bool:
+    return datetime.now(timezone(timedelta(hours=8))).date().isoformat() >= "2026-12-18"
 
 
 def enabled() -> bool:

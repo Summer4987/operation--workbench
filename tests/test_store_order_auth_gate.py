@@ -516,7 +516,7 @@ def test_inventory_warning_changes_are_deferred_until_daily_summary(tmp_path, mo
     db_module = sys.modules["inventory_board_auth_gate_for_tests.db"]
     monkeypatch.setattr(db_module, "DB_PATH", tmp_path / "inventory.sqlite3")
     module.init_db()
-    monkeypatch.setenv("ORDER_NOTIFY_WEBHOOK", "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=test")
+    monkeypatch.setenv("INVENTORY_WARNING_NOTIFY_WEBHOOK", "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=test")
     monkeypatch.setenv("ORDER_NOTIFY_TYPE", "wecom")
     monkeypatch.setenv("INVENTORY_WARNING_NOTIFY_LOG_DIR", str(tmp_path / "logs"))
 

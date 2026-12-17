@@ -31,7 +31,7 @@ def main():
     from app import main as app_main
     result = app_main.send_daily_order_digest(now)
     print(json.dumps(result, ensure_ascii=False))
-    if result.get("missing") or (result["status"] == "ready" and not result["robot"]):
+    if result.get("missing") or (result["status"] == "ready" and (not result["robot"] or result["backup"] != "sent")):
         raise SystemExit(1)
 
 
