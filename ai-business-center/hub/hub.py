@@ -193,6 +193,10 @@ def run(body, root=ROOT, owner=False):
     require(isinstance(body,dict), '需要 JSON 对象')
     with closing(connect(root)) as db:
         action = body.get('action')
+        if action=='BOT聊天记录':
+            require(owner,'仅限老板操作')
+            import bot_history
+            return bot_history.view(db,root,body,owner)
         if action=='BOT管理':
             require(owner,'仅限老板操作')
             import bot_center

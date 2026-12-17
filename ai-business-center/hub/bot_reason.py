@@ -81,6 +81,9 @@ def run(root=ROOT, infer=model):
     now=datetime.now(learning.CST)
     with closing(sqlite3.connect((root/'hub.sqlite').as_uri()+'?mode=rw',uri=True,timeout=4)) as db:
         learning.attach(db,root)
+        learning.archive(db,root)
+        with db:
+            learning.expire(db,now)
         with db:
             db.execute('''delete from ctx.lines where at<? or not exists
                 (select 1 from bot_learning l where l.gid=lines.gid and l.salt=lines.salt and enabled=1)''',
@@ -109,7 +112,9 @@ def run(root=ROOT, infer=model):
             with db:
                 db.execute('BEGIN IMMEDIATE')
                 state=active(db,gid,salt)
-                if not state or stop.exists():
+                if not state or stop.exists() or not all(db.execute(
+                    'select 1 from ctx.lines where gid=? and salt=? and seq=? and done=0',(gid,salt,x[0])).fetchone()
+                    for x in batch):
                     continue
                 count=0
                 for fact in result or []:

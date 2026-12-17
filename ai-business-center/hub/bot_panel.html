@@ -156,6 +156,9 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
  #botDesk section#botRecord{padding:15px 14px;min-height:0}
  #botDesk .bot-seen-card{align-items:flex-start}
 }
+#botDesk .bot-audit input{max-width:100%;min-width:0}
+#botDesk .bot-audit .bot-note-body{white-space:pre-wrap;overflow-wrap:anywhere}
+#botDesk .bot-audit .bot-notes-list{max-height:48vh;overflow:auto}
 </style>
 <dialog id="botDesk" aria-labelledby="botHeading">
 <div class="bot-shell">
@@ -183,9 +186,10 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
 <ol>
 <li><b>找群。</b>把熊小小BOT拉进企微群后，点「刷新档案」和「群身份线索」。这里只列最近 30 天设备上报的群，没看到也可以手工登记。</li>
 <li><b>登记。</b>点「核对登记」或「＋ 登记群档案」，核对群全名，选择群类型。直营店和加盟店还要选所属门店，再点「保存档案」。同名、改名先核实，不沿用旧记忆。</li>
-<li><b>静默学习。</b>新登记的所有群默认开启，请先告知群成员并获得授权。完整群名必须一致，同名无法区分。多店群请勾选标识，记忆按群保存。首次上报或消息不连续时只建立基线，之后将同群脱敏文字交给 DeepSeek 判断，最多 8 条前文和 12 条新增。短期上下文在本机约两小时后清理。长期摘要自动保存，供老板核对。</li>
+<li><b>静默学习。</b>新登记的所有群默认开启，请先告知群成员并获得授权。完整群名必须一致，同名无法区分。多店群请勾选标识，记忆按群保存。首次上报或消息不连续时只建立基线，之后将同群脱敏文字交给 DeepSeek 判断，最多 8 条前文和 12 条新增。用于分析的短期副本在本机约两小时后清理。长期摘要自动保存，供老板核对。</li>
+<li><b>查记录。</b>打开群档案的「聊天记录」，按关键词和上报日期查询、删除或查看今日与近 7 天要点。连续上报的新增文字保留 180 天，首屏、缺失区间、图片、语音和附件不回填。自动生成的长期记忆单独管理。</li>
 <li><b>记一件事。</b>选中档案，点「允许记录」→「添加记忆」，填写脱敏事实，可选有效期。例如“门店反馈附近施工，预计本月底结束，影响待核实”。点「保存待确认」，核实后点「确认记忆」。修改后需重新确认。</li>
-<li><b>控制记录。</b>「关闭记录」仅关闭手工记录。「停止静默学习」停止自动提取。「暂停」后需先恢复，再重新允许记录。填错归属时，先删除误填的记忆，再归档重建。归档不可撤销，旧档案仍可查看。</li>
+<li><b>控制记录。</b>「关闭记录」仅关闭手工记录。「停止静默学习」同时停止新记录存档与自动提取。「暂停」后需先恢复，再重新允许记录。填错归属时，先删除误填的记忆，再归档重建。归档不可撤销，旧档案仍可查看。</li>
 <li><b>使用边界。</b>只有老板可管理。登记不授权群成员访问，也不会开启群回复、定时提醒或推送。有效期仅标记过期。暂停不影响已配置的仓储和订货推送。</li>
 </ol>
 </details>
@@ -265,7 +269,7 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
    const head=node(pane,'div','','bot-pane-head')
    const left=node(head,'div','')
    node(left,'h3','登记独立群档案','bot-pane-title')
-   node(left,'p','按完整群名匹配新消息。请确保群名唯一，已告知成员并获授权。登记后默认开启静默学习，不开放群问答。','bot-pane-desc')
+   node(left,'p','按完整群名匹配新消息。请确保群名唯一，已告知成员并获得本机保存 180 天及脱敏分析的授权。登记后默认开启静默学习，不开放群问答。','bot-pane-desc')
    button(head,'返回线索',()=>{viewMode=data.selected?'group':'clues';render()})
    const form=node(pane,'div','','bot-form-card')
    const name=field(form,'企微群全名','text',title)
@@ -286,6 +290,68 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
    button(acts,'保存档案',()=>load({op:'登记',title:name.value,kind:kind.value,store:store.value,multiStore:multi.checked}),'primary')
    button(acts,'取消',()=>{viewMode=data.selected?'group':'clues';render()})
    name.focus()
+ }
+ function historyPanel(g){
+   const fold=node(pane,'details','','bot-audit')
+   node(fold,'summary','聊天记录 · 180 天  /  今日与近 7 天回顾')
+   node(fold,'p','仅老板可查。时间为设备上报时间，成员编号为群内别名。普通文字在本机保存 180 天，常见敏感字段隐藏。','bot-control-help')
+   const filters=node(fold,'div','','bot-actions')
+   const input=node(filters,'input','')
+   input.placeholder='搜索关键词或成员编号'
+   input.maxLength=100
+   input.setAttribute('aria-label','聊天关键词')
+   const day=node(filters,'input','')
+   day.type='date'
+   day.setAttribute('aria-label','上报日期')
+   button(filters,'查找',()=>query())
+   button(filters,'重置',()=>{input.value='';day.value='';query()})
+   const status=node(fold,'p','','bot-control-help')
+   const results=node(fold,'div','','bot-notes-list')
+   const pager=node(fold,'div','','bot-actions')
+   const recap=node(fold,'div','','bot-guard-wrap')
+   let version=0, lastQuery={}
+   function review(out,today){
+     recap.replaceChildren()
+     const tabs=node(recap,'div','','bot-actions')
+     button(tabs,'今日要点',()=>review(out,true),today?'primary':'')
+     button(tabs,'近 7 天要点',()=>review(out,false),today?'':'primary')
+     const items=out.week.filter(x=>!today||x.day===out.today)
+     node(recap,'p','按提取日汇集本群最近 30 条有效模型记忆，不受搜索条件影响。','bot-control-help')
+     if(!items.length)node(recap,'p','这段时间还没有提取到要点。','bot-control-help')
+     for(const x of items)node(recap,'p',x.day+' · '+(x.confirmed?'已确认':'待确认')+'　'+x.body,'bot-note-body')
+   }
+   async function query(before=0){
+     const v=++version
+     if(!before)lastQuery={q:input.value,day:day.value}
+     status.textContent='正在查找…'
+     try{
+       const out=await api({action:'BOT聊天记录',id:g.id,...lastQuery,before})
+       if(v!==version||!fold.isConnected||!fold.open)return
+       if(!before)results.replaceChildren()
+       pager.replaceChildren()
+       const c=out.coverage
+       status.textContent='找到 '+out.total+' 条 · '+(c?'首次基线 '+c[0].slice(0,16).replace('T',' ')+(c[1]?' · '+c[1]+' 次快照不连续，可能有遗漏':''):'还没有收到可用的群快照')
+       for(const row of out.rows){
+         const card=node(results,'div','','bot-note')
+         const meta=node(card,'div','','bot-actions')
+         node(meta,'span',row.at.slice(0,19).replace('T',' ')+' · '+row.speaker,'bot-control-help')
+         button(meta,'删除记录',async()=>{
+           if(!confirm('从本机永久删除这条群文字？已提炼的长期记忆需单独管理。'))return
+           try{await api({action:'BOT聊天记录',id:g.id,op:'删除',seq:row.seq});await load({id:g.id})}
+           catch(e){status.textContent=e.message}
+         },'bot-btn-danger')
+         if(row.quote)node(card,'p','引用：'+row.quote,'bot-control-help')
+         node(card,'div',row.body,'bot-note-body')
+       }
+       if(out.more)button(pager,'加载更早记录',()=>query(out.rows[out.rows.length-1].seq))
+       review(out,true)
+     }catch(e){if(v===version)status.textContent=e.message}
+   }
+   input.onkeydown=e=>{if(e.key==='Enter')query()}
+   fold.ontoggle=()=>{
+     if(fold.open)query()
+     else{version++;results.replaceChildren();recap.replaceChildren();pager.replaceChildren()}
+   }
  }
  function render(){
    updateStats()
@@ -322,7 +388,7 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
      node(guard,'div','当前权限与隔离边界','bot-guard-title')
      const grid=node(guard,'div','','bot-guard-grid')
      for(const [t,d] of [
-       ['静默学习','DeepSeek 分群分析脱敏文字，只留长期摘要，不在群里回复。'],
+       ['静默学习','本机保存群文字 180 天，DeepSeek 只分析近期脱敏片段。不在群里回复。'],
        ['不开放经营中枢','群档案与记忆完全独立隔离，不向群开放老板私聊或经营中枢。'],
        ['既有推送独立运行','已有仓储、订货等指定业务推送独立运行，不受档案开关影响。']
      ]){
@@ -358,13 +424,14 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
    if(!g.archived){
      const learn=node(pane,'div','','bot-control'+(g.learning?' is-open':''))
      const info=node(learn,'div','','bot-control-info')
-     node(info,'strong',g.learning?'DeepSeek · 静默学习中':'静默学习已关闭','bot-control-status')
+     node(info,'strong',g.learning?'DeepSeek · 静默学习中 · 本机存档 180 天':'静默学习已关闭','bot-control-status')
      node(info,'p',g.learning?(g.last?'最近上报 '+g.last.slice(0,16).replace('T',' ')+' · 收到新增文字 '+g.processed+' 条':'等待首次上报，首屏不导入历史。'):'已保存的记忆不受影响。','bot-control-help')
      if(g.learning&&g.ai)node(info,'p','最近分析 '+g.ai[0].slice(0,16).replace('T',' ')+' · '+g.ai[1]+' · 新增记忆 '+g.ai[2]+' 条','bot-control-help')
      if(!g.paused&&!g.conflict)button(learn,g.learning?'停止静默学习':'开启静默学习',()=>{
        if(g.learning||confirm('请确认群成员已知情并授权，群名唯一，并允许 DeepSeek 分析脱敏文字。'))act(g.learning?'停止静默学习':'开启静默学习')
      })
    }
+   historyPanel(g)
    const editable=!g.archived&&!g.paused&&!g.conflict&&g.writable
    const secHead=node(pane,'div','','bot-sec-head')
    const secLeft=node(secHead,'div','','bot-sec-head-left')

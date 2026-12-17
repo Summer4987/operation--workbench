@@ -38,7 +38,7 @@ panel=call(route)
 assert 'id="botOpen"' not in panel
 shell=call('/operation-workbench/')
 assert shell.count('href="#hub-bot"')==1 and 'id="hub-bot"' not in shell
-assert 'DeepSeek · 静默学习中' in panel
+assert 'DeepSeek · 静默学习中' in panel and '聊天记录 · 180 天' in panel
 assert 'id="botDesk"' in panel and '熊小小BOT 管理中心' in panel
 bot=json.loads(call(route,{'action':'BOT管理'}))
 assert len(bot['stores'])==16 and len(bot['direct'])==5 and not bot['notes']
