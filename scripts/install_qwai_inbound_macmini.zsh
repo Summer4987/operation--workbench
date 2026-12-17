@@ -19,6 +19,10 @@ case "${1:-}" in
     message='Route verified owner-only conversations to the local operations hub'
     [[ -r "$project/wecom-assistant/hub.mjs" && -r "$HOME/Library/Application Support/xiong-operation/hub-release/ai-business-center/hub/dialogue.py" ]]
     ;;
+  --supplier-orders)
+    patch_name=supplier_orders
+    message='Restrict supplier groups to validated daily order rows'
+    ;;
   --bot-name)
     patch_name=bot_name
     message='Use current WeCom name in phone and delivery alerts'

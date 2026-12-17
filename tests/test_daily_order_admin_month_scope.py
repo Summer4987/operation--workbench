@@ -398,7 +398,7 @@ def test_daily_excel_send_uses_dedicated_wecom_message(tmp_path, monkeypatch):
     assert "order-lines.xlsx" in calls[0][2]
 
 
-def test_wechat_digest_send_does_not_attach_excel_link(tmp_path, monkeypatch):
+def test_historical_digest_never_sends_to_suppliers(tmp_path, monkeypatch):
     module = load_daily_order_module()
     submission_dir = tmp_path / "submissions"
     submission_dir.mkdir()
@@ -420,8 +420,8 @@ def test_wechat_digest_send_does_not_attach_excel_link(tmp_path, monkeypatch):
     assert response.status_code == 200
     payload = response.json()
     assert "excel" not in payload
-    assert calls
-    assert all("order-lines.xlsx" not in text for text in calls)
+    assert payload["status"] == "outside_window"
+    assert not calls
 
 
 def test_submit_notifies_only_after_order_is_saved(tmp_path, monkeypatch):

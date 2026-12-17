@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from urllib import parse, request
 
@@ -13,7 +14,10 @@ def main() -> None:
     url = f"{BASE_URL}/daily-order/api/admin/wechat-digest/send?{query}"
     req = request.Request(url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
     with request.urlopen(req, timeout=30) as response:
-        print(response.read().decode("utf-8"))
+        result = json.load(response)
+        print(json.dumps(result, ensure_ascii=False))
+        if result.get("status") not in {"empty", "submitted"}:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

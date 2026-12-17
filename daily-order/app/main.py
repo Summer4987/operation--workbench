@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import qwai_notify
+from . import qwai_notify, supplier_digest
 
 
 BASE_DIR = Path(__file__).resolve().parents[1]
@@ -285,35 +285,33 @@ async def _submit_order(request: Request, payload: dict, catalog_path: Path, sub
     if not lines:
         raise HTTPException(status_code=400, detail="请至少填写一个订货数量")
 
-    submitted_time = datetime.now(timezone.utc).astimezone()
-    submitted_at = submitted_time.isoformat(timespec="seconds")
-    order_id = f"{order_prefix}-{submitted_time.strftime('%Y%m%d-%H%M%S')}-{submitted_time.strftime('%f')[:3]}"
-    auto_processed_channels = _auto_processed_channels(lines) if auto_process_wechat else set()
-    order_channels = set(_order_channels({"items": lines}))
-    order = {
-        "order_id": order_id,
-        "store_name": store_name,
-        "store_address": store_records.get(store_name, {}).get("address", ""),
-        "remark": remark,
-        "status": "processed" if auto_processed_channels and order_channels.issubset(auto_processed_channels) else "pending",
-        "processed_at": now_iso() if auto_processed_channels and order_channels.issubset(auto_processed_channels) else "",
-        "processed_channels": sorted(auto_processed_channels),
-        "submitted_at": submitted_at,
-        "client_host": request.client.host if request.client else "",
-        "items": lines,
-    }
+    with supplier_digest.submission_lock(submission_dir):
+        submitted_time = datetime.now(timezone.utc).astimezone()
+        submitted_at = submitted_time.isoformat(timespec="seconds")
+        order_id = f"{order_prefix}-{submitted_time.strftime('%Y%m%d-%H%M%S')}-{submitted_time.strftime('%f')[:3]}"
+        auto_processed_channels = _auto_processed_channels(lines) if auto_process_wechat else set()
+        order_channels = set(_order_channels({"items": lines}))
+        order = {
+            "order_id": order_id,
+            "store_name": store_name,
+            "store_address": store_records.get(store_name, {}).get("address", ""),
+            "remark": remark,
+            "status": "processed" if auto_processed_channels and order_channels.issubset(auto_processed_channels) else "pending",
+            "processed_at": now_iso() if auto_processed_channels and order_channels.issubset(auto_processed_channels) else "",
+            "processed_channels": sorted(auto_processed_channels),
+            "submitted_at": submitted_at,
+            "client_host": request.client.host if request.client else "",
+            "items": lines,
+        }
 
-    submission_dir.mkdir(parents=True, exist_ok=True)
-    stem = f"{order_id}_{_safe_name(store_name)}"
-    json_path = submission_dir / f"{stem}.json"
-    csv_path = submission_dir / f"{stem}.csv"
-    repeat_today = any(submission_dir.glob(f"{order_prefix}-{submitted_time.strftime('%Y%m%d')}-*_{_safe_name(store_name)}.json"))
-    json_path.write_text(json.dumps(order, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        stem = f"{order_id}_{_safe_name(store_name)}"
+        json_path = submission_dir / f"{stem}.json"
+        csv_path = submission_dir / f"{stem}.csv"
+        repeat_today = any(submission_dir.glob(f"{order_prefix}-{submitted_time.strftime('%Y%m%d')}-*_{_safe_name(store_name)}.json"))
+        json_path.write_text(json.dumps(order, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     _write_order_csv(csv_path, order)
     _append_order_lines(order, order_lines_path)
     _notify_order(order, repeat_today=repeat_today)
-    if auto_process_wechat and _is_wechat_addon_time(submitted_time):
-        _notify_wechat_addon(order)
 
     return {
         "status": "success",
@@ -480,19 +478,13 @@ def _upsert_logistics_record(record: dict) -> dict:
 @app.post("/daily-order/api/admin/wechat-digest/send")
 def send_admin_wechat_digest(request: Request, date: str = "", test: bool = False):
     _require_admin(request)
-    day = _target_day(date)
-    messages = _wechat_digest_messages(day)
-    if not messages:
-        return {"status": "empty", "date": day, "message": "", "messages": []}
+    now = datetime.now(supplier_digest.CST)
+    day = date or now.date().isoformat()
     if test:
-        messages = [f"【测试】微信群订货汇总格式预览\n{day}\n\n{message}" for message in messages]
-    webhook = os.environ.get("DAILY_ORDER_WECHAT_NOTIFY_WEBHOOK", "").strip() or os.environ.get("DAILY_ORDER_NOTIFY_WEBHOOK", "").strip()
-    if not webhook:
-        raise HTTPException(status_code=400, detail="未配置企业微信 webhook")
-    notify_type = os.environ.get("DAILY_ORDER_WECHAT_NOTIFY_TYPE", "").strip().lower() or os.environ.get("DAILY_ORDER_NOTIFY_TYPE", "wecom").strip().lower()
-    for message in messages:
-        _send_notify_text(webhook, notify_type, message, {"message_type": "wechat_daily_digest", "date": day})
-    return {"status": "sent", "date": day, "message": "\n\n".join(messages), "messages": messages, "message_count": len(messages)}
+        return {"status": "preview", "date": day, "messages": _wechat_digest_messages(day)}
+    if day != now.date().isoformat() or now.hour != 18:
+        return {"status": "outside_window"}
+    return supplier_digest.deliver(day, _supplier_groups(day), DATA_DIR / "supplier-delivery", now)
 
 
 @app.patch("/daily-order/api/admin/orders/{order_id}/status")
@@ -581,7 +573,8 @@ def _update_order_status_from_sources(order_id: str, payload: dict, sources: lis
     order["status"] = status
     order["processed_at"] = now_iso() if status == "processed" else ""
     order["processed_channels"] = _order_channels(order) if status == "processed" else []
-    path.write_text(json.dumps(order, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with supplier_digest.submission_lock(path.parent):
+        path.write_text(json.dumps(order, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     _write_order_csv(path.with_suffix(".csv"), order)
     return {"status": "success", "order": _normalize_order(order, catalog_path)}
 
@@ -611,7 +604,8 @@ def _update_order_channel_status_from_sources(order_id: str, channel: str, paylo
     order["processed_channels"] = sorted(processed_channels)
     order["status"] = "processed" if set(channels).issubset(processed_channels) else "pending"
     order["processed_at"] = now_iso() if order["status"] == "processed" else ""
-    path.write_text(json.dumps(order, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with supplier_digest.submission_lock(path.parent):
+        path.write_text(json.dumps(order, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     _write_order_csv(path.with_suffix(".csv"), order)
     return {"status": "success", "order": _normalize_order(order, catalog_path), "channel": channel}
 
@@ -649,7 +643,8 @@ def _update_channel_status_from_sources(channel: str, payload: dict, month: str,
             order["processed_channels"] = sorted(processed_channels)
             order["status"] = "processed" if set(channels).issubset(processed_channels) else "pending"
             order["processed_at"] = now_iso() if order["status"] == "processed" else ""
-            path.write_text(json.dumps(order, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            with supplier_digest.submission_lock(path.parent):
+                path.write_text(json.dumps(order, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             _write_order_csv(path.with_suffix(".csv"), order)
             changed.append(order["order_id"])
     return {"status": "success", "channel": channel, "month": month_scope, "order_count": len(changed), "order_ids": changed}
@@ -818,10 +813,6 @@ def _purchase_channel(product: dict) -> str:
 
 
 def _wechat_group_channel(name: str, sku: str) -> str:
-    if name == "大米" or "黑米" in name or "燕麦米" in name:
-        return "大米群"
-    if name == "虾仁" or sku == "CJ-020":
-        return "虾仁群"
     if name == "辣白菜" or sku == "CJ-015":
         return "辣白菜群"
     if name in {"玉米淀粉盒", "餐具包", "餐具", "小塑料盒", "小塑料碗", "酱料盒", "餐盒", "打包袋"} or sku in {"CJ-027", "CJ-030", "CJ-033", "CJ-038", "CJ-041", "CJ-044"}:
@@ -1463,37 +1454,13 @@ def _wechat_digest_message(day: str) -> str:
     return "\n\n".join(_wechat_digest_messages(day))
 
 
+def _supplier_groups(day: str) -> dict:
+    return supplier_digest.messages(supplier_digest.read_window(SUBMISSION_DIR, day),
+                                    _store_records(_load_catalog()))
+
+
 def _wechat_digest_messages(day: str) -> list[str]:
-    groups: dict[str, dict[str, dict[str, dict]]] = {}
-    for order in _read_orders():
-        if _order_day(order) != day:
-            continue
-        store_name = order.get("store_name") or "未命名门店"
-        for item in order.get("items") or []:
-            item_channel = _item_channel(item)
-            if _display_channel(item_channel) != "微信群":
-                continue
-            stores = groups.setdefault(item_channel, {})
-            items = stores.setdefault(store_name, {})
-            item_key = _summary_item_key(item)
-            line = items.setdefault(
-                item_key,
-                {
-                    "name": item.get("name", ""),
-                    "unit": item.get("unit", ""),
-                    "note": item.get("note", ""),
-                    "quantity": 0,
-                },
-            )
-            line["quantity"] += _to_number(item.get("quantity"))
-    messages = []
-    for group_name in sorted(groups):
-        lines = [f"【{group_name}】"]
-        for store_name in sorted(groups[group_name]):
-            item_text = "、".join(_plain_digest_line(item) for item in groups[group_name][store_name].values())
-            lines.append(f"{store_name}：{item_text}")
-        messages.append("\n".join(lines))
-    return messages
+    return [backup for _, backup in _supplier_groups(day).values()]
 
 
 def _plain_digest_line(item: dict) -> str:
@@ -1563,8 +1530,10 @@ def _daily_excel_url(day: str) -> str:
 
 
 def _send_notify_text(webhook: str, notify_type: str, text: str, extra_payload: dict | None = None) -> bool:
-    # The backup webhook is reserved for the 15:30 daily-supply link from Dec 18.
+    # Scheduled supplier backups are sent separately, never through per-order fallback.
     kind = str((extra_payload or {}).get("message_type") or "store_order")
+    if kind == "wechat_daily_digest":
+        return False
     robot_ok = qwai_notify.send_text(kind, text)
     if qwai_notify.order_routing_active():
         return robot_ok

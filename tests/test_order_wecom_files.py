@@ -168,7 +168,7 @@ def test_store_messages_never_use_backup(monkeypatch, kind):
 
 
 @pytest.mark.parametrize("queued", [True, False])
-def test_scheduled_notices_stay_internal(monkeypatch, queued):
+def test_inventory_only_stays_internal(monkeypatch, queued):
     inventory = load_inventory_module()
     store = load_daily_order_module()
     monkeypatch.setenv("ORDER_NOTIFY_WEBHOOK", WEBHOOK)
@@ -182,5 +182,5 @@ def test_scheduled_notices_stay_internal(monkeypatch, queued):
     monkeypatch.setattr(inventory, "_inventory_warning_message", lambda *a: "库存预警")
     result = inventory._send_inventory_warning_items([{}], "16:00")
     assert result["status"] == ("sent" if queued else "failed")
-    assert store._send_notify_text(WEBHOOK, "wecom", "18:00", {"message_type":"wechat_daily_digest"}) is queued
-    assert calls == ["inventory_warning", "wechat_daily_digest"]
+    assert not store._send_notify_text(WEBHOOK, "wecom", "18:00", {"message_type":"wechat_daily_digest"})
+    assert calls == ["inventory_warning"]

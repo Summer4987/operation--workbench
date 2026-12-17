@@ -1,0 +1,93 @@
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+index b3d9425..a27b502 100644
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+@@ -83,6 +83,12 @@ class EnterpriseChannel:
+
+     def submit(self, target, text, message_id, file_url=None, mime=None):
+         from .watch_relay import FILE_MARK, WAREHOUSE, broadcast_targets, warehouse_file
++        from .watch_relay import SUPPLIERS, supplier_job
++        if target in SUPPLIERS:
++            import hashlib
++            job = supplier_job(target, text)
++            if not job or message_id != hashlib.sha256(f'{job}:0'.encode()).hexdigest()[:24]:
++                raise ValueError('supplier_orders_only')
+         broadcast = target in broadcast_targets()
+         if target not in self.targets and not broadcast:
+             raise ValueError('target_not_authorized')
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+index c89b933..8527bc0 100644
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+@@ -47,8 +47,39 @@ def warehouse_file(url, name):
+             and parts.path == '/api/order/files/' + quote(name) and bool(parts.query))
+
+
++PACK_GROUP = '熊小小牛排饭包材订货群'
++KIMCHI_GROUP = '熊小小牛排饭-美之购-蜀海五丰'
++SUPPLIERS = {PACK_GROUP, KIMCHI_GROUP}
++
++
++def supplier_job(target, text):
++    """Validate complete rows and units independently of the cloud producer."""
++    from datetime import datetime, timedelta, timezone
++    now = datetime.now(timezone(timedelta(hours=8)))
++    if (now.hour != 18 or now.date().isoformat() < '2026-12-18' or target not in SUPPLIERS
++            or not isinstance(text, str) or not 0 < len(text) <= 1500):
++        return None
++    stores = set()
++    products = {'定制餐盒': '箱', '四件套': '袋', '小塑料碗': '箱', '玉米淀粉盒': '箱', '打包袋': '袋'}
++    if target == KIMCHI_GROUP:
++        products = {'辣白菜': '箱'}
++    for line in text.split('\n\n' if target == PACK_GROUP else '\n'):
++        store, _, items = line.partition('：')
++        if store in stores or store not in {'银泰城店', '万象城店', '金融城店', '保利中心店'}:
++            return None
++        stores.add(store)
++        seen = set()
++        for item in items.split('、'):
++            name, _, amount = item.partition(' ')
++            if name not in products or name in seen or not re.fullmatch(
++                    r'(?:[1-9][0-9]*(?:[.][0-9]+)?|0[.][0-9]*[1-9])' + products[name], amount):
++                return None
++            seen.add(name)
++    return 'broadcast-supplier-' + ('pack-' if target == PACK_GROUP else 'kimchi-') + now.date().isoformat()
++
++
+ def broadcast_targets():
+-    return set(broadcast_config().get('targets') or []) | {WAREHOUSE}
++    return set(broadcast_config().get('targets') or []) | {WAREHOUSE} | SUPPLIERS
+
+
+ def robot_online():
+@@ -80,7 +111,7 @@ def note_failed_receipt(repo, binding, outbox_id, target, reason='', now=None, *
+     if repo.get(key):
+         return None
+     now = time.time() if now is None else now
+-    retry = target == WAREHOUSE or str(row['job_id']).startswith('broadcast-retry-')
++    retry = target in SUPPLIERS or target == WAREHOUSE or str(row['job_id']).startswith('broadcast-retry-')
+     item = {'state': 'alert' if retry else 'retry', 'due': now if retry or receipt_missing else now + RETRY_DELAY,
+             'target': target, 'body': row['body'], 'reason': str(reason or '')[:200], 'binding': binding,
+             'origin': outbox_id, 'created': now, 'expires': row['created'] + RETRY_WINDOW,
+@@ -264,6 +295,9 @@ class WatchRelay:
+                 outcome = '补发后仍未确认送达'
+                 reason = ('手机提示：' + item['reason'] + '。') if item['reason'] else (
+                     '补发后未收到手机回执。' if item.get('receipt_missing') else '手机回执显示发送失败。')
++            if item['target'] in SUPPLIERS:
++                outcome = '未确认送达，未自动重发'
++                reason = '手机未确认订单发送成功。'
+             if item['target'] == WAREHOUSE:
+                 outcome = '未确认送达，未自动重发'
+                 reason = '手机未确认附件发送成功。'
+@@ -343,6 +377,11 @@ class WatchRelay:
+                 if not robot_online():
+                     return self.reply(503, {'ok': False, 'error': 'robot_offline'})
+                 job = 'broadcast-' + uuid.uuid4().hex[:16]
++                if target in SUPPLIERS:
++                    job = supplier_job(target, data.get('text'))
++                    if (not job or set(data) != {'target', 'text', 'day', 'kind'}
++                            or data['kind'] != 'supplier_digest' or data['day'] != job[-10:]):
++                        return self.reply(403, {'ok': False, 'error': 'supplier_orders_only'})
+                 if target == WAREHOUSE:
+                     if (data.get('kind') != 'daily_order_digest' or data.get('text')
+                             or not warehouse_file(data.get('file_url'), data.get('file_name'))):
