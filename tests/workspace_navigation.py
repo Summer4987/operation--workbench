@@ -61,6 +61,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
 
         assert not p.locator('.nav a[href="#hub-bot"], #hub-bot').count()
         bot_tab = p.locator('.workspace-switch a[href="#hub-effects"] + a[href="#hub-bot"]:last-child')
+        assert p.locator('a[href="#hub-bot"]').count()==1
+        assert not f.locator('#botOpen').count()
         bot_tab.click()
         f.locator('body.bot-inline #botDesk:visible').wait_for()
         f.locator('#botGuide summary').click()
@@ -84,6 +86,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.locator(f'.workspace-switch a[href="{href}"]').click()
             p.wait_for_selector(f'#{sec_id}:visible')
             p.wait_for_selector(f'.workspace-switch a[href="{href}"][aria-current]')
+            for frame in p.frames:
+                assert not frame.locator('#botOpen, button:text-is("熊小小BOT")').count(), (href,frame.url)
             assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'), (href, width)
             assert p.locator('.nav a.active').first.get_attribute('href') == '#home'
 

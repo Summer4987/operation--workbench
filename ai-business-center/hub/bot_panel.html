@@ -138,7 +138,6 @@ body.bot-inline #botDesk header{display:flex!important}
    node(audit,'summary','最近操作记录')
    for(const x of data.audit)help(audit,x.time.slice(0,19).replace('T',' ')+' · 老板 · '+x.op)
  }
- $('botOpen').onclick=()=>{desk.showModal();load()}
  $('botClose').onclick=()=>desk.close()
  $('botRefresh').onclick=()=>load({id:data?.selected})
  desk.onclose=()=>{if(!desk.open){pane.replaceChildren();list.replaceChildren();data=null}}
@@ -148,6 +147,6 @@ body.bot-inline #botDesk header{display:flex!important}
    desk.dataset.inline=active?'1':'0'
  }
  if(document.body.classList.contains('bot-inline'))window.syncBotDesk(true)
- if(location.hash==='#bot')$('botOpen').click()
+ if(window.self===window.top&&location.hash==='#bot'){desk.showModal();load()}
 })()
 </script>

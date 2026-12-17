@@ -35,6 +35,9 @@ assert 'hub-handoff' in call('/operation-workbench/ops-skills/index.html')
 print('Navigation and skill verified')
 
 panel=call(route)
+assert 'id="botOpen"' not in panel
+shell=call('/operation-workbench/')
+assert shell.count('href="#hub-bot"')==1 and 'id="hub-bot"' not in shell
 assert 'id="botDesk"' in panel and '熊小小BOT 管理中心' in panel
 bot=json.loads(call(route,{'action':'BOT管理'}))
 assert len(bot['stores'])==16 and len(bot['direct'])==5 and not bot['notes']
