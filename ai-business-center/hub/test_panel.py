@@ -238,6 +238,25 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.locator('#business .plat-tabs button').filter(has_text='全店联合简报').click()
     assert '全品牌 16 店联合分析简报' in page.inner_text('#business')
     assert '补资料和对账' not in page.inner_text('#business')
+    brief_align=page.evaluate("""()=>{
+     const table=document.querySelector('#business article table')
+     if(!table)return null
+     const ths=[...table.querySelectorAll('tr:first-child th')]
+     const row=table.querySelector('tr:nth-child(2)')
+     const tds=row?[...row.querySelectorAll('td')]:[]
+     const textLeft=el=>{
+      const r=document.createRange()
+      r.selectNodeContents(el)
+      return r.getBoundingClientRect().left
+     }
+     return [1,2].map(i=>({
+      thAlign:getComputedStyle(ths[i]).textAlign,
+      tdAlign:getComputedStyle(tds[i]).textAlign,
+      thLeft:textLeft(ths[i]),
+      cellLeft:tds[i].querySelector('.brief-cell').getBoundingClientRect().left,
+     }))
+    }""")
+    assert brief_align and all(x['thAlign']=='left' and x['tdAlign']=='left' and abs(x['thLeft']-x['cellLeft'])<=2 for x in brief_align), brief_align
     page.locator('#business .plat-tabs button').filter(has_text='昨日异常预警').click()
     page.get_by_label('平台筛选').select_option('美团')
     page.get_by_label('平台筛选').select_option('全部')

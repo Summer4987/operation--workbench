@@ -68,6 +68,7 @@ th{font-size:12px;font-weight:650;background:var(--surface-2);color:var(--muted)
 tbody tr:hover td,tr:hover td{background:#f8fafc}
 td:first-child,th:first-child{text-align:left;color:var(--ink);font-weight:550}
 th:first-child{color:var(--muted);font-weight:650}
+th.col-left,td.col-left{text-align:left}
 td button,.link{border:0;background:transparent;padding:0;min-height:0;color:var(--brand);font-weight:650;box-shadow:none}
 td button:hover,.link:hover{background:transparent;color:var(--brand-hover);text-decoration:underline}
 .neg{color:var(--ok-text);font-weight:600}
@@ -226,7 +227,8 @@ td button:hover,.link:hover{background:transparent;color:var(--brand-hover);text
 .partial-card{padding:10px 13px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line);border-left:3.5px solid var(--brand);margin:8px 0 12px;font-size:13px;line-height:1.58}
 .partial-card strong{color:var(--ink)}
 .brief-cell{font-size:12.5px;line-height:1.48;white-space:normal;min-width:190px;text-align:left}
-.brief-cell .bc-line{color:var(--ink-2);font-size:12px;margin-top:3px}
+#business .brief-cell .row{margin:0}
+.brief-cell .bc-line{color:var(--ink-2);font-size:12px;margin-top:4px}
 .filter-pills{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 10px}
 .filter-pills button{min-height:30px;padding:4px 10px;font-size:12.5px}
 
@@ -396,17 +398,26 @@ function choose(p,name,items,value,fn){
  for(const k of items)node(s,'option',k)
  s.value=value;s.onchange=()=>fn(s.value);return s
 }
-function grid(p,head,rows){
+function grid(p,head,rows,opts={}){
  const table=node(node(p,'div','','scroll'),'table','')
  const hdr=node(table,'tr','')
- for(const h of head)node(hdr,'th',h)
+ const leftCols=new Set(opts.leftCols||[])
+ const ths=head.map((h,i)=>{
+  const th=node(hdr,'th',h)
+  if(leftCols.has(i))th.classList.add('col-left')
+  return th
+ })
  for(const vals of rows){
   const tr=node(table,'tr','')
-  for(const value of vals){
+  vals.forEach((value,i)=>{
    const td=node(tr,'td','')
    if(typeof value==='function')value(td)
    else{td.textContent=value??'—';if(typeof value==='string'&&value.endsWith('%'))td.className=value.startsWith('-')?'neg':value.startsWith('+')?'pos':''}
-  }
+   if(leftCols.has(i)||td.classList.contains('col-left')||td.querySelector('.brief-cell,.perf-cell')){
+    td.classList.add('col-left')
+    if(ths[i])ths[i].classList.add('col-left')
+   }
+  })
  }
  if(!rows.length)sub(p,'暂无记录')
 }
@@ -968,7 +979,7 @@ function storeJointBrief(b){
    td=>renderPlatCell(td,adv.channels?.['淘宝闪购']),
    alertCount?td=>node(td,'span',alertCount+' 项','tag danger'):'正常'
   ]
- }))
+ }),{leftCols:[1,2]})
 }
 function draw(){
  const nav=$('sections')
