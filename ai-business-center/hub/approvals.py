@@ -67,10 +67,9 @@ BUDGET_MAX_DELTA_YUAN = 100
 BUDGET_MAX_DELTA_RATIO = 0.50
 
 ACTIVITY_LIMITS = {
-    '追加大券': {'unit': '元', 'min': 0.0, 'max': 10.0, 'maxDelta': 2.0},
-    '新客立减': {'unit': '元', 'min': 0.0, 'max': 10.0, 'maxDelta': 2.0},
-    '满减档位': {'unit': '元', 'min': 1.0, 'max': 50.0, 'maxDelta': 3.0},
-    '折扣力度': {'unit': '折', 'min': 5.0, 'max': 9.9, 'maxDelta': 0.5},
+    '门店新客立减': {'unit': '元', 'min': 0.0, 'max': 10.0, 'maxDelta': 2.0},
+    '减配送费': {'unit': '元', 'min': 0.0, 'max': 10.0, 'maxDelta': 2.0},
+    '神券/追加补贴': {'unit': '元', 'min': 0.0, 'max': 10.0, 'maxDelta': 2.0},
 }
 
 PRIVATE_RE = re.compile(

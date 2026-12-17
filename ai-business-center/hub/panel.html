@@ -1949,9 +1949,9 @@ function openCreateApproval(preset={}){
  addField('actionMode','处理方式','select',preset.actionMode||'回复差评',[['回复差评','回复差评'],['提交申诉','提交申诉']])
  addField('reviewSummary','差评要点摘要（脱敏，可选）','text',preset.reviewSummary||'')
  addField('replyText','回复 / 申诉正文（15~300 字，禁手机号/加微信/赔偿承诺）','area',preset.replyText||'')
- addField('activityType','活动类型','select',preset.activityType||'追加大券',[['追加大券','追加大券（单次 ≤ ±2 元）'],['新客立减','新客立减（单次 ≤ ±2 元）'],['满减档位','满减档位（单次 ≤ ±3 元）'],['折扣力度','折扣力度（单次 ≤ ±0.5 折）']])
- addField('beforeValue','变更前数值（元或折）','number',preset.beforeValue??'')
- addField('afterValue','变更后目标值（元或折）','number',preset.afterValue??'')
+ addField('activityType','活动类型（仅限三类白名单）','select',preset.activityType||'神券/追加补贴',[['门店新客立减','门店新客立减（单次 ≤ ±2 元）'],['减配送费','减配送费（单次 ≤ ±2 元）'],['神券/追加补贴','神券/追加补贴（单次 ≤ ±2 元）']])
+ addField('beforeValue','变更前金额（元）','number',preset.beforeValue??'')
+ addField('afterValue','变更后目标金额（元）','number',preset.afterValue??'')
  addField('activityNote','活动调整补充说明（可选）','text',preset.activityNote||'')
  addField('reason','为什么要执行（结合数据/排查结论）','area',preset.reason||'')
  const hintBox=node(fbody,'p','','sub')
@@ -1965,7 +1965,7 @@ function openCreateApproval(preset={}){
   budget_retry:'硬红线：仅补跑今日已确认失败门店（自动排除暂停与待核实保存项），复用既有补跑窗口与回读校验。',
   budget_adjust:'硬红线：单店预算 50～500 元，单次变动 ≤ ±100 元且 ≤ ±50%，暂停门店禁止加预算；留存原值支持一键回滚。',
   review_reply:'硬红线：字数 15～300 字，自动拦截手机号、加微信、私下转账与现金赔偿承诺，确认落地后自动写已回复台账。',
-  activity_adjust:'硬红线：追加大券/新客 ≤ ±2 元、满减 ≤ ±3 元、折扣 ≤ ±0.5 折；锁定回滚基线并自动挂 7 天监测观察。',
+  activity_adjust:'硬红线：仅限「门店新客立减 / 减配送费 / 神券/追加补贴」三类活动，单次变动均 ≤ ±2 元，其余活动不涉及；锁定回滚基线并自动挂 7 天监测观察。',
  }
  const syncFields=()=>{
   const k=kWrap.querySelector('select').value

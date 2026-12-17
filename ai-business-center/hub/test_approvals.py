@@ -52,10 +52,14 @@ class ApprovalsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._run({'action': '提交审批', 'kind': 'budget_adjust', 'scope': '滨江', 'platform': '淘宝闪购',
                        'period': '晚餐', 'beforeBudget': 150, 'targetBudget': 280, 'reason': '大幅加预算'})
-        # 3. Activity subsidy delta >2 yuan blocked
+        # 3. Activity subsidy delta >2 yuan blocked, and non-whitelisted activity types (e.g. 满减/折扣) blocked
         with self.assertRaises(ValueError):
             self._run({'action': '提交审批', 'kind': 'activity_adjust', 'scope': '滨江', 'platform': '美团',
-                       'activityType': '追加大券', 'beforeValue': 1.5, 'afterValue': 4.0, 'reason': '大幅加券'})
+                       'activityType': '神券/追加补贴', 'beforeValue': 1.5, 'afterValue': 4.0, 'reason': '大幅加券'})
+        for forbidden_act in ('满减档位', '折扣力度', '一口价'):
+            with self.assertRaises(ValueError):
+                self._run({'action': '提交审批', 'kind': 'activity_adjust', 'scope': '滨江', 'platform': '美团',
+                           'activityType': forbidden_act, 'beforeValue': 2.0, 'afterValue': 3.0, 'reason': '白名单外活动应拦截'})
         # 4. Unsafe review reply with phone/WeChat/refund blocked
         with self.assertRaises(ValueError):
             self._run({'action': '提交审批', 'kind': 'review_reply', 'scope': '滨江', 'platform': '美团',
@@ -133,7 +137,7 @@ class ApprovalsTest(unittest.TestCase):
     def test_expiry_and_executor_idempotency(self):
         item = self._run({
             'action': '提交审批', 'kind': 'activity_adjust', 'scope': '朝阳门', 'platform': '美团',
-            'activityType': '追加大券', 'beforeValue': 1.5, 'afterValue': 2.0, 'reason': '提升老客转化',
+            'activityType': '神券/追加补贴', 'beforeValue': 1.5, 'afterValue': 2.0, 'reason': '提升老客转化',
         })
         # Dry-run executor works and is idempotent
         stub = dict(item, status='执行中', approvedBy='老板')
@@ -162,7 +166,7 @@ class ApprovalsTest(unittest.TestCase):
         # Chat pending approval query works read-only
         self._run({
             'action': '提交审批', 'kind': 'activity_adjust', 'scope': '滨江', 'platform': '美团',
-            'activityType': '追加大券', 'beforeValue': 1.0, 'afterValue': 2.0, 'reason': '测试待审批查询',
+            'activityType': '减配送费', 'beforeValue': 1.0, 'afterValue': 2.0, 'reason': '测试待审批查询',
         })
         res_list = dialogue.conversation(hub, self.hub_root, {'channel': 'owner', 'event': 'e3', 'text': '待审批'})
         self.assertIn('待你审批 1 项', res_list['text'])
