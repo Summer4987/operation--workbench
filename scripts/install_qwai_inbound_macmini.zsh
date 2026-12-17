@@ -23,6 +23,10 @@ case "${1:-}" in
     patch_name=supplier_orders
     message='Restrict supplier groups to validated daily order rows'
     ;;
+  --group-silent)
+    patch_name=group_silent
+    message="Quarantine group callbacks before chat processing"
+    ;;
   --bot-name)
     patch_name=bot_name
     message='Use current WeCom name in phone and delivery alerts'

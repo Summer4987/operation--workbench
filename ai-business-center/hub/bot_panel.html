@@ -1,0 +1,130 @@
+<style>
+#botDesk{width:min(970px,96vw);max-height:91dvh;padding:0}
+#botDesk .bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#botDesk header{padding:18px 22px;margin:0;border-bottom:1px solid var(--line)}
+#botDesk .layout{display:grid;grid-template-columns:260px minmax(0,1fr)}
+#botDesk aside{background:#f5f7fa;padding:16px;max-height:65vh;overflow:auto}
+#botDesk aside button{width:100%;display:block;text-align:left;margin-bottom:6px;white-space:normal;overflow-wrap:anywhere}
+#botDesk section{padding:20px;min-width:0}
+#botDesk .tag{font-size:12px;background:#e5f4ee;color:#146653;border-radius:6px;padding:5px 9px}
+#botDesk .box{border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+#botDesk .sub{font-size:13px;line-height:1.65;margin:6px 0 10px}
+#botDesk label{display:block;font-size:13px;margin:12px 0}
+#botDesk :is(select,input,textarea){display:block;width:100%;margin-top:5px}
+#botDesk [role=alert]{color:#b73726;padding:0 20px}
+#botDesk h3{margin:4px 0 10px}
+@media(max-width:690px){#botDesk .layout{grid-template-columns:1fr}#botDesk aside{max-height:170px}#botDesk section{padding:14px}}
+</style>
+<dialog id="botDesk" aria-labelledby="botHeading">
+<header class="bar"><h2 id="botHeading">熊小小BOT 管理中心</h2><span class="tag">群问答关闭 · 仅老板管理</span>
+<div class="row"><button id="botRefresh">刷新档案</button><button id="botClose">关闭</button></div></header>
+<div role="alert" id="botError"></div><div class="layout"><aside id="botList"></aside><section id="botRecord"></section></div>
+</dialog>
+<script>
+;(()=>{
+ const desk=$('botDesk'), list=$('botList'), pane=$('botRecord')
+ const help=(p,t)=>node(p,'p',t,'sub')
+ let data, busy=false
+ async function load(args={}){
+   if(busy)return
+   busy=true; $('botError').textContent='';desk.querySelector('.layout').inert=true
+   try{
+     data=await api({action:'BOT管理',...args})
+     if(desk.open)render()
+   }catch(e){$('botError').textContent=e.message;desk.scrollTop=0}
+   finally{busy=false;desk.querySelector('.layout').inert=false}
+ }
+ function field(p,label,values,value=''){
+   const wrap=node(p,'label',label), el=node(wrap,Array.isArray(values)?'select':values==='memo'?'textarea':'input','')
+   if(Array.isArray(values))for(const v of values)node(el,'option',v).value=v
+   else if(values==='memo'){el.maxLength=500;el.rows=3}
+   else{el.type=values;el.maxLength=100}
+   el.value=value;return el
+ }
+ function add(title=''){
+   pane.replaceChildren()
+   node(pane,'h3','登记独立群档案')
+   help(pane,'仅建立内部档案。群名用于核对，不能凭群名读取记忆或授权。登记后默认关闭手工记录。')
+   const name=field(pane,'企微群全名','text',title)
+   const kind=field(pane,'群类型',['',...data.kinds])
+   const store=field(pane,'所属门店',['',...data.stores])
+   kind.onchange=()=>{store.parentNode.hidden=!data.kinds.slice(0,2).includes(kind.value);store.value=''
+     for(const opt of store.options)opt.disabled=!!opt.value&&data.direct.includes(opt.value)!==(kind.value==='直营店')
+   }
+   kind.onchange()
+   help(pane,'请核对群名、类型和门店。归属固定，填错可归档后重新登记，旧记忆不会带入。')
+   button(pane,'保存档案',()=>load({op:'登记',title:name.value,kind:kind.value,store:store.value}),'primary')
+ }
+ function render(){
+   list.replaceChildren();pane.replaceChildren()
+   button(list,'＋ 登记群档案',()=>add(),'primary')
+   button(list,'群身份线索 · '+data.seen.length,()=>load())
+   for(const archived of [0,1]){
+     const groups=data.groups.filter(g=>g.archived===archived)
+     if(archived&&!groups.length)continue
+     help(list,(archived?'已归档':'管理中')+' · '+groups.length)
+     for(const g of groups){
+       const el=button(list,g.title,()=>load({id:g.id}),data.selected===g.id?'active':'')
+       node(el,'div',[g.kind,g.store,g.conflict?'身份冲突':g.paused?'已暂停':''].filter(Boolean).join(' · '),'sub')
+     }
+   }
+   const g=data.groups.find(x=>x.id===data.selected)
+   if(!g){
+     node(pane,'h3','最近 30 天的群身份线索')
+     help(pane,'仅列出设备回调中识别到的群名，不代表全部已加入群。相同群名可能来自多个群，未核实前不关联档案。')
+     if(!data.seen.length)node(pane,'div','暂未收到群身份线索，可以先手工登记。','box')
+     for(const x of data.seen){
+       const row=node(pane,'div','','box bar')
+       const detail=node(row,'div',x.title)
+       help(detail,x.last+' · '+(x.conflict?'同名或改名冲突，暂停登记':x.hint?'编号待核实':'仅有群名'))
+       if(!x.conflict)button(row,'核对登记',()=>add(x.title))
+     }
+     node(pane,'h3','当前权限')
+     help(pane,'不接收群聊正文进入问答，不自动学习，不向群开放老板私聊或经营中枢。已有仓储、订货等指定推送独立运行。')
+     return
+   }
+   const act=(op,extra={})=>load({op,id:g.id,rev:g.rev,...extra})
+   node(pane,'h3',g.title)
+   help(pane,[g.kind,g.store,'档案 '+g.id.slice(-8),'未授权群访问'].filter(Boolean).join(' · '))
+   const controls=node(pane,'div','','box')
+   node(controls,'strong',g.archived?'已归档 · 只读':g.conflict?'群身份冲突 · 已锁定':g.paused?'已暂停':'老板手工记录'+(g.writable?'已允许':'已关闭'))
+   help(controls,'群成员无权读写。暂停仅影响此档案，恢复后需重新允许记录。既有业务推送不受影响。')
+   const bar=node(controls,'div','','row')
+   if(!g.archived){
+     if(!g.paused&&!g.conflict)button(bar,g.writable?'关闭记录':'允许记录',()=>act(g.writable?'关闭记录':'允许记录'))
+     if(!g.conflict)button(bar,g.paused?'恢复':'暂停',()=>act(g.paused?'恢复':'暂停'))
+     button(bar,'归档',()=>{if(confirm('归档后不能恢复，原记忆保留在旧档案。继续吗？'))act('归档')})
+   }
+   const editable=!g.archived&&!g.paused&&!g.conflict&&g.writable
+   function editor(n={}){
+     const box=node(pane,'div','','box')
+     const body=field(box,n.id?'修改记录':'添加本群记忆','memo',n.body)
+     body.placeholder='只记录已脱敏的事实，不填写密码、顾客资料或私人聊天'
+     const until=field(box,'有效至（可选）','date',n.until)
+     button(box,'保存待确认',()=>act(n.id?'修改':'添加',{note:n.id,body:body.value,until:until.value}),'primary')
+     button(box,'取消',render)
+     body.focus()
+   }
+   const row=node(pane,'div','','bar')
+   node(row,'strong','独立记忆 · '+data.notes.length)
+   if(editable)button(row,'添加记忆',()=>{render();editor()})
+   for(const n of data.notes){
+     const box=node(pane,'div','','box')
+     node(box,'div',n.body)
+     help(box,['老板手工登记',n.updated.slice(0,10),n.expired?'已过期':n.confirmed?'已确认':'待确认',n.until?'有效至 '+n.until:'长期'].join(' · '))
+     const tools=node(box,'div','','row')
+     if(editable&&!n.confirmed&&!n.expired)button(tools,'确认记忆',()=>act('确认',{note:n.id}))
+     if(editable)button(tools,'修改',()=>{render();editor(n)})
+     if(!g.archived)button(tools,'删除',()=>{if(confirm('从本档案删除这条记录？历史备份按原周期保留。'))act('删除',{note:n.id})})
+   }
+   const audit=node(pane,'details','')
+   node(audit,'summary','最近操作记录')
+   for(const x of data.audit)help(audit,x.time.slice(0,19).replace('T',' ')+' · 老板 · '+x.op)
+ }
+ $('botOpen').onclick=()=>{desk.showModal();load()}
+ $('botClose').onclick=()=>desk.close()
+ $('botRefresh').onclick=()=>load({id:data?.selected})
+ desk.onclose=()=>{pane.replaceChildren();list.replaceChildren();data=null}
+ if(location.hash==='#bot')$('botOpen').click()
+})()
+</script>

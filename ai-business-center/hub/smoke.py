@@ -35,6 +35,10 @@ assert 'hub-handoff' in call('/operation-workbench/ops-skills/index.html')
 print('Navigation and skill verified')
 
 panel=call(route)
+assert 'id="botDesk"' in panel and '熊小小BOT 管理中心' in panel
+bot=json.loads(call(route,{'action':'BOT管理'}))
+assert len(bot['stores'])==16 and len(bot['direct'])==5 and not bot['notes']
+print('BOT owner register, empty unscoped notes and store directory verified')
 assert all(label in panel for label in ['AI 员工工作室','看门店','门店活动','监测观察','工具仓库','同活动跨门店横向对比'])
 assert all(label in panel for label in ['查一家店','看门店','监测观察','给 AI 的要求','补资料和对账','保存资料'])
 assert '按下方示例粘贴核验数据' not in panel

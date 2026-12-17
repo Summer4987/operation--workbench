@@ -1,0 +1,65 @@
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+@@ -43,8 +43,9 @@
+         if packet.get('socketType') == 3 and packet.get('encryptType', 0) == 0:
+             self.store.receive_receipt(packet)
+         else:
+-            policies = GroupRepository(self.repo).policies()
+-            groups = {p['target'] for p in policies if p['binding'] == self.config['binding_id'] and p['state'] != 'off'}
++            from .bot_silent import observe
++            observe(packet, self.config['binding_id'])
++            groups = set()
+             owner = self.config['owner_target']
+             external = verified_external(self.repo, self.config, self.runtime)
+             pending = pairing_config(self.runtime, self.config['binding_id'])
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/bot_silent.py b/apps/wechat-knowledge-bridge/bridge/adapters/bot_silent.py
+new file mode 100644
+--- /dev/null
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/bot_silent.py
+@@ -0,0 +1,45 @@
++"""Observe group identity metadata only. Never pass group text to chat workers."""
++import hashlib
++import sqlite3
++import time
++import unicodedata
++from contextlib import closing
++from pathlib import Path
++
++ROOT = Path.home() / 'Library/Application Support/xiong-operation/hub-private'
++
++
++def observe(packet, binding, root=ROOT):
++    items = packet.get('list')
++    if (packet.get('socketType') != 2 or packet.get('encryptType', 0) != 0
++            or not isinstance(items, list) or len(items) > 100):
++        return
++    rows = set()
++    for item in items:
++        if not isinstance(item, dict) or item.get('type') != 101 or item.get('roomType') not in (1, 3):
++            continue
++        titles = item.get('titleList')
++        if not isinstance(titles, list) or not 1 <= len(titles) <= 2:
++            continue
++        title = titles[0]
++        if not isinstance(title, str) or not title.strip() or len(title) > 100:
++            continue
++        if any(unicodedata.category(ch) in ('Cc', 'Cf') for ch in title):
++            continue
++        # Optional transport hints are unverified, never authority to read a record.
++        hints = [(k, item[k]) for k in ('roomId', 'chatId')
++                 if isinstance(item.get(k), str) and 0 < len(item[k]) <= 128]
++        stamp = hashlib.sha256(repr((binding, item['roomType'], hints)).encode()).hexdigest()
++        rows.add((stamp, title.strip(), int(bool(hints)), int(time.time())))
++    if not rows:
++        return
++    try:
++        path = root / 'bot-seen.sqlite'
++        path.touch(mode=0o600, exist_ok=True)
++        with closing(sqlite3.connect(path, timeout=0.1)) as db, db:
++            db.execute('CREATE TABLE IF NOT EXISTS seen (stamp TEXT,title TEXT,hint INTEGER,at INTEGER,PRIMARY KEY(stamp,title))')
++            db.executemany('INSERT OR REPLACE INTO seen VALUES(?,?,?,?)', rows)
++            db.execute('DELETE FROM seen WHERE at < ?', (int(time.time()) - 30*86400,))
++    except (OSError, sqlite3.Error):
++        # Failure must neither open group access nor block owner messages.
++        return

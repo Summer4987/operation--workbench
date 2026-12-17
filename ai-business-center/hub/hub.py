@@ -193,6 +193,15 @@ def run(body, root=ROOT, owner=False):
     require(isinstance(body,dict), '需要 JSON 对象')
     with closing(connect(root)) as db:
         action = body.get('action')
+        if action=='BOT管理':
+            require(owner,'仅限老板操作')
+            import bot_center
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                result=bot_center.handle(db,root,body,now(),owner)
+            if body.get('op','查看')!='查看':
+                backup_daily(db,root)
+            return result
         if action=='今日经营':
             require(owner,'仅限老板操作')
             import dispatch
@@ -319,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split('?')[0] != BASE:
             return self.send(404,{})
         if self.command=='GET':
-            return self.send(200,PAGE.read_bytes().replace(b'<!--CENTER-->',PAGE.with_name('panel.html').read_bytes()+PAGE.with_name('skill_panel.html').read_bytes()))
+            return self.send(200,PAGE.read_bytes().replace(b'<!--CENTER-->',PAGE.with_name('panel.html').read_bytes()+PAGE.with_name('skill_panel.html').read_bytes()+PAGE.with_name('bot_panel.html').read_bytes()))
         if self.headers.get('Origin')!=ORIGIN or self.headers.get('Content-Type')!='application/json' or self.headers.get('X-Hub')!='1':
             return self.send(403,{'error':'请从正式工作台操作'})
         try:
