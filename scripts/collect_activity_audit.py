@@ -580,24 +580,25 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def maybe_notify_p0(doc: dict[str, Any]) -> None:
+    """仅把真正的业务活动提醒（即将到期/核心活动缺失）写入通知归档；采集异常交由自动值守重跑，不打扰老板。"""
     p0 = [w for w in doc.get("warnings", []) if w.get("level") == "P0"]
     missing = []
     for r in doc.get("rows", []):
         cfgs = r.get("configs") or {}
         if not cfgs.get("manjian") or not cfgs.get("delivery_discount"):
             missing.append(f"{r.get('store')}{r.get('platform')}核心活动缺失")
-    errors = doc.get("errors") or []
-    if not (p0 or missing or errors) or not NOTIFY_SCRIPT.exists():
+    if not (p0 or missing) or not NOTIFY_SCRIPT.exists():
         return
-    reasons = [w["message"] for w in p0[:5]] + missing[:5] + [f"采集异常：{e}" for e in errors[:3]]
+    reasons = [w["message"] for w in p0[:5]] + missing[:5]
     lines = [
-        f"结论：门店活动巡检发现异常（即将到期 {len(p0)} 项、核心活动缺失 {len(missing)} 项、采集异常 {len(errors)} 项）。",
+        "【门店活动巡检】请核对活动状态",
+        f"结论：门店活动巡检发现业务提醒（即将到期 {len(p0)} 项、核心活动缺失 {len(missing)} 项）。",
         "原因：" + "；".join(reasons[:8]),
         "下一步：请在 AI 工作台「门店活动」核对各门店状态并确认是否需要调整，系统未自动改动任何线上活动。",
         f"时间：{doc.get('captured_at', '')[:16].replace('T', ' ')}",
     ]
     subprocess.run(
-        [sys.executable, str(NOTIFY_SCRIPT), "--title", "【门店活动巡检异常】请及时核对", "--body", "\n".join(lines)],
+        [sys.executable, str(NOTIFY_SCRIPT), "\n".join(lines)],
         check=False,
     )
 
@@ -690,7 +691,7 @@ def main() -> int:
         if not args.no_notify:
             maybe_notify_p0(doc)
 
-    return 0 if doc["status"] in {"complete", "partial"} else 1
+    return 0 if doc["status"] == "complete" and not errors else 1
 
 
 if __name__ == "__main__":

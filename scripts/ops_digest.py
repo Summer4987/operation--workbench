@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 SLOTS = {
-    "09:45": "早报",
+    "09:00": "早报",
     "10:20": "推广余额提醒",
     "13:15": "午报",
     "21:30": "日结",
@@ -82,17 +82,28 @@ def classify(text, now: datetime | None = None):
         action = [s for s in text.splitlines() if ACTION.search(s) or LOW.search(s)]
         alert = "【上午运营需处理】\n" + "\n".join(action)
         return "上午", alert, CLOCK.sub("", alert)
+    for prefix, group in (
+        ("【经营调查", "调查"),
+        ("【经营复盘", "复盘"),
+        ("【龙虾店长 ·", "观察"),
+        ("【推广午餐汇总", "午餐"),
+        ("【推广晚餐汇总", "晚餐"),
+        ("【美团午餐", "午餐观察"),
+        ("【门店活动巡检", "活动巡检"),
+        ("【Codex 额度提醒", "系统"),
+    ):
+        if head.startswith(prefix):
+            return group, "", ""
     if ACTION.search(text) or LOW.search(text):
         return "紧急", text, CLOCK.sub("", text)[:260]
     if head.startswith(("【实时单量", "【龙虾店长｜门店读取/运行故障", "【淘宝闪购调价｜待核对")):
         return "故障", "", ""
     for prefix, group in (
         ("【上午运营分类报告", "上午"), ("• ", "上午"),
-        ("【经营复盘", "复盘"),
-        ("【经营调查", "调查"), ("【龙虾店长 ·", "观察"),
-        ("【推广午餐汇总", "午餐"), ("【推广晚餐汇总", "晚餐"),
-        ("【美团午餐", "午餐观察"),
-        ("【Codex 额度提醒", "系统")):
+        ("【工作台发布】", "上午"), ("【登录与环境】", "上午"),
+        ("【评价与评分】", "上午"), ("【经营日报】", "上午"),
+        ("【客服消息】", "上午"), ("【推广余额与证据】", "上午"),
+        ("【午餐推广预算】", "上午")):
         if head.startswith(prefix):
             return group, "", ""
     if "毛利分析任务完成" in head:
@@ -365,6 +376,37 @@ def _review_status_line(root: Path, *, is_morning: bool, cs_complete: bool = Fal
     return f"{prefix}评价与客诉状态待核对。"
 
 
+def _parse_investigations(events) -> list[str]:
+    """Extract concise investigation summaries archived under group='调查' for the morning digest."""
+    items: list[str] = []
+    seen: set[str] = set()
+    for row in events:
+        if row.get("group") != "调查":
+            continue
+        for raw in (row.get("text") or "").splitlines()[1:]:
+            line = raw.strip()
+            if not line or line.startswith(("仅作排查", "可在助手私聊")) or re.fullmatch(r"\d{4}-\d\d-\d\d\s+\d\d:\d\d", line):
+                continue
+            cleaned = re.sub(r"^\d{4}-\d\d-\d\d\s*对比上周同日[，,]\s*", "", line)
+            cleaned = re.sub(r"^([^，,。]+?)[，,]\s*", r"\1：", cleaned, count=1)
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                items.append(cleaned)
+    return items
+
+
+def _parse_activity_audit_notice(events) -> str:
+    """Extract concise store activity alert archived under group='活动巡检' (business items only)."""
+    row = next((r for r in reversed(events) if r.get("group") == "活动巡检"), None)
+    if not row:
+        return ""
+    lines = [s.strip() for s in (row.get("text") or "").splitlines() if s.strip()]
+    conclusion = next((s.replace("结论：", "").strip() for s in lines if s.startswith("结论：")), "")
+    reason = next((s.replace("原因：", "").strip() for s in lines if s.startswith("原因：")), "")
+    parts = [p for p in (conclusion, reason) if p]
+    return "\n".join(parts) if parts else ""
+
+
 def morning(doc, events, profit_tuple, root: Path | None = None, yesterday: str = "", closed: set[tuple[str, str]] | None = None):
     closed = closed or set()
     ops_text, cs_complete = _parse_morning_ops(events)
@@ -446,6 +488,19 @@ def morning(doc, events, profit_tuple, root: Path | None = None, yesterday: str 
                   if profit_val is not None else "订单毛利：待核算（非净利润）")
         blocks.append(f"{y_head}\n昨日同店经营数据尚不完整，暂不比较。\n{m_line}")
         blocks.append("【重点门店】\n待昨日经营数据补齐后核对。")
+
+    investigations = _parse_investigations(events)
+    if investigations:
+        inv_lines = [f"【经营调查｜{len(investigations)}项】"]
+        inv_lines.extend(f"• {item}" for item in investigations[:3])
+        if len(investigations) > 3:
+            inv_lines.append(f"• 另有 {len(investigations) - 3} 项，详情见 AI 工作台。")
+        inv_lines.append("仅作排查参考，可在私聊问「调查结果」或到工作台核对。")
+        blocks.append("\n".join(inv_lines))
+
+    activity_note = _parse_activity_audit_notice(events)
+    if activity_note:
+        blocks.append(f"【门店活动】\n{activity_note}")
 
     if root is not None:
         blocks.append(f"【差评与客诉】\n{_review_status_line(root, is_morning=True, cs_complete=cs_complete)}")
@@ -761,7 +816,7 @@ def _render_promo_block(promo: str, events, closed: set[tuple[str, str]], *, is_
             lines.append("暂停记录（不计异常）：" + "；".join(pause_parts))
         lines.append("推广异常：" + ("；".join(parsed["other"][:2]) or "无") + _closure_note(closed))
     else:
-        ex_list, _ = _promo_balance_events(events, "09:45", "21:30", balance_excluded)
+        ex_list, _ = _promo_balance_events(events, "09:00", "21:30", balance_excluded)
         bal_pause = []
         for p, s, t in ex_list[:3]:
             period = "午间" if t < "15:00" else "晚间"
@@ -1033,7 +1088,7 @@ def render(root, day, slot, events, *, preview_at=None, hub_db=None):
     def latest(group):
         return next((r["text"] for r in reversed(events) if r["group"] == group), "")
 
-    if slot == "09:45":
+    if slot == "09:00":
         doc = read(root / "business_recap" / (yesterday + "-daily.json"))
         closed = closed_platforms(root, yesterday, hub_db=hub_db)
         blocks.extend(morning(

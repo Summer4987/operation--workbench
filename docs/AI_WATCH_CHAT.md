@@ -22,6 +22,7 @@
   - 评价页：`business-report-dashboard/.venv/bin/python scripts/collect_review_pages.py --retry-failed`
   - 客服消息：`business-report-dashboard/.venv/bin/python scripts/collect_customer_messages.py --retry-failed`
   - 直营美团日报下载：`business-report-dashboard/.venv/bin/python scripts/download_direct_meituan_daily.py --all --submit`
+  - 门店活动只读巡检：`business-report-dashboard/.venv/bin/python scripts/collect_activity_audit.py`（单平台失败可加 `--eleme-only` 或 `--meituan-only`，自动保留同日另一平台已采结果；仅限非 10:00–13:15 与 16:15–20:15 高峰时段，严禁改动任何线上活动；补跑后核实 `outputs/activity_audit/latest.json` 为 `complete` 且 `errors` 为空）。
   - **订单毛利统计（也叫毛利任务）是运营采集与分析，允许补跑。** 老板明确要求补跑时直接处理。先用 `/bin/launchctl print "gui/$(id -u)/com.summer.operation.order-margin"` 检查是否在运行；空闲时用 `/bin/launchctl kickstart "gui/$(id -u)/com.summer.operation.order-margin"` 补跑当天任务，运行中就等结果。该任务复用已采订单，重新计算并同步运营看板。
     补跑后确认本轮退出码和 `outputs/order_margin/days/<当天日期>.json` 的状态；只有退出成功且结果为 `complete` 才报完成。未完成时说明缺哪些平台、门店以及需要老板处理的事项。
   - 补跑后刷新状态和看板数据：`scripts/build_morning_collection_status.py`、`scripts/build_task_health.py`、`scripts/build_workbench_data.py`，

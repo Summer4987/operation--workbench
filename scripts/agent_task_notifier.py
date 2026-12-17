@@ -562,6 +562,12 @@ def notify(args: argparse.Namespace) -> dict[str, Any]:
             morning = morning_notification(task, runs, now)
             if morning is None:
                 continue
+            # Once today's morning collection has already been reported as full success,
+            # do not re-emit a downgraded report later (e.g. after 10:30 realtime deploy refreshes balance files)
+            # unless the morning collection task itself actually failed on a later rerun.
+            morning_ok_sig = 'morning-final|' + json.dumps([morning[0]['date'], 'success', []], ensure_ascii=False)
+            if sent.get(task_id) == morning_ok_sig and status == 'success':
+                continue
         signature = morning[1] if morning else realtime_signature or task_signature(task)
         if args.seed:
             now_sent[task_id] = signature
@@ -589,9 +595,17 @@ def notify(args: argparse.Namespace) -> dict[str, Any]:
             item["delivered"] = False
             item["delivery_output"] = delivery_output
     elif notifications and not args.dry_run:
-        batch_message = build_batch_message([str(item["message"]) for item in notifications])
-        chunks = split_delivery_message(batch_message)
-        digest = hashlib.sha256(batch_message.encode('utf-8')).hexdigest()
+        structured_ids = {'ops.morning_collection', 'ops.realtime_order_income', 'growth.promo_budget'}
+        separate = any(item["task_id"] in structured_ids for item in notifications) and len(notifications) > 1
+        if separate:
+            chunks = []
+            for item in notifications:
+                chunks.extend(split_delivery_message(str(item["message"]).strip()))
+            digest = hashlib.sha256("\n\n".join(chunks).encode('utf-8')).hexdigest()
+        else:
+            batch_message = build_batch_message([str(item["message"]) for item in notifications])
+            chunks = split_delivery_message(batch_message)
+            digest = hashlib.sha256(batch_message.encode('utf-8')).hexdigest()
         sent_chunks = int(batch_progress.get('sent_chunks', 0)) if batch_progress.get('digest') == digest else 0
         batch_progress = dict(digest=digest, sent_chunks=sent_chunks)
         delivered, delivery_output = False, 'empty-message'

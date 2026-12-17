@@ -341,6 +341,46 @@ class AutoWatchTest(unittest.TestCase):
         self.assertEqual(self.run_once()["action"], "none")
         self.assertEqual(len(self.calls), 1)
 
+    def test_activity_audit_partial_error_wakes_codex_readonly(self):
+        audit_path = self.m.ROOT / "outputs" / "activity_audit" / "latest.json"
+        at = NOW.replace(hour=8, minute=48)
+        self.m.now_local = lambda: at
+        self.launchd = {"com.summer.operation.activity-audit": ("-", "1")}
+        self.m.write_json(audit_path, {
+            "date": "2026-12-16",
+            "status": "partial",
+            "captured_at": (at.replace(minute=42)).isoformat(timespec="seconds") + "+08:00",
+            "errors": ["淘宝闪购采集异常：Page.wait_for_timeout: Target page, context or browser has been closed"],
+        })
+        result = self.run_once({"tasks": {}})
+        self.assertEqual(result["action"], "run")
+        self.assertEqual(self.calls[0][0], "activity_audit")
+        self.assertIn("--eleme-only", self.calls[0][1])
+        self.assertIn("严禁修改任何线上门店活动", self.calls[0][1])
+
+        # Peak hours must not trigger activity_audit reruns.
+        peak_at = NOW.replace(hour=10, minute=15)
+        self.m.write_json(audit_path, {
+            "date": "2026-12-16",
+            "status": "partial",
+            "captured_at": (peak_at.replace(minute=10)).isoformat(timespec="seconds") + "+08:00",
+            "errors": ["淘宝闪购采集异常：页面关闭"],
+        })
+        cands, recovered = self.m.activity_audit_candidates(peak_at)
+        self.assertEqual(cands, [])
+        self.assertFalse(recovered)
+
+        # Once complete with no errors, old launchd failure exit is suppressed.
+        self.m.write_json(audit_path, {
+            "date": "2026-12-16",
+            "status": "complete",
+            "captured_at": (at.replace(minute=50)).isoformat(timespec="seconds") + "+08:00",
+            "errors": [],
+        })
+        cands, recovered = self.m.activity_audit_candidates(at.replace(minute=54))
+        self.assertEqual(cands, [])
+        self.assertTrue(recovered)
+
 class NotifierWordingTest(unittest.TestCase):
     def test_notifier_says_auto_watch_takes_over(self):
         sys.path.insert(0, str(ROOT / "scripts"))

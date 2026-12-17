@@ -377,6 +377,34 @@ class ActivityAuditParserTest(unittest.TestCase):
                 self.assertIn("美团总部12店", summary)
                 self.assertIn("淘宝闪购全国16店", summary)
 
+    def test_maybe_notify_p0_ignores_collection_errors_and_uses_single_arg(self):
+        from unittest.mock import patch
+
+        with patch.object(collector.subprocess, "run") as run_mock:
+            # Collection errors alone must never page the owner (auto-watch handles reruns).
+            collector.maybe_notify_p0({
+                "captured_at": "2026-12-17T08:40:02+08:00",
+                "warnings": [],
+                "rows": [],
+                "errors": ["淘宝闪购采集异常：页面关闭"],
+            })
+            run_mock.assert_not_called()
+
+            # Business P0 warnings pass a single clean message string without --title/--body flags.
+            collector.maybe_notify_p0({
+                "captured_at": "2026-12-17T08:40:02+08:00",
+                "warnings": [{"level": "P0", "message": "滨江美团满减将于明天到期"}],
+                "rows": [],
+                "errors": ["忽略采集异常"],
+            })
+            run_mock.assert_called_once()
+            cmd = run_mock.call_args.args[0]
+            self.assertEqual(len(cmd), 3)
+            self.assertNotIn("--title", cmd)
+            self.assertNotIn("--body", cmd)
+            self.assertTrue(cmd[2].startswith("【门店活动巡检】"))
+            self.assertNotIn("忽略采集异常", cmd[2])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -952,6 +952,99 @@ class AgentTaskNotifierTests(unittest.TestCase):
             self.assertEqual(payload["notifications"][0]["task_id"], "schedule.com.summer.operation.evening")
             self.assertIn("晚间预算任务", payload["notifications"][0]["message"])
 
+    def test_morning_already_success_is_not_reemitted_when_balance_refreshes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runs_path = root / "runs.json"
+            state_path = root / "state.json"
+            log_path = root / "log.json"
+            runs_path.write_text(json.dumps({
+                "tasks": {
+                    "ops.morning_collection": {
+                        "status": "success",
+                        "step": "汇总",
+                        "message": "上午运营一键采集完成。",
+                        "finished_at": "2026-12-17 08:32:47",
+                    }
+                },
+                "events": [],
+            }, ensure_ascii=False), encoding="utf-8")
+            state_path.write_text(json.dumps({
+                "sent": {
+                    "ops.morning_collection": 'morning-final|["2026-12-17", "success", []]'
+                }
+            }, ensure_ascii=False), encoding="utf-8")
+            downgraded_payload = {
+                "date": "2026-12-17",
+                "status": "attention",
+                "updated_at": "2026-12-17 08:32:47",
+                "categories": [{"name": "推广余额与证据", "items": [{"name": "双平台余额巡检", "status": "partial", "detail": ""}]}],
+                "counts": {"success": 25, "partial": 1},
+                "task_message": "上午运营一键采集完成。",
+            }
+            args = SimpleNamespace(
+                runs=str(runs_path), state=str(state_path), log=str(log_path),
+                target="weixin", hermes_bin="hermes", seed=False, dry_run=False,
+                no_write=False, include_unconfigured=False,
+            )
+            at_1032 = self.notifier.datetime(2026, 12, 17, 10, 32, tzinfo=self.notifier.ZoneInfo("Asia/Shanghai")).timestamp()
+            with mock.patch.object(self.notifier, "load_policy_rows", return_value=dict(self.notifier.DIRECT_TASK_ROWS)), \
+                 mock.patch.object(self.notifier.morning_result_report, "build_payload", return_value=downgraded_payload), \
+                 mock.patch.object(self.notifier.time, "time", return_value=at_1032), \
+                 mock.patch.object(self.notifier, "send_weixin") as send:
+                payload = self.notifier.notify(args)
+            self.assertEqual(payload["notification_count"], 0)
+            send.assert_not_called()
+
+    def test_structured_reports_are_not_concatenated_into_single_chunk(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runs_path = root / "runs.json"
+            state_path = root / "state.json"
+            log_path = root / "log.json"
+            now_dt = self.notifier.datetime(2026, 12, 17, 10, 32, tzinfo=self.notifier.ZoneInfo("Asia/Shanghai"))
+            runs_path.write_text(json.dumps({
+                "tasks": {
+                    "ops.morning_collection": {
+                        "status": "success",
+                        "step": "汇总",
+                        "message": "上午运营一键采集完成。",
+                        "finished_at": "2026-12-17 08:32:47",
+                    },
+                    "ops.realtime_order_income": {
+                        "status": "success",
+                        "step": "汇总",
+                        "message": "实时单量收入采集完成。",
+                        "finished_at": "2026-12-17 10:31:49",
+                    },
+                },
+                "events": [],
+            }, ensure_ascii=False), encoding="utf-8")
+            morning_payload = {
+                "date": "2026-12-17",
+                "status": "success",
+                "updated_at": "2026-12-17 08:32:47",
+                "categories": [{"name": "工作台发布", "items": [{"name": "正式看板发布", "status": "success", "detail": ""}]}],
+                "counts": {"success": 1},
+                "task_message": "上午运营一键采集完成。",
+            }
+            args = SimpleNamespace(
+                runs=str(runs_path), state=str(state_path), log=str(log_path),
+                target="weixin", hermes_bin="hermes", seed=False, dry_run=False,
+                no_write=False, include_unconfigured=False,
+            )
+            sent_chunks: list[str] = []
+            with mock.patch.object(self.notifier, "load_policy_rows", return_value=dict(self.notifier.DIRECT_TASK_ROWS)), \
+                 mock.patch.object(self.notifier.morning_result_report, "build_payload", return_value=morning_payload), \
+                 mock.patch.object(self.notifier.time, "time", return_value=now_dt.timestamp()), \
+                 mock.patch.object(self.notifier, "send_weixin", side_effect=lambda msg, *_: (sent_chunks.append(msg) or True, "ok")):
+                payload = self.notifier.notify(args)
+            self.assertEqual(payload["notification_count"], 2)
+            self.assertEqual(len(sent_chunks), 2)
+            self.assertTrue(sent_chunks[0].startswith("【上午运营分类报告"))
+            self.assertNotIn("【实时数据采集成功】", sent_chunks[0])
+            self.assertTrue(sent_chunks[1].startswith("【实时数据采集成功】"))
+
 
 if __name__ == "__main__":
     unittest.main()

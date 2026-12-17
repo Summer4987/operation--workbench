@@ -26,7 +26,8 @@ class Digest(unittest.TestCase):
         return d.enqueue(self.folder, text, at or self.now)
 
     def test_slots(self):
-        self.assertEqual(list(d.SLOTS.keys()), ["09:45", "10:20", "13:15", "21:30"])
+        self.assertEqual(list(d.SLOTS.keys()), ["09:00", "10:20", "13:15", "21:30"])
+        self.assertEqual(d.SLOTS["09:00"], "早报")
         self.assertEqual(d.SLOTS["10:20"], "推广余额提醒")
         self.assertEqual(d.SLOTS["21:30"], "日结")
 
@@ -43,7 +44,11 @@ class Digest(unittest.TestCase):
 
     def test_cases(self):
         for text in ["【实时数据采集成功】", "【推广巡检】午餐需留意\n安贞余额待核实",
-                     "【经营调查】3 项调查有了结果", "【自动值守｜订单毛利统计】已恢复",
+                     "【经营调查】3 项调查有了结果",
+                     "【经营调查】3 项调查有了结果，请查看。\n2026-12-16 对比上周同日，五一广场美团，建议核对当日营业与缺货时段。",
+                     "【门店活动巡检】请核对活动状态\n结论：门店活动巡检发现业务提醒（即将到期 1 项、核心活动缺失 0 项）。",
+                     "【工作台发布】\n• 运营看板数据生成：成功\n• 正式看板发布：成功\n\n本轮说明：上午运营一键采集完成。",
+                     "【自动值守｜订单毛利统计】已恢复",
                      "【龙虾店长｜门店读取/运行故障】等待下一轮",
                      "【上午运营分类报告】\n美团预算提交：成功，失败 0", "请到老板工作台核对调查结论和待办"]:
             self.assertFalse(self.route(text), text)
@@ -227,11 +232,37 @@ class Digest(unittest.TestCase):
         (rev_dir / "latest.json").write_text(json.dumps({"status": "ok", "message": "当前评价汇总未发现待处理差评。"}))
         events = [dict(group="上午", at="2026-12-15T08:34:16",
                        text="【上午运营分类报告｜2026-12-15】\n结果更新时间：2026-12-15 08:34:03\n总览：成功 26，失败 0\n美团客服消息采集：成功；5/5 家门店完整")]
-        text = d.render(self.root, "2026-12-15", "09:45", events, hub_db=self.no_hub)
+        text = d.render(self.root, "2026-12-15", "09:00", events, hub_db=self.no_hub)
         self.assertIn("26项全部成功", text)
         self.assertIn("整体平稳，无显著异常门店", text)
         self.assertNotIn("折扣", text)
         self.assertIn("昨日无待处理差评，直营客服消息采集完整", text)
+
+    def test_morning_bundles_investigations_and_activity_notice(self):
+        events = [
+            dict(group="上午", at="2026-12-17T08:32:59",
+                 text="【上午运营分类报告｜2026-12-17】\n结果更新时间：2026-12-17 08:32:47\n总览：成功 26，失败 0"),
+            dict(group="调查", at="2026-12-17T08:35:32",
+                 text=(
+                     "【经营调查】2 项调查有了结果，请查看。\n"
+                     "2026-12-16 对比上周同日，五一广场美团，订单 17 → 0 单，收入变化 -540.26 元。建议核对当日营业与缺货时段。\n"
+                     "2026-12-16 对比上周同日，朝阳门美团，订单 165 → 151 单，收入变化 -2869.03 元。建议核对低价组合占比。\n"
+                     "仅作排查，尚未确认原因。可在助手私聊问「调查结果」，或到经营中枢查看。\n"
+                     "2026-12-17 08:35"
+                 )),
+            dict(group="活动巡检", at="2026-12-17T08:42:00",
+                 text=(
+                     "【门店活动巡检】请核对活动状态\n"
+                     "结论：门店活动巡检发现业务提醒（即将到期 1 项、核心活动缺失 0 项）。\n"
+                     "原因：滨江美团满减将于明天到期\n"
+                 )),
+        ]
+        text = d.render(self.root, "2026-12-17", "09:00", events, hub_db=self.no_hub)
+        self.assertIn("【经营调查｜2项】", text)
+        self.assertIn("• 五一广场美团：订单 17 → 0 单，收入变化 -540.26 元。建议核对当日营业与缺货时段。", text)
+        self.assertIn("• 朝阳门美团：订单 165 → 151 单，收入变化 -2869.03 元。建议核对低价组合占比。", text)
+        self.assertIn("【门店活动】", text)
+        self.assertIn("滨江美团满减将于明天到期", text)
 
     def test_daily_wrap_2130_gaps_and_margin(self):
         events = [

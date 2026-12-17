@@ -53,6 +53,8 @@ FAMILIES: dict[str, dict[str, Any]] = {
                        "labels": {"com.summer.operation.promo-period-summary"}, "collect": False},
     "login_expiry": {"name": "美团登录到期检查", "task_ids": set(),
                      "labels": {"com.summer.operation.meituan-login-expiry"}, "collect": False},
+    "activity_audit": {"name": "门店活动巡检", "task_ids": set(),
+                       "labels": {"com.summer.operation.activity-audit"}, "collect": True},
     "eleme_fleet": {"name": "淘宝闪购调价", "task_ids": set(), "labels": set(), "collect": False},
     "longxia_fleet": {"name": "龙虾店长美团调价", "task_ids": set(),
                       "labels": set(), "collect": False, "fleet": True},
@@ -283,6 +285,40 @@ def fleet_candidates(current: datetime) -> list[dict[str, Any]]:
     return found
 
 
+def activity_audit_candidates(current: datetime) -> tuple[list[dict[str, Any]], bool]:
+    """Inspect today's activity audit snapshot; route collection failures to auto-watch instead of paging owner."""
+    minute = current.hour * 60 + current.minute
+    in_peak = (10 * 60 <= minute < 13 * 60 + 15) or (16 * 60 + 15 <= minute < 20 * 60 + 15)
+    doc = read_json(ROOT / "outputs" / "activity_audit" / "latest.json", {})
+    if not isinstance(doc, dict):
+        return [], False
+    today = current.strftime("%F")
+    captured_raw = str(doc.get("captured_at") or "")
+    captured = parse_time(captured_raw)
+    if not captured or captured.strftime("%F") != today:
+        return [], False
+    status = str(doc.get("status") or "")
+    errors = [oneline(e, 180) for e in (doc.get("errors") or []) if oneline(e, 180)]
+    if status == "complete" and not errors:
+        return [], True
+    if in_peak:
+        return [], False
+    age = (current - captured).total_seconds()
+    if not MIN_AGE_SECONDS <= age <= MAX_AGE_SECONDS:
+        return [], False
+    err_text = "；".join(errors) if errors else f"巡检状态为 {status or '异常'}"
+    has_eleme = any(("淘宝" in e or "饿了么" in e) for e in errors)
+    has_meituan = any("美团" in e for e in errors)
+    flag_hint = "--eleme-only" if (has_eleme and not has_meituan) else ("--meituan-only" if (has_meituan and not has_eleme) else "全量")
+    return [{
+        "family": "activity_audit",
+        "source": "activity_audit",
+        "key": f"activity_audit|{today}|{captured:%F %T}",
+        "detail": f"门店活动巡检在 {captured:%H:%M} 采集未完整（状态：{status or 'unknown'}，建议补采：{flag_hint}）；异常：{err_text}",
+        "human": needs_human(err_text),
+    }], False
+
+
 def in_active_window(current: datetime) -> bool:
     return ACTIVE_START <= current.strftime("%H:%M") < ACTIVE_END
 
@@ -309,6 +345,11 @@ def build_request(family: str, items: list[dict[str, Any]]) -> str:
     elif row.get("fleet"):
         lines.append("这是美团龙虾店长盘中调价异常：只读排查门店运行状态、回读日志与平台当前实际出价/页面响应，"
                      "不直接修改平台出价或重复提交；写清楚真实原因、平台是否已生效，以及老板需要确认的最小一步。")
+    elif family == "activity_audit":
+        lines.append("这是门店活动只读巡检采集异常：先核对 outputs/activity_audit/latest.json 是否已恢复为 complete 且无 errors；"
+                     "若未恢复且当前非午/晚推广高峰（10:00–13:15、16:15–20:15），排除浏览器页面关闭/弹窗或切回淘宝全国范围后，"
+                     "按失败平台补跑 1 次只读巡检（仅淘宝闪购失败加 --eleme-only，仅美团失败加 --meituan-only，都会保留已成功的另一平台数据；"
+                     "双平台均失败则不加参数全量跑），并核实最新结果变为 complete 且 errors 为空。严禁修改任何线上门店活动。")
     elif row["collect"]:
         lines.append("这是采集类任务：排除现场问题后，可按值守说明里的入口补跑 1 次并确认结果。")
     else:
@@ -467,6 +508,9 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
     rows = launchctl_rows()
     ledger = ledger_candidates(runs, current)
     launches = launchd_candidates(rows)
+    audit, audit_recovered = activity_audit_candidates(current)
+    if audit or audit_recovered:
+        launches = [c for c in launches if c["family"] != "activity_audit"]
     fleet = eleme_candidates(current, rows) + fleet_candidates(current)
     # A launchd exit can precede the ledger age threshold. Never route an auth failure to AI.
     for task_id, task in (runs.get("tasks") or {}).items():
@@ -476,7 +520,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             for candidate in launches:
                 if TASK_FAMILY.get(task_id) == candidate["family"]:
                     candidate["human"] = True
-    candidates = [c for c in ledger + launches + fleet
+    candidates = [c for c in ledger + launches + audit + fleet
                   if c["key"] not in handled]
     result: dict[str, Any] = {"at": f"{current:%F %T}", "candidates": candidates, "action": "none"}
 
@@ -499,7 +543,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             for c in candidates:
                 family = c["family"]
                 running = any(rows.get(label, ("-", ""))[0] != "-" for label in FAMILIES[family]["labels"])
-                if c["human"] or (not running and (c["source"] in ("ledger", "fleet") or
+                if c["human"] or (not running and (c["source"] in ("ledger", "fleet", "activity_audit") or
                         time.time()-observed.setdefault(c["key"], time.time()) >= 110)):
                     ready.append(c)
             candidates = ready
