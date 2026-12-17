@@ -273,17 +273,33 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.reload()
     click('AI 员工工作室')
     page.wait_for_selector('#detail #actions')
-    click('还有疑问，接着查')
-    fill(note='淘宝呢？只查美团？')
-    page.wait_for_selector('#detail:has-text("已收到追问")')
+    page.wait_for_selector('#detail .chat-thread')
+    page.wait_for_selector('#detail .chat-msg.from-ai:has-text("初次调查报告")')
+    assert page.locator('#detail .chat-msg.from-ai .chat-time').count() >= 1
+    assert page.locator('#detail .chat-composer .chat-input').is_visible()
+    page.locator('#detail .chat-composer .chat-input').fill('淘宝呢？只查美团？')
+    click('发送追问')
+    page.wait_for_selector('#detail .chat-msg.from-me:has-text("淘宝呢？只查美团？")')
+    page.wait_for_selector('#detail .chat-receipt.waiting:has-text("等待 AI 接单")')
+    page.wait_for_selector('#detail .chat-msg.is-pending:has-text("已收到追问")')
+    assert page.locator('#detail .chat-composer .chat-input').count() == 0
     with hub.connect(srv.root) as conn:
         investigate.process(conn,hub,srv.root.parent/'production',None,lambda _:True)
     page.evaluate('pollTasks()')
-    page.wait_for_selector('#detail h3:text-is("补充答复")')
+    page.wait_for_selector('#detail .chat-msg.from-ai:has-text("补充答复 #1")')
+    page.wait_for_selector('#detail .chat-receipt.replied:has-text("AI 已于")')
     page.wait_for_selector('#detail .brief-card')
-    assert '淘宝闪购' in page.inner_text('#detail')
-    assert '大盘情况' in page.inner_text('#detail')
-    assert '明确行动建议' in page.inner_text('#detail')
+    thread_txt=page.inner_text('#detail .chat-thread')
+    assert thread_txt.index('初次调查报告') < thread_txt.index('淘宝呢？只查美团？') < thread_txt.index('补充答复 #1')
+    assert '淘宝闪购' in thread_txt
+    assert '大盘情况' in thread_txt
+    assert '明确行动建议' in thread_txt
+    assert page.locator('#detail .chat-msg.from-ai .msg-more summary').count() >= 1
+    page.locator('#detail .chat-msg.from-ai .msg-more summary').first.click()
+    assert page.locator('#detail .chat-msg.from-ai .msg-more[open]').count() >= 1
+    page.set_viewport_size(dict(width=375,height=810))
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.set_viewport_size(dict(width=1250,height=810))
     import director
     with hub.connect(srv.root) as conn:
         director.tick(conn,hub,srv.root.parent/'production',True)

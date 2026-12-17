@@ -1917,7 +1917,7 @@ function evolutionPanel(b,host=node(b,'section','')){
 draw();refresh()
 let checkingTasks=false
 async function pollTasks(){
- const active=()=>tab==='协作'&&kind==='task'&&!document.hidden&&!document.querySelector('dialog[open]')
+ const active=()=>tab==='协作'&&kind==='task'&&!document.hidden&&!document.querySelector('dialog[open]')&&!(document.activeElement?.classList?.contains('chat-input')&&document.activeElement.value.trim())
  if(checkingTasks||!active()||!all.some(t=>t.signal&&['待领取','待修改','进行中'].includes(t.status)))return
  checkingTasks=true
  const prior=all

@@ -115,6 +115,23 @@ class TestHub(unittest.TestCase):
         self.assertEqual(self.act('查看',t)['history'][-1]['content'],'旧')
         self.assertEqual(len(list((self.root/'backups').glob('*.sqlite'))),1)
 
+    def test_view_per_turn_brief(self):
+        with hub.connect(self.root) as db:
+            with db:
+                t=hub.change(db,dict(action='建单',actor='经营巡检',scope='朝阳门',title='美团 · 单均收入下降',goal='核查'),
+                             extra=dict(signal='ticket',observed='2026-12-16'))
+        c1=self.act('领取',t,actor='经营调查员')
+        d1=self.act('提交',c1,actor='经营调查员',delivery='朝阳门 · 12-16 对比 12-09\n\n问题判断：首次判断\n\n明确行动建议：首次建议\n\n【分岗核查依据】\n原始证据一')
+        f1=self.act('退回',d1,owner=True,note='追问一')
+        c2=self.act('领取',f1,actor='经营调查员')
+        d2=self.act('提交',c2,actor='经营调查员',delivery='朝阳门 · 12-16 对比 12-09\n\n大盘情况：补答一\n\n明确行动建议：补答建议一\n\n【分岗核查依据】\n原始证据二')
+        view=self.act('查看',d2,owner=True)
+        submits=[x for x in view['history'] if x['action']=='提交']
+        self.assertEqual(len(submits),2)
+        self.assertIn('补答一',submits[0].get('brief',''))
+        self.assertIn('首次判断',submits[1].get('brief',''))
+        self.assertNotIn('【分岗核查依据】',submits[1].get('brief',''))
+
 
 if __name__=='__main__':
     unittest.main()

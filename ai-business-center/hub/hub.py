@@ -209,7 +209,15 @@ def run(body, root=ROOT, owner=False):
             return [tv.present(t) for t in latest(db)]
         if action=='查看':
             rows = history(db, field(body,'id',24))
-            return dict(packet=packet(rows),history=[tv.present(t) for t in rows],brief=tv.summary(rows[0]))
+            items = []
+            for t in rows:
+                item = tv.present(t)
+                if t.get('action') in ('提交', '更正补答'):
+                    b = tv.summary(t)
+                    if b:
+                        item['brief'] = b
+                items.append(item)
+            return dict(packet=packet(rows),history=items,brief=tv.summary(rows[0]))
         h=sys.modules[__name__]
         if action=='技能中心':
             import skill_center

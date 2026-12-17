@@ -74,6 +74,52 @@ article{padding:clamp(18px,2vw,24px)}
 .brief-label{font-weight:750;color:var(--ink);margin-right:2px}
 .brief-item.action-item .brief-label{color:var(--brand)}
 .action-guide{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:10px 14px;margin:14px 0 8px;font-size:12.5px;line-height:1.65;color:var(--muted)}
+.chat-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--line-soft)}
+.chat-head-main{min-width:0;flex:1}
+.chat-head-main h2{margin:0 0 4px}
+.chat-head-meta{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.chat-thread{display:flex;flex-direction:column;gap:14px;background:var(--surface-2);border:1px solid var(--line-soft);border-radius:var(--radius);padding:16px;max-height:min(54vh,560px);overflow-y:auto}
+.chat-date{align-self:center;font-size:11.5px;font-weight:650;color:var(--muted);background:var(--surface);border:1px solid var(--line-soft);border-radius:999px;padding:2px 11px;margin:2px 0;font-variant-numeric:tabular-nums}
+.chat-sys{align-self:center;max-width:94%;text-align:center;font-size:12px;line-height:1.55;color:var(--muted);background:var(--surface-3);border-radius:10px;padding:6px 12px}
+.chat-sys-goal{margin-top:4px;font-size:12px;color:var(--ink-2);text-align:left;background:var(--surface);border:1px dashed var(--line);border-radius:8px;padding:7px 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-msg{display:flex;flex-direction:column;gap:4px;max-width:88%;min-width:0}
+.chat-msg.from-ai{align-self:flex-start;align-items:flex-start}
+.chat-msg.from-me{align-self:flex-end;align-items:flex-end}
+.chat-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:0 2px}
+.chat-msg.from-me .chat-meta{justify-content:flex-end}
+.chat-sender{font-weight:700;color:var(--ink-2)}
+.chat-time{font-variant-numeric:tabular-nums;color:var(--muted)}
+.chat-round{font-size:11px;font-weight:650;padding:1px 6px;border-radius:5px;background:var(--surface-3);color:var(--ink-2)}
+.chat-round.is-new{background:var(--ok-soft);color:var(--ok-text);border:1px solid var(--ok-line)}
+.chat-bubble{border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.65;overflow-wrap:anywhere;word-break:break-word;min-width:0;max-width:100%}
+.chat-msg.from-ai .chat-bubble{background:var(--surface);border:1px solid var(--line);border-top-left-radius:4px;box-shadow:var(--shadow-xs);color:var(--ink-2);width:100%}
+.chat-msg.from-ai.is-latest .chat-bubble{border-color:var(--brand-line);box-shadow:0 2px 10px rgba(15,23,42,.06)}
+.chat-msg.from-ai.is-warn .chat-bubble{background:var(--amber-soft);border-color:var(--amber-line);color:var(--ink)}
+.chat-msg.from-ai.is-pending .chat-bubble{background:var(--brand-soft);border:1px dashed var(--brand-line);color:var(--ink-2)}
+.chat-msg.from-me .chat-bubble{background:var(--brand);color:#fff;border-top-right-radius:4px;box-shadow:0 2px 6px rgba(15,23,42,.10)}
+#detail .chat-bubble pre{background:transparent;border:none;padding:0;margin:0;font-size:13.5px;line-height:1.68;color:inherit}
+#detail .chat-msg.from-me .chat-bubble pre{color:#fff;font-size:14px}
+.chat-bubble .brief-card{margin:0;gap:7px}
+.chat-bubble .brief-item{padding:9px 12px;font-size:13.5px}
+.chat-next{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--muted)}
+.chat-bubble .msg-more{margin-top:10px;padding:8px 0 0;border-top:1px solid var(--line-soft)}
+.chat-bubble .msg-more summary{font-size:12.5px;color:var(--brand)}
+#detail .chat-bubble .msg-more pre{margin:8px 0 0;background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.65;color:var(--ink-2)}
+.chat-receipt{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:650;padding:2px 9px;border-radius:999px;margin-top:2px;font-variant-numeric:tabular-nums}
+.chat-receipt.replied{background:var(--ok-soft);color:var(--ok-text);border:1px solid var(--ok-line)}
+.chat-receipt.waiting,.chat-receipt.warn{background:var(--amber-soft);color:var(--amber-text);border:1px solid var(--amber-line)}
+.chat-receipt.working{background:var(--brand-soft);color:var(--brand);border:1px solid var(--brand-line)}
+.chat-receipt.muted{background:var(--surface-3);color:var(--muted)}
+.chat-dot{width:7px;height:7px;border-radius:999px;background:currentColor;display:inline-block;flex-shrink:0;animation:chatPulse 1.4s ease-in-out infinite}
+@keyframes chatPulse{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
+.chat-composer{margin-top:14px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius);padding:12px}
+.chat-composer-row{display:flex;gap:8px;align-items:flex-end}
+.chat-input{flex:1;min-width:0;min-height:44px;max-height:160px;resize:vertical;padding:9px 12px;font-size:14px;line-height:1.5;background:var(--surface)}
+.chat-send{flex-shrink:0;min-height:44px;padding:0 18px;white-space:nowrap}
+.chat-composer-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:7px;font-size:12px;color:var(--muted)}
+.chat-composer-err{color:var(--red-text);font-size:12.5px;font-weight:600;margin-top:6px}
+.chat-composer-wait{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--ink-2)}
+.chat-composer-wait-main{display:inline-flex;align-items:center;gap:8px}
 .tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:650;line-height:1.2;padding:3px 8px;color:var(--brand);background:var(--brand-soft);border:1px solid var(--brand-line);border-radius:6px;white-space:nowrap}
 .gold{background:var(--amber-soft);color:var(--amber-text);border-color:var(--amber-line)}
 .tag.danger{background:var(--red-soft);color:var(--red-text);border-color:var(--red-line)}
@@ -97,7 +143,7 @@ textarea{resize:vertical;line-height:1.6}
 #original nav button{min-height:34px;padding:6px 12px;font-size:13px}
 #original nav input,#original nav select{min-height:34px;font-size:13px}
 #taskHelp{margin:0 0 12px 2px;font-size:13px;color:var(--muted)}
-@media(max-width:720px){.grid{grid-template-columns:1fr}#list{max-height:240px}nav input{order:5;flex-basis:100%;max-width:none}button,select{padding:7px 10px;font-size:13.5px}}
+@media(max-width:720px){.grid{grid-template-columns:1fr}#list{max-height:240px}nav input{order:5;flex-basis:100%;max-width:none}button,select{padding:7px 10px;font-size:13.5px}.chat-thread{padding:12px;max-height:62vh;gap:12px}.chat-msg{max-width:96%}.chat-composer-row{flex-direction:column;align-items:stretch}.chat-send{width:100%}}
 </style>
 <main>
 <div class="hub-top">
@@ -229,6 +275,7 @@ const scopeOf=r=>r.scope==='熊小小 AI 经营中枢'?(r.systemWork?'系统':'�
 const isAiTask=x=>Boolean(x.signal||x.parent||x.role||x.automatic)
 const options={task:['未完成','今日有进展','待领取','进行中','待接手','待验收','待修改','已验收'],memory:['有效','已失效',...categories]}
 let all=[],kind='task',selected='',seq=0
+const chatDrafts={}
 function switchTo(k,f='',id=''){
  kind=k;selected=id;$('query').value=''
  $('filter').replaceChildren()
@@ -304,7 +351,7 @@ function render(){
   const b=button(wrap,'',()=>{selected=x.id;render();if(innerWidth<=720)$('detail').scrollIntoView()},'list-pick')
   const top=node(b,'div','','list-top')
   node(top,'span',scopeOf(x),'store-badge')
-  node(top,'span',statusOf(x),!x.systemWork&&x.status==='待验收'?'tag gold':'tag')
+  node(top,'span',statusOf(x),!x.systemWork&&x.status==='待验收'?'tag gold':!x.systemWork&&x.status==='已验收'?'tag ok':'tag')
   node(b,'strong',titleOf(x),'list-title')
   const when=kind==='task'?x.time.slice(11,16):x.time.slice(5,16).replace('T',' ')
   node(b,'small',((x.category||x.holder)?(x.category||x.holder)+' · ':'')+when)
@@ -323,8 +370,279 @@ function render(){
  }
  api({action:'查看',id:selected}).then(data=>{if(current===seq)show(data)}).catch(e=>{if(current===seq)d.textContent=e.message})
 }
+function fmtHm(t){return String(t||'').slice(11,16)}
+function fmtMdHm(t){return String(t||'').slice(5,16).replace('T',' ')}
+function fmtFull(t){return String(t||'').slice(0,19).replace('T',' ')}
+function shortReplyTime(replyTime,askTime){
+ const a=String(askTime||'').slice(0,10),b=String(replyTime||'').slice(0,10)
+ return a&&b&&a===b?fmtHm(replyTime):fmtMdHm(replyTime)
+}
+function dayBanner(day){
+ const today=board.today||new Date(Date.now()+8*3600000).toISOString().slice(0,10)
+ const yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10)
+ return day===today?'今天 · '+day.slice(5):day===yesterday?'昨天 · '+day.slice(5):day?day.slice(5):''
+}
+function senderName(x){
+ if(x.actor==='老板')return '我'
+ if(x.actor==='经营调查员')return 'AI 经营调查员'
+ if(x.action==='更正补答')return 'AI 复核更正'
+ return x.actor||'系统'
+}
+function renderChatTask(d,history,packet,brief){
+ const r=history[0]
+ const chron=[...history].reverse()
+ const follow=director.queue?.find(x=>x.id===r.id)
+ const askCount=chron.filter(x=>x.action==='退回').length
+ const head=node(d,'div','','chat-head')
+ const headMain=node(head,'div','','chat-head-main')
+ node(headMain,'h2',titleOf(r))
+ const meta=node(headMain,'div','','chat-head-meta')
+ const metaParts=[scopeOf(r),r.holder&&!follow&&'负责人 '+r.holder,askCount?`共 ${askCount} 轮追问`:'','最后更新 '+r.time.slice(0,16).replace('T',' ')].filter(Boolean)
+ node(meta,'span',metaParts.join(' · '))
+ node(head,'span',statusOf(r),r.status==='待验收'?'tag gold':r.status==='已验收'?'tag ok':'tag')
+ if(follow&&!r.feedback)sub(d,(r.holder?r.holder+'负责 · ':'')+'超过 '+follow.due.slice(5,16).replace('T',' ')+' 还没进展时，系统会提醒跟进。')
+
+ const thread=node(d,'div','','chat-thread')
+ thread.setAttribute('aria-label','调查对话记录')
+ let lastDay='',submitIdx=0,hasReplyEvent=false
+ const lastReplyRev=[...chron].reverse().find(x=>['提交','更正补答'].includes(x.action))?.rev
+
+ const markDay=t=>{
+  const day=String(t||'').slice(0,10)
+  if(day&&day!==lastDay){
+   lastDay=day
+   const label=dayBanner(day)
+   if(label)node(thread,'div',label,'chat-date')
+  }
+ }
+
+ chron.forEach((x,idx)=>{
+  if(x.action==='领取')return
+  markDay(x.time)
+  if(x.action==='建单'){
+   const sys=node(thread,'div','','chat-sys')
+   const who=x.actor==='老板'?'你':x.actor
+   const verb=r.signal?'发起门店调查':'创建了任务'
+   const line=node(sys,'div',`${fmtMdHm(x.time)} · ${who}${verb}`)
+   line.title=fmtFull(x.time)
+   if(x.goal){
+    const g=node(sys,'div',r.signal||r.parent?plain(x.goal):x.goal,'chat-sys-goal')
+    g.title='任务起点与排查要求'
+   }
+   return
+  }
+  if(x.action==='退回'){
+   const msg=node(thread,'div','','chat-msg from-me')
+   const m=node(msg,'div','','chat-meta')
+   node(m,'span','我','chat-sender')
+   const tm=node(m,'span',fmtMdHm(x.time),'chat-time')
+   tm.title=fmtFull(x.time)
+   const bubble=node(msg,'div','','chat-bubble')
+   node(bubble,'pre',x.note||x.feedback||'')
+   const reply=chron.slice(idx+1).find(y=>['提交','更正补答','交接'].includes(y.action))
+   const rc=node(msg,'div','','chat-receipt')
+   if(reply&&reply.action!=='交接'){
+    rc.className='chat-receipt replied'
+    const who=reply.actor==='经营调查员'||reply.action==='更正补答'?'AI':reply.actor
+    rc.textContent=`✓ ${who} 已于 ${shortReplyTime(reply.time,x.time)} 回复`
+   }else if(reply&&reply.action==='交接'){
+    rc.className='chat-receipt warn'
+    const who=reply.actor==='经营调查员'?'AI':reply.actor
+    rc.textContent=`⚠ ${who} 于 ${shortReplyTime(reply.time,x.time)} 反馈需跟进`
+   }else if(r.status==='待修改'){
+    rc.className='chat-receipt waiting'
+    rc.textContent=r.signal?'⏳ 已收到追问，等待 AI 接单（约 1 分钟内）':'⏳ 已退回，等待重新处理'
+   }else if(r.status==='进行中'){
+    rc.className='chat-receipt working'
+    if(r.holder==='经营调查员'){node(rc,'span','','chat-dot');rc.append(document.createTextNode('AI 正在核查报表…'))}
+    else rc.textContent=`${r.holder==='老板'?'你':r.holder} 正在处理中…`
+   }else if(r.status==='已验收'){
+    rc.className='chat-receipt muted'
+    rc.textContent='任务已结单'
+   }else{
+    rc.remove()
+   }
+   return
+  }
+  if(['提交','更正补答'].includes(x.action)){
+   hasReplyEvent=true
+   const isMe=x.actor==='老板'
+   const isFix=x.action==='更正补答'
+   if(!isFix)submitIdx++
+   const isLatest=x.rev===lastReplyRev&&r.status==='待验收'
+   const msg=node(thread,'div','',`chat-msg ${isMe?'from-me':'from-ai'}${isLatest?' is-latest':''}`)
+   const m=node(msg,'div','','chat-meta')
+   node(m,'span',senderName(x),'chat-sender')
+   const roundLabel=isFix?'答复已更正':(submitIdx===1?(r.signal?'初次调查报告':'首次提交'):(r.signal?`补充答复 #${submitIdx-1}`:`第 ${submitIdx} 次提交`))
+   node(m,'span',roundLabel,'chat-round')
+   if(isLatest)node(m,'span','最新回复','chat-round is-new')
+   const tm=node(m,'span',fmtMdHm(x.time),'chat-time')
+   tm.title=fmtFull(x.time)
+   const bubble=node(msg,'div','','chat-bubble')
+   const turnBrief=x.brief||(x.rev===r.rev?brief:'')
+   const rawText=x.delivery||''
+   if(turnBrief){
+    renderBrief(bubble,r.signal?plain(turnBrief):turnBrief)
+    if(rawText&&rawText.trim()!==turnBrief.trim()){
+     const det=node(bubble,'details','','msg-more')
+     node(det,'summary','展开本轮完整报告与核查依据')
+     node(det,'pre',rawText)
+    }
+   }else{
+    node(bubble,'pre',r.parent||r.signal?plain(rawText):rawText)
+   }
+   return
+  }
+  if(['进度','交接'].includes(x.action)){
+   const isMe=x.actor==='老板'
+   const isWarn=x.action==='交接'&&!isMe
+   const msg=node(thread,'div','',`chat-msg ${isMe?'from-me':'from-ai'}${isWarn?' is-warn':''}`)
+   const m=node(msg,'div','','chat-meta')
+   node(m,'span',senderName(x),'chat-sender')
+   node(m,'span',x.action==='交接'?(r.signal?'补查需跟进':'交接说明'):'进度更新','chat-round')
+   const tm=node(m,'span',fmtMdHm(x.time),'chat-time')
+   tm.title=fmtFull(x.time)
+   const bubble=node(msg,'div','','chat-bubble')
+   const bodyText=x.progress||''
+   if(bodyText)node(bubble,'pre',r.signal||r.parent?plain(bodyText):bodyText)
+   if(x.next)node(bubble,'div','下一步：'+(r.signal||r.parent?plain(x.next):x.next),'chat-next')
+   return
+  }
+  if(['验收','关闭'].includes(x.action)){
+   const sys=node(thread,'div','','chat-sys')
+   const label=x.action==='验收'?'已确认看明白并结单':('已快捷关闭'+(x.note&&x.note!=='老板快捷关闭'?' · '+x.note:''))
+   const line=node(sys,'div',`✓ 你于 ${fmtMdHm(x.time)} ${label}`)
+   line.title=fmtFull(x.time)
+  }
+ })
+
+ if(!hasReplyEvent&&r.delivery){
+  markDay(r.time)
+  const msg=node(thread,'div','','chat-msg from-ai is-latest')
+  const m=node(msg,'div','','chat-meta')
+  node(m,'span',senderName(r),'chat-sender')
+  node(m,'span',r.signal?'调查报告':'提交结果','chat-round')
+  const tm=node(m,'span',fmtMdHm(r.time),'chat-time')
+  tm.title=fmtFull(r.time)
+  const bubble=node(msg,'div','','chat-bubble')
+  if(brief){
+   renderBrief(bubble,r.signal?plain(brief):brief)
+   if(r.delivery.trim()!==brief.trim()){
+    const det=node(bubble,'details','','msg-more')
+    node(det,'summary','展开本轮完整报告与核查依据')
+    node(det,'pre',r.delivery)
+   }
+  }else node(bubble,'pre',r.parent||r.signal?plain(r.delivery):r.delivery)
+ }
+
+ if(r.signal&&r.status==='待领取'){
+  const msg=node(thread,'div','','chat-msg from-ai is-pending')
+  const m=node(msg,'div','','chat-meta')
+  node(m,'span','AI 经营调查员','chat-sender')
+  node(m,'span','等待 AI 调查','chat-round')
+  const bubble=node(msg,'div','','chat-bubble')
+  const p=node(bubble,'div','','chat-composer-wait-main')
+  node(p,'span','','chat-dot')
+  p.append(document.createTextNode('已收到调查任务，AI 会自动接手并开始核查，约 1 分钟内在这里回复。'))
+ }else if(r.signal&&r.status==='待修改'){
+  const msg=node(thread,'div','','chat-msg from-ai is-pending')
+  const m=node(msg,'div','','chat-meta')
+  node(m,'span','AI 经营调查员','chat-sender')
+  node(m,'span','AI 补查排队中','chat-round')
+  const bubble=node(msg,'div','','chat-bubble')
+  const p=node(bubble,'div','','chat-composer-wait-main')
+  node(p,'span','','chat-dot')
+  p.append(document.createTextNode('已收到追问，AI 每分钟检查一次，查完会自动显示在这里。'))
+ }else if(r.signal&&r.status==='进行中'&&r.holder==='经营调查员'){
+  const msg=node(thread,'div','','chat-msg from-ai is-pending')
+  const m=node(msg,'div','','chat-meta')
+  node(m,'span','AI 经营调查员','chat-sender')
+  node(m,'span','正在核查','chat-round')
+  const tm=node(m,'span',fmtMdHm(r.time),'chat-time')
+  tm.title=fmtFull(r.time)
+  const bubble=node(msg,'div','','chat-bubble')
+  const p=node(bubble,'div','','chat-composer-wait-main')
+  node(p,'span','','chat-dot')
+  p.append(document.createTextNode('AI 正在查美团和淘宝闪购的日报，查完会自动显示在这里。'))
+ }else if(r.status==='进行中'){
+  const sys=node(thread,'div','','chat-sys')
+  sys.textContent=`${r.holder==='老板'?'你':r.holder} 于 ${fmtMdHm(r.time)} 接手，正在处理中`
+ }
+
+ requestAnimationFrame(()=>{thread.scrollTop=thread.scrollHeight})
+
+ // Inline follow-up composer for AI signal investigations
+ if(r.signal&&r.status==='待验收'){
+  const form=node(d,'form','','chat-composer')
+  const row=node(form,'div','','chat-composer-row')
+  const input=node(row,'textarea','','chat-input')
+  input.name='note'
+  input.rows=2
+  input.maxLength=4000
+  input.placeholder='继续追问 AI，比如「查一下 15 日有没有恢复」或「淘宝闪购呢」…'
+  input.setAttribute('aria-label','输入追问内容')
+  input.value=chatDrafts[r.id]||''
+  input.oninput=()=>{chatDrafts[r.id]=input.value}
+  const sendBtn=node(row,'button','发送追问','primary chat-send')
+  sendBtn.type='submit'
+  const errEl=node(form,'div','','chat-composer-err')
+  errEl.setAttribute('role','alert')
+  const foot=node(form,'div','','chat-composer-foot')
+  node(foot,'span','发送后 AI 会在 1 分钟内自动核查并在上方回复，不会改动店铺设置。')
+  node(foot,'span','⌘/Ctrl + Enter 发送')
+  input.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();form.requestSubmit()}}
+  form.onsubmit=async e=>{
+   e.preventDefault()
+   const note=input.value.trim()
+   if(!note){errEl.textContent='请先输入你想追问的问题';input.focus();return}
+   errEl.textContent='';sendBtn.disabled=true;input.disabled=true;sendBtn.textContent='发送中…'
+   try{
+    const result=await api({action:'退回',id:r.id,rev:r.rev,sha:r.sha,note})
+    delete chatDrafts[r.id]
+    await refresh(result.id,false)
+   }catch(err){
+    errEl.textContent=err.message
+    sendBtn.disabled=false;input.disabled=false;sendBtn.textContent='发送追问'
+   }
+  }
+ }else if(r.signal&&(['待修改','待领取'].includes(r.status)||(r.status==='进行中'&&r.holder==='经营调查员'))){
+  const box=node(d,'div','','chat-composer')
+  const wait=node(box,'div','','chat-composer-wait')
+  const left=node(wait,'div','','chat-composer-wait-main')
+  node(left,'span','','chat-dot')
+  const waitMsg=r.status==='待领取'?'AI 会自动接手调查，约 1 分钟内开始（页面每 10 秒自动检查）':'AI 正在处理上一条追问，答完后可继续追问（页面每 10 秒自动检查）'
+  left.append(document.createTextNode(waitMsg))
+  const nowBtn=button(wait,'立即刷新',()=>refresh(r.id,false),'link')
+  nowBtn.type='button'
+ }
+
+ const bar=node(d,'div','','row');bar.id='actions'
+ const help={'待验收':r.signal?'点击任何按钮都不会自动改店铺：有疑问直接在上方输入框追问；看完不用再查点「看明白了，结单」；线下改店了点「我已改店，记下看效果」。':'结果满意点「看明白了，结单」；还缺内容点「退回补充」。确认不会改动店铺。','待领取':r.signal?'AI 会自动接手，不需要你操作；如需手动接管可点「改由我接手」。':'还没人接手。只有打算自己做时，才点「我来做」。','待接手':'AI 查到一半缺资料或已交棒，请先看上方气泡里的「下一步」：需要补资料点下方按钮，不需要再查也可以点「我来做」提交说明结掉。','待修改':'按修改要求补充后，需要重新提交。','进行中':r.holder==='老板'?'你正在负责这件事。做完后请提交结果。':'有人正在处理。只有要更换负责人时，才需要交给别人接手。','已验收':'这件事已结单。想让 AI 以后参考这次的做法，点「记住这个做法」存进长期记忆。'}
+ if(help[r.status]&&!(r.signal&&['待修改','进行中'].includes(r.status)))bar.before(node(d,'p',help[r.status],'action-guide'))
+ const actions={'待领取':['领取'],'待接手':['领取'],'待修改':['领取'],'进行中':r.holder==='老板'?['进度','交接','提交']:['交接'],'待验收':r.signal?['验收']:['验收','退回']}
+ const btnLabel=(a,r)=>a==='领取'&&r.signal?'改由我接手':say(a)
+ for(const [i,a] of (actions[r.status]||[]).entries())button(bar,btnLabel(a,r),()=>edit(a,r),i||(r.signal&&['领取','验收'].includes(a))?'':'primary')
+ if(r.status==='已验收'&&!all.some(x=>x.source?.startsWith(r.id+' · ')))button(bar,'记住这个做法',()=>experience(r))
+ investigationDetails(d,r)
+ const more=fold(d,r.delivery?'复制给其他 AI 或下载结果':'复制给其他 AI')
+ const copy=button(more,'复制交接记录',async()=>{try{await navigator.clipboard.writeText(packet);copy.textContent='已复制'}catch{handoff.open=true}})
+ const handoff=node(more,'details','');node(handoff,'summary','交接记录 · 可粘贴给新窗口');node(handoff,'pre',packet)
+ if(r.delivery)button(more,'下载正文',()=>{
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([r.delivery],{type:'text/plain;charset=utf-8'}))
+  a.download=r.id+'-v'+r.rev+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ })
+ const log=fold(d,'编号和操作记录')
+ sub(log,r.id+' · 第 '+r.rev+' 版')
+ if(r.sha)sub(log,'内容校验码 '+r.sha)
+ for(const x of history){
+  const item=node(log,'details','')
+  node(item,'summary',x.time.slice(0,16).replace('T',' ')+'　'+x.actor+' · '+say(x.action)+' · 第 '+x.rev+' 版')
+  node(item,'pre',[x.goal,x.content,x.source,x.progress,x.next,x.note,x.delivery].filter(Boolean).join('\n'))
+ }
+}
 function show({history,packet,brief}){
  const r=history[0],d=$('detail')
+ if(r.kind==='task'&&!r.systemWork){renderChatTask(d,history,packet,brief);return}
  const follow=director.queue?.find(x=>x.id===r.id)
  node(d,'h2',titleOf(r))
  sub(d,[scopeOf(r),statusOf(r),r.holder&&!follow&&'负责人 '+r.holder,r.time.slice(0,16).replace('T',' ')].filter(Boolean).join(' · '))
@@ -332,35 +650,17 @@ function show({history,packet,brief}){
   sub(d,(r.confidence||'历史记录')+' · '+(r.expires?'有效至 '+r.expires:'未设到期日'))
   if(r.conflicts?.length)node(d,'p','有相似记录，请核对适用范围和例外。','neg')
  }
- const followUp=r.signal&&r.feedback
- if(followUp){
-  node(d,'h3','你的追问');node(d,'pre',r.feedback)
-  if(r.status==='待修改')node(d,'p','已收到追问，AI 每分钟检查一次，查完会自动显示在这里。','pos')
-  if(r.status==='进行中'&&r.holder==='经营调查员')node(d,'p','AI 正在查美团和淘宝闪购的日报，查完会自动显示。','pos')
-  if(r.status==='待接手'){node(d,'h3','补查进展');node(d,'pre',r.progress)}
-  if(['待验收','已验收'].includes(r.status))node(d,'h3','补充答复')
- }
- if(follow&&!r.systemWork&&!followUp)sub(d,(r.holder?r.holder+'负责 · ':'')+'超过 '+follow.due.slice(5,16).replace('T',' ')+' 还没进展时，系统会提醒跟进。')
  if(brief)renderBrief(d,r.signal?plain(brief):brief)
  else if(r.systemWork&&!['系统已完成','已验收','待验收'].includes(r.status))node(d,'pre',r.progress||r.goal)
  const done=['待验收','已验收','系统已完成'].includes(r.status)
- if(done&&!brief&&!r.systemWork&&r.delivery)node(d,'pre',r.parent?plain(r.delivery):r.delivery)
- const info=brief||r.systemWork||done||followUp?fold(d,brief&&r.delivery?'查看完整报告':'查看原始记录'):d
+ const info=brief||r.systemWork||done?fold(d,brief&&r.delivery?'查看完整报告':'查看原始记录'):d
  for(const [k,t] of [['goal','要做什么'],['content','具体要求'],['source','来源'],['progress','已做的事'],['next','下一步'],['feedback','修改要求'],['delivery',done?'处理结果':'上次的结果'],['note','说明']]){
   if(k==='delivery'&&done&&!brief&&!r.systemWork||k==='next'&&(done||r.status==='待领取'||r.feedback===r.next))continue
   if(r[k]&&!(k==='note'&&r.feedback===r.note)){node(info,'h3',t);node(info,'pre',r.kind==='task'&&info===d&&k!=='delivery'?plain(r[k]):r[k])}
  }
  const bar=node(d,'div','','row');bar.id='actions'
- if(!r.systemWork&&r.kind==='task'){
-  const help={'待验收':r.signal?'怎么选（点任何按钮都不会自动改店铺）：有疑问点「还有疑问，接着查」；看完不用再查点「看明白了，结单」；线下真去改店了点「我已改店，记下看效果」；想深挖某一项可展开下方折叠区。':'结果满意点「看明白了，结单」；还缺内容点「退回补充」。确认不会改动店铺。','待领取':'还没人接手。只有打算自己做时，才点「我来做」。','待接手':'AI 查到一半缺资料或已交棒，请先看「下一步」：需要补资料点下方按钮，不需要再查也可以点「我来做」提交说明结掉。','待修改':'按修改要求补充后，需要重新提交。','进行中':r.holder==='老板'?'你正在负责这件事。做完后请提交结果。':'有人正在处理。只有要更换负责人时，才需要交给别人接手。','已验收':'这件事已结单。想让 AI 以后参考这次的做法，点「记住这个做法」存进长期记忆。'}
-  if(r.signal)help['待领取']='AI 会自动接手。稍后点刷新看进度，不需要你操作。'
-  if(help[r.status]&&!(followUp&&['待修改','进行中'].includes(r.status)))bar.before(node(d,'p',help[r.status],'action-guide'))
- }
- const actions={'待领取':['领取'],'待接手':['领取'],'待修改':['领取'],'进行中':r.holder==='老板'?['进度','交接','提交']:['交接'],'待验收':['验收','退回'],'有效':['更新','失效']}
- const btnLabel=(a,r)=>a==='领取'&&r.signal?'改由我接手':a==='退回'&&r.signal?'还有疑问，接着查':say(a)
- if(!r.systemWork)for(const [i,a] of (actions[r.status]||[]).entries())button(bar,btnLabel(a,r),()=>edit(a,r),i||r.signal&&a==='领取'?'':'primary')
- if(!r.systemWork&&r.status==='已验收'&&!all.some(x=>x.source?.startsWith(r.id+' · ')))button(bar,'记住这个做法',()=>experience(r))
- if(!r.systemWork&&r.kind==='task')investigationDetails(d,r)
+ const actions={'有效':['更新','失效']}
+ if(!r.systemWork)for(const [i,a] of (actions[r.status]||[]).entries())button(bar,say(a),()=>edit(a,r),i?'':'primary')
  const more=fold(d,r.delivery?'复制给其他 AI 或下载结果':'复制给其他 AI')
  const copy=button(more,'复制交接记录',async()=>{try{await navigator.clipboard.writeText(packet);copy.textContent='已复制'}catch{handoff.open=true}})
  const handoff=node(more,'details','');node(handoff,'summary','交接记录 · 可粘贴给新窗口');node(handoff,'pre',packet)
