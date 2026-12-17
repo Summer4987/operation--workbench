@@ -172,9 +172,17 @@ def match_alert(items, alert):
 
 
 def record_suppressed(w, alert, stamp):
-    """Merge a deduplicated alert into an active watch instead of creating an inbox task."""
-    sup = w.setdefault('suppressed', [])
+    """Merge a deduplicated alert into an active watch instead of creating an inbox task.
+
+    Historical alerts from before the watch started or before the watch was
+    created (e.g. yesterday's triggering alert re-scanned on the same day) are
+    still deduplicated on the board, but do not raise a new-alert badge.
+    """
     day = alert.get('day') or stamp[:10]
+    created_day = (w.get('created') or stamp)[:10]
+    if day < w.get('start', '') or day < created_day:
+        return False
+    sup = w.setdefault('suppressed', [])
     platform = alert.get('platform') or w.get('platform')
     code = alert.get('code') or ''
     for old in sup:
@@ -320,6 +328,14 @@ def sync_watch(w, rows, data_day, stamp, report_ready=True):
             w.get('category'),
             f"{w.get('title', '')} {w.get('question', '')} {w.get('condition', '')}",
         )
+    # Prune any historical pre-start / pre-creation alerts that should not trigger attention badges
+    created_day = (w.get('created') or '')[:10]
+    old_sup = w.get('suppressed') or []
+    kept_sup = [s for s in old_sup if (s.get('day') or '') >= start and (not created_day or (s.get('day') or '') >= created_day)]
+    if len(kept_sup) != len(old_sup):
+        w['suppressed'] = kept_sup
+        if not kept_sup and w.get('status') == '观察中' and not w.get('summary', {}).get('conclusion'):
+            w['needsAttention'] = False
 
     if data_day:
         pre_daily = []

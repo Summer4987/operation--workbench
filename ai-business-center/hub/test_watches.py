@@ -177,7 +177,8 @@ class WatchesTest(unittest.TestCase):
         self.assertEqual(closed['memory']['category'], '经验')
 
     def test_alert_deduplication_and_scope_isolation(self):
-        hub.now = lambda: '2026-12-17T09:00:00+08:00'
+        # Watch created on 12-16, next morning 12-17 09:00 scans 12-16 report
+        hub.now = lambda: '2026-12-16T15:00:00+08:00'
         # Day 12-16: 滨江 美团 has conversion drop AND negative profit; 滨江 淘宝闪购 also has conversion drop
         rows = _make_full_day_rows('2026-12-16', {
             ('滨江', '美团', '2026-12-16'): {
@@ -199,7 +200,7 @@ class WatchesTest(unittest.TestCase):
             'rows': [{'store': '滨江店', 'platform': '美团', 'date': '2026-12-16', 'status': 'ok', 'profit': -50.0}],
         }, ensure_ascii=False))
 
-        # First create an active watch for 滨江 · 美团 · orders_conv
+        # First create an active watch for 滨江 · 美团 · orders_conv on 12-16
         w = self._run({
             'action': '创建监测',
             'kind': 'observe',
@@ -211,6 +212,21 @@ class WatchesTest(unittest.TestCase):
             'days': 3,
             'question': '观察新客转化能否恢复',
         })
+        # Also create a watch on 12-17 starting 12-17 for 望京 to verify yesterday's alert does NOT raise red badge
+        hub.now = lambda: '2026-12-17T09:00:00+08:00'
+        w_new = self._run({
+            'action': '创建监测',
+            'kind': 'scheduled',
+            'scope': '万象城',
+            'platform': '美团',
+            'category': 'orders_conv',
+            'title': '次日复查不误报昨日旧预警',
+            'start': '2026-12-17',
+            'days': 1,
+            'question': '明天再看',
+        })
+        self.assertFalse(watches.record_suppressed(w_new, {'day': '2026-12-16', 'platform': '美团', 'code': 'recap', 'title': '昨日旧预警'}, '2026-12-17T09:00:00+08:00'))
+        self.assertFalse(w_new['needsAttention'])
 
         # Run center.refresh (auto-assign active after 08:35)
         with closing(hub.connect(self.hub_root)) as db, db:
