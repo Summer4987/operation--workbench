@@ -184,8 +184,105 @@ class Daily(unittest.TestCase):
         task=dict(observed='2026-12-13',feedbackDay='2026-12-15')
         for text in ['再查一下14日有没有问题','12月14号','2026-12-14','昨天']:
             self.assertEqual(followup.requested_day(text,task),'2026-12-14')
+        for text in ['近7天新老客转化率','17点后卖得怎么样']:
+            self.assertEqual(followup.requested_day(text,task),'2026-12-13')
         with self.assertRaises(ValueError):
             followup.requested_day('13号和14号',task)
+
+    def test_targeted_followups(self):
+        import followup
+        import insights as ix
+        prod=self.root.parent/'production'
+        day=self.board['day']
+        today=ix.shift(day,1)
+        prev_day=ix.shift(day,-7)
+        # Seed bid_ai lunch & dinner review files for 望京 (normal) and 滨江 (restricted)
+        bid_dir=prod/'outputs/bid_ai'
+        bid_dir.mkdir(parents=True,exist_ok=True)
+        (bid_dir/f'{day}-lunch-review.json').write_text(json.dumps({
+            'at':f'{day}T12:30:00+08:00','meal':'lunch','rows':{
+                'mt:wj':{'name':'望京店','lastSnapshot':[10416,10800,110],'fundsExhausted':False,'flags':['多次反向'],'reversals':3,'edits':[[635,-10]],'points':[[635,1000,1000,100]]},
+                'mt:bj':{'name':'滨江店','lastSnapshot':[6000,10000,110],'fundsExhausted':True,'flags':['封顶落后'],'reversals':0,'edits':[],'points':[]},
+            }
+        },ensure_ascii=False))
+        (bid_dir/f'{day}-dinner-review.json').write_text(json.dumps({
+            'at':f'{day}T20:00:00+08:00','meal':'dinner','rows':{
+                'mt:wj':{'name':'望京店','lastSnapshot':[17998,18000,30],'fundsExhausted':False,'flags':[],'reversals':1,'edits':[[1031,-10]],'points':[[1031,11000,11000,80]],
+                         'quality':{'minBid':30,'maxBid':100,'ceilingMinutes':0,'openingConfirmed':True}},
+                'mt:bj':{'name':'滨江店','lastSnapshot':[11000,18000,110],'fundsExhausted':False,'flags':['封顶落后'],'reversals':0,'edits':[],'points':[],
+                         'quality':{'minBid':90,'maxBid':110,'ceilingMinutes':45,'openingConfirmed':True}},
+            }
+        },ensure_ascii=False))
+        # Seed activity_audit snapshots for day and day-1
+        act_dir=prod/'outputs/activity_audit/days'
+        act_dir.mkdir(parents=True,exist_ok=True)
+        for d_act,mj in [(ix.shift(day,-1),'满60减1'),(day,'满60减1')]:
+            (act_dir/f'{d_act}.json').write_text(json.dumps({
+                'date':d_act,'rows':[{
+                    'store':'望京','platform':'美团',
+                    'configs':{'manjian':{'summary':mj},'delivery_discount':{'summary':'配送费立减5元'}},
+                    'performance':{'orders':90,'merchant_cost':1680.5,'avg_merchant_cost':18.67,'activity_rate':0.312,
+                                   'breakdown':[{'name':'天天神券','merchant_cost':900.0,'cost_share':0.535}]}
+                }]
+            },ensure_ascii=False))
+
+        # 1. Promo check (normal): directly answers with bid_ai numbers, no duplicate 大盘情况
+        t_wj=dict(id='T1',scope='望京',title='美团 · 经营复盘优先排查',observed=day,feedbackDay=today,
+                  feedback='查一下昨天的美团推广是否有受限，一切是否正常？',signal='recap')
+        ans,err=followup.answer(prod,t_wj,today)
+        self.assertIsNone(err)
+        self.assertIn('推广排查结论：',ans)
+        self.assertIn('未见受限',ans)
+        self.assertIn('179.98 / 180.00 元',ans)
+        self.assertNotIn('大盘情况：',ans.split('【分岗核查依据】')[0])
+        self.assertIn('推广排查结论：',hub.tv.summary(dict(kind='task',signal='recap',status='待验收',delivery=ans)))
+
+        # 2. Promo check (restricted): flags exhaustion & cap lag
+        t_bj=dict(id='T2',scope='滨江',title='美团 · 订单下滑',observed=day,feedbackDay=today,
+                  feedback='昨天的美团推广有没有受限？',signal='orders')
+        ans_bj,err_bj=followup.answer(prod,t_bj,today)
+        self.assertIsNone(err_bj)
+        self.assertIn('存在受限',ans_bj)
+        self.assertIn('余额耗尽',ans_bj)
+        self.assertIn('封顶落后',ans_bj)
+
+        # 3. Combined promo + activity follow-up
+        t_both=dict(t_wj,feedback='检查推广是否受限、检查老客活动是否有变化')
+        ans_both,err_both=followup.answer(prod,t_both,today)
+        self.assertIsNone(err_both)
+        self.assertIn('推广排查结论：',ans_both)
+        self.assertIn('活动核查结论：',ans_both)
+        self.assertIn('未见变化',ans_both)
+
+        # 4. Weekly new/old customer conversion trend (previously rejected!)
+        # Inject new/old conversion columns into fixture daily CSV for 望京
+        csv_path=prod/'business-report-dashboard/data/unified_daily.csv'
+        lines=csv_path.read_text(encoding='utf-8-sig').splitlines()
+        out_lines=[lines[0]+',new_customer_order_conversion,old_customer_order_conversion']
+        for line in lines[1:]:
+            out_lines.append(line+',0.145,0.682')
+        csv_path.write_text('\n'.join(out_lines)+'\n',encoding='utf-8-sig')
+        t_trend=dict(t_wj,feedback='你综合近一周的数据，观察老客和新客的转化率变化')
+        ans_tr,err_tr=followup.answer(prod,t_trend,today)
+        self.assertIsNone(err_tr)
+        self.assertIn('趋势结论：',ans_tr)
+        self.assertIn('逐日明细：',ans_tr)
+        self.assertIn('新客下单率近 7 天均值',ans_tr)
+        self.assertIn('老客下单率近 7 天均值',ans_tr)
+
+        # 5. Follow-up resumption after 待接手 (write action rejected, then boss asks a valid follow-up)
+        investigate.process(self.db,hub,prod,None,lambda _:True)
+        task=hub.latest(self.db)[0]
+        r_bad=hub.run(dict(action='退回',id=task['id'],rev=task['rev'],sha=task['sha'],note='帮我改价'),self.root,True)
+        investigate.process(self.db,hub,prod,None,lambda _:True)
+        handoff=hub.history(self.db,task['id'])[0]
+        self.assertEqual(handoff['status'],'待接手')
+        resumed=hub.run(dict(action='退回',id=handoff['id'],rev=handoff['rev'],note='你综合近一周的数据，观察老客和新客的转化率变化'),self.root,True)
+        self.assertEqual(resumed['status'],'待修改')
+        investigate.process(self.db,hub,prod,None,lambda _:True)
+        final=hub.history(self.db,task['id'])[0]
+        self.assertEqual(final['status'],'待验收')
+        self.assertIn('趋势结论：',final['delivery'])
 
     def test_recovery(self):
         notices=[]

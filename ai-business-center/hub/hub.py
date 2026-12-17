@@ -150,8 +150,10 @@ def change(db, b, owner=False, extra=None):
                 if action == '交接':
                     r.update(status='待接手', holder='')
         elif action in ('验收','退回'):
-            require(owner and status=='待验收' and not tv.system(r), '只有老板可以确认经营任务的结果')
-            require(b.get('sha')==r['sha']==digest(r['delivery']), '结果已更新，请重新查看')
+            allow_handoff_followup = (action == '退回' and r.get('signal') and status == '待接手')
+            require(owner and (status=='待验收' or allow_handoff_followup) and not tv.system(r), '只有老板可以确认经营任务的结果')
+            if status == '待验收':
+                require(b.get('sha')==r['sha']==digest(r['delivery']), '结果已更新，请重新查看')
             if action == '验收':
                 r.update(status='已验收', next='已结束')
             else:

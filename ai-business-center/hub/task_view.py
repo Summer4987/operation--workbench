@@ -114,7 +114,11 @@ def _parse_proof_channels(detail):
 
 
 def _structured_brief(front,detail):
-    if any(k in front for k in ('大盘情况：','问题判断：','病灶在哪：','明确行动建议：')):
+    if any(k in front for k in (
+            '大盘情况：','问题判断：','病灶在哪：','明确行动建议：',
+            '推广排查结论：','分餐段执行：','推广效率对比：',
+            '活动核查结论：','活动配置与变化：',
+            '趋势结论：','逐日明细：','客单排查：','差评核查：','菜品与时段：')):
         return front
     blocks=[p.strip() for p in front.split('\n\n') if p.strip()]
     if len(blocks)<2:

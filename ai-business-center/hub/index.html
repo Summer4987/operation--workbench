@@ -69,7 +69,7 @@ article{padding:clamp(18px,2vw,24px)}
 #detail pre{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.7;color:var(--ink-2)}
 .brief-card{display:flex;flex-direction:column;gap:8px;margin:10px 0 6px}
 .brief-head{font-size:12.5px;font-weight:650;color:var(--muted);margin-bottom:2px}
-.brief-item{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:11px 14px;font-size:14px;line-height:1.68;color:var(--ink-2)}
+.brief-item{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:11px 14px;font-size:14px;line-height:1.68;color:var(--ink-2);white-space:pre-wrap}
 .brief-item.action-item{background:var(--brand-soft);border-color:var(--brand-line);border-left:3.5px solid var(--brand);color:var(--ink)}
 .brief-label{font-weight:750;color:var(--ink);margin-right:2px}
 .brief-item.action-item .brief-label{color:var(--brand)}
@@ -180,7 +180,7 @@ const words={待领取:'待安排',待接手:'等人接手',进行中:'正在处
 const say=k=>words[k]||k
 function renderBrief(parent,text){
  const blocks=String(text||'').split(/\n\n+/).map(s=>s.trim()).filter(Boolean)
- const tagRe=/^(大盘情况|病灶在哪|锁定到具体菜和时段|明确行动建议|问题判断|推广情况)：([\s\S]*)$/
+ const tagRe=/^(大盘情况|病灶在哪|锁定到具体菜和时段|明确行动建议|问题判断|推广情况|推广排查结论|分餐段执行|推广效率对比|活动核查结论|活动配置与变化|趋势结论|逐日明细|客单排查|差评核查|菜品与时段)：([\s\S]*)$/
  if(!blocks.some(x=>tagRe.test(x))){node(parent,'pre',text);return}
  const card=node(parent,'div','','brief-card')
  for(const block of blocks){
@@ -572,14 +572,14 @@ function renderChatTask(d,history,packet,brief){
  requestAnimationFrame(()=>{thread.scrollTop=thread.scrollHeight})
 
  // Inline follow-up composer for AI signal investigations
- if(r.signal&&r.status==='待验收'){
+ if(r.signal&&['待验收','待接手'].includes(r.status)){
   const form=node(d,'form','','chat-composer')
   const row=node(form,'div','','chat-composer-row')
   const input=node(row,'textarea','','chat-input')
   input.name='note'
   input.rows=2
   input.maxLength=4000
-  input.placeholder='继续追问 AI，比如「查一下 15 日有没有恢复」或「淘宝闪购呢」…'
+  input.placeholder='继续追问 AI，比如「昨天推广受限了吗」「近一周新老客转化趋势」或「淘宝闪购呢」…'
   input.setAttribute('aria-label','输入追问内容')
   input.value=chatDrafts[r.id]||''
   input.oninput=()=>{chatDrafts[r.id]=input.value}
@@ -597,7 +597,7 @@ function renderChatTask(d,history,packet,brief){
    if(!note){errEl.textContent='请先输入你想追问的问题';input.focus();return}
    errEl.textContent='';sendBtn.disabled=true;input.disabled=true;sendBtn.textContent='发送中…'
    try{
-    const result=await api({action:'退回',id:r.id,rev:r.rev,sha:r.sha,note})
+    const result=await api({action:'退回',id:r.id,rev:r.rev,sha:r.sha||'',note})
     delete chatDrafts[r.id]
     await refresh(result.id,false)
    }catch(err){
@@ -617,7 +617,7 @@ function renderChatTask(d,history,packet,brief){
  }
 
  const bar=node(d,'div','','row');bar.id='actions'
- const help={'待验收':r.signal?'点击任何按钮都不会自动改店铺：有疑问直接在上方输入框追问；看完不用再查点「看明白了，结单」；线下改店了点「我已改店，记下看效果」。':'结果满意点「看明白了，结单」；还缺内容点「退回补充」。确认不会改动店铺。','待领取':r.signal?'AI 会自动接手，不需要你操作；如需手动接管可点「改由我接手」。':'还没人接手。只有打算自己做时，才点「我来做」。','待接手':'AI 查到一半缺资料或已交棒，请先看上方气泡里的「下一步」：需要补资料点下方按钮，不需要再查也可以点「我来做」提交说明结掉。','待修改':'按修改要求补充后，需要重新提交。','进行中':r.holder==='老板'?'你正在负责这件事。做完后请提交结果。':'有人正在处理。只有要更换负责人时，才需要交给别人接手。','已验收':'这件事已结单。想让 AI 以后参考这次的做法，点「记住这个做法」存进长期记忆。'}
+ const help={'待验收':r.signal?'点击任何按钮都不会自动改店铺：有疑问直接在上方输入框追问；看完不用再查点「看明白了，结单」；线下改店了点「我已改店，记下看效果」。':'结果满意点「看明白了，结单」；还缺内容点「退回补充」。确认不会改动店铺。','待领取':r.signal?'AI 会自动接手，不需要你操作；如需手动接管可点「改由我接手」。':'还没人接手。只有打算自己做时，才点「我来做」。','待接手':r.signal?'上一条问题超出了自动处理范围或缺少资料：你可以直接在上方输入框换个问题继续追问 AI，也可以点下方「改由我接手」人工处理。':'AI 查到一半缺资料或已交棒，请先看上方气泡里的「下一步」：需要补资料点下方按钮，不需要再查也可以点「我来做」提交说明结掉。','待修改':'按修改要求补充后，需要重新提交。','进行中':r.holder==='老板'?'你正在负责这件事。做完后请提交结果。':'有人正在处理。只有要更换负责人时，才需要交给别人接手。','已验收':'这件事已结单。想让 AI 以后参考这次的做法，点「记住这个做法」存进长期记忆。'}
  if(help[r.status]&&!(r.signal&&['待修改','进行中'].includes(r.status)))bar.before(node(d,'p',help[r.status],'action-guide'))
  const actions={'待领取':['领取'],'待接手':['领取'],'待修改':['领取'],'进行中':r.holder==='老板'?['进度','交接','提交']:['交接'],'待验收':r.signal?['验收']:['验收','退回']}
  const btnLabel=(a,r)=>a==='领取'&&r.signal?'改由我接手':say(a)
