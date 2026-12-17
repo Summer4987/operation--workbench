@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from urllib.error import URLError
@@ -13,15 +15,25 @@ from urllib.parse import quote
 from urllib.request import urlopen
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("OPERATION_ROOT") or Path(__file__).resolve().parents[1])
 DEBUG_URL = "http://127.0.0.1:9222"
 OUTPUT_DIR = ROOT / "outputs" / "chrome_session_cleanup"
+LOCK_ROOT = ROOT / "outputs" / "eleme_browser_lock"
+LOCK_STALE_SECONDS = 20 * 60
 DIRECT_MEITUAN_CONFIG = ROOT / "config" / "direct_meituan_accounts.json"
 PROTECTED_SCRIPTS = {
     'meituan_budget_cdp.py', 'eleme_dianjin_adapter.mjs',
     'collect_review_pages.py', 'collect_customer_messages.py',
     'download_direct_meituan_daily.py',
     'realtime_order_income.py',
+    'collect_activity_audit.py',
+    'daily_order_margin.py',
+    'eleme_nationwide_guard.py',
+    'eleme_single_store_budget.py',
+    'meituan_roi_review.py',
+    'meituan_business_daily_fallback.py',
+    'check_platform_login_preflight.py',
+    'eleme-fleet.mjs',
 }
 
 
@@ -120,11 +132,47 @@ def tab_category(url: str) -> str:
     return ""
 
 
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def active_port_lock(port: int) -> dict | None:
+    """Return active lock owner metadata if another task holds eleme_browser_lock for port."""
+    lock_dir = LOCK_ROOT / f"{port}.lock"
+    if not lock_dir.exists():
+        return None
+    owner_file = lock_dir / "owner.json"
+    try:
+        owner = json.loads(owner_file.read_text(encoding="utf-8"))
+    except Exception:
+        try:
+            if time.time() - lock_dir.stat().st_mtime <= 10:
+                return {"owner": "initializing"}
+        except FileNotFoundError:
+            return None
+        return None
+    pid = int(owner.get("pid") or 0)
+    at = float(owner.get("at") or 0)
+    if _pid_alive(pid) and (time.time() - at <= LOCK_STALE_SECONDS):
+        return owner
+    return None
+
+
 def cleanup_port(port: int, *, dry_run: bool, max_per_category: int) -> dict:
     active = active_browser_tasks()
     if active:
         return {'port': port, 'skipped': True, 'reason': 'browser_task_active',
                 'active_tasks': active, 'kept': [], 'closed': []}
+    lock_owner = active_port_lock(port)
+    if lock_owner is not None:
+        return {'port': port, 'skipped': True, 'reason': 'browser_lock_held',
+                'lock_owner': lock_owner, 'kept': [], 'closed': []}
     debug_url = f"http://127.0.0.1:{port}"
     try:
         tabs = read_json(f"{debug_url}/json/list")

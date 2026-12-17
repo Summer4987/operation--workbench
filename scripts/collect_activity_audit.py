@@ -508,10 +508,68 @@ def collect_eleme_all(biz_date: str, config_date: str) -> tuple[list[dict[str, A
             except Exception as exc:
                 errors.append(f"淘宝闪购采集异常：{str(exc).splitlines()[0][:160]}")
             finally:
-                page.close()
-                browser.close()
+                try:
+                    page.close()
+                except Exception:
+                    pass
+                try:
+                    browser.close()
+                except Exception:
+                    pass
 
     return rows, ele_summary, errors
+
+
+def load_previous_day_doc(biz_date: str) -> dict[str, Any] | None:
+    """优先读取早于 biz_date 的最近一日快照作为变更对比基准，避免同日补采拿半成品做 diff。"""
+    if DAYS_DIR.exists():
+        candidates = sorted(
+            (p for p in DAYS_DIR.glob("*.json") if p.stem < biz_date),
+            reverse=True,
+        )
+        for path in candidates:
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+    if LATEST_PATH.exists():
+        try:
+            doc = json.loads(LATEST_PATH.read_text(encoding="utf-8"))
+            if doc.get("date") != biz_date:
+                return doc
+        except Exception:
+            pass
+    return None
+
+
+def merge_existing_platform_data(
+    biz_date: str,
+    *,
+    keep_platforms: set[str],
+    all_rows: list[dict[str, Any]],
+    platform_summary: dict[str, Any],
+) -> None:
+    """单平台补采时保留同日已成功采集的另一平台数据，不覆盖既有快照。"""
+    day_path = DAYS_DIR / f"{biz_date}.json"
+    if not keep_platforms or not day_path.exists():
+        return
+    try:
+        existing = json.loads(day_path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if existing.get("date") != biz_date:
+        return
+    kept_rows = [r for r in existing.get("rows", []) if r.get("platform") in keep_platforms]
+    if kept_rows:
+        if "美团" in keep_platforms:
+            all_rows[:0] = kept_rows
+        else:
+            all_rows.extend(kept_rows)
+    existing_summary = existing.get("platform_summary") or {}
+    if "美团" in keep_platforms and "美团总部12店" in existing_summary and "美团总部12店" not in platform_summary:
+        platform_summary["美团总部12店"] = existing_summary["美团总部12店"]
+    if "淘宝闪购" in keep_platforms and "淘宝闪购全国16店" in existing_summary and "淘宝闪购全国16店" not in platform_summary:
+        platform_summary["淘宝闪购全国16店"] = existing_summary["淘宝闪购全国16店"]
 
 
 def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -562,12 +620,7 @@ def main() -> int:
     biz_date = (now.date() - timedelta(days=1)).isoformat()
     captured_at = now.isoformat(timespec="seconds")
 
-    prev_doc = None
-    if LATEST_PATH.exists():
-        try:
-            prev_doc = json.loads(LATEST_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            prev_doc = None
+    prev_doc = load_previous_day_doc(biz_date)
 
     all_rows: list[dict[str, Any]] = []
     platform_summary: dict[str, Any] = {}
@@ -590,6 +643,21 @@ def main() -> int:
         if ele_sum:
             platform_summary["淘宝闪购全国16店"] = ele_sum
         errors.extend(ele_err)
+
+    if args.eleme_only and not args.meituan_only:
+        merge_existing_platform_data(
+            biz_date,
+            keep_platforms={"美团"},
+            all_rows=all_rows,
+            platform_summary=platform_summary,
+        )
+    elif args.meituan_only and not args.eleme_only:
+        merge_existing_platform_data(
+            biz_date,
+            keep_platforms={"淘宝闪购"},
+            all_rows=all_rows,
+            platform_summary=platform_summary,
+        )
 
     doc = parser_mod.build_audit_document(
         biz_date=biz_date,

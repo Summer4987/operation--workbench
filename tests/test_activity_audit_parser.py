@@ -339,6 +339,44 @@ class ActivityAuditParserTest(unittest.TestCase):
         self.assertTrue(collector.is_peak_window(datetime(2026, 12, 16, 17, 50, tzinfo=tz)))
         self.assertFalse(collector.is_peak_window(datetime(2026, 12, 16, 20, 30, tzinfo=tz)))
 
+    def test_single_platform_merge_and_previous_day_lookup(self):
+        import json
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            days_dir = base / "days"
+            days_dir.mkdir()
+            latest_path = base / "latest.json"
+
+            prev_day = {"date": "2026-12-15", "rows": [{"store": "安贞", "platform": "美团", "configs": {}}]}
+            partial_today = {
+                "date": "2026-12-16",
+                "status": "partial",
+                "platform_summary": {"美团总部12店": {"activity_orders": 100}},
+                "rows": [{"store": "安贞", "platform": "美团", "source": "meituan_hq", "status": "ok", "configs": {}}],
+            }
+            (days_dir / "2026-12-15.json").write_text(json.dumps(prev_day, ensure_ascii=False), encoding="utf-8")
+            (days_dir / "2026-12-16.json").write_text(json.dumps(partial_today, ensure_ascii=False), encoding="utf-8")
+            latest_path.write_text(json.dumps(partial_today, ensure_ascii=False), encoding="utf-8")
+
+            with patch.object(collector, "DAYS_DIR", days_dir), patch.object(collector, "LATEST_PATH", latest_path):
+                prev = collector.load_previous_day_doc("2026-12-16")
+                self.assertEqual(prev["date"], "2026-12-15")
+
+                rows = [{"store": "安贞", "platform": "淘宝闪购", "source": "eleme_chain", "status": "ok", "configs": {}}]
+                summary = {"淘宝闪购全国16店": {"orders": 1200}}
+                collector.merge_existing_platform_data(
+                    "2026-12-16",
+                    keep_platforms={"美团"},
+                    all_rows=rows,
+                    platform_summary=summary,
+                )
+                self.assertEqual([r["platform"] for r in rows], ["美团", "淘宝闪购"])
+                self.assertIn("美团总部12店", summary)
+                self.assertIn("淘宝闪购全国16店", summary)
+
 
 if __name__ == "__main__":
     unittest.main()
