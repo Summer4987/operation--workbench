@@ -98,9 +98,38 @@ class Safety(unittest.TestCase):
         # At 17:10 with all active stores confirmed: send immediately, and never duplicate at 17:21
         msgs = s.evaluate(datetime(2026, 12, 17, 17, 10), ok_reports, state)
         self.assertEqual(len(msgs), 1)
-        self.assertIn('【晚餐推广开场核验】', msgs[0])
+        self.assertIn('【晚餐推广就位提醒】', msgs[0])
         self.assertIn('15/15', msgs[0])
         self.assertEqual(s.evaluate(datetime(2026, 12, 17, 17, 21), ok_reports, state), [])
+
+        # With root provided, dinner readiness merges budget success + opening verification + balance
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pb = root / 'outputs/promo_budget_result'
+            pb.mkdir(parents=True)
+            (pb / 'latest_晚餐.json').write_text(json.dumps({
+                'period': '晚餐', 'generated_at': '2026-12-17 16:27:30',
+                'platforms': {
+                    'meituan': {'total': 15, 'success_count': 15, 'failed_count': 0, 'skipped_count': 0},
+                    'eleme': {'total': 16, 'success_count': 16, 'failed_count': 0, 'skipped_count': 0},
+                },
+            }))
+            bf = root / 'outputs/bid_funds'
+            bf.mkdir(parents=True)
+            (bf / '2026-12-17-dinner.json').write_text(json.dumps({
+                'at': int(datetime(2026, 12, 17, 17, 9).timestamp() * 1000),
+                'rows': {'mt:1': {'name': '安贞店', 'autoFunded': False, 'value': 30000, 'need': 5000, 'status': ''}},
+            }))
+            merged = s.evaluate(datetime(2026, 12, 17, 17, 10), ok_reports, {}, root=root)
+            self.assertEqual(len(merged), 1)
+            self.assertIn('【晚餐推广设置】', merged[0])
+            self.assertIn('全部成功（美团 15/15，淘宝闪购 16/16，已提交并读回）', merged[0])
+            self.assertIn('【调价与开场就位】', merged[0])
+            self.assertIn('【晚餐推广余额】', merged[0])
+            self.assertIn('晚餐推广设置成功，双平台调价工作已就位', merged[0])
 
         # If any store is still unconfirmed at 17:10, wait until confirmed or fallback at 17:21
         partial = {

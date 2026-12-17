@@ -45,9 +45,9 @@ def classify(text, now: datetime | None = None):
     """Return section, immediate message and incident identity. Unknown alerts pass through."""
     head = text.splitlines()[0]
     if head.startswith("【晚间运营｜推广设置成功】"):
-        return "预算", text, "晚餐预算成功"
-    if head.startswith("【晚餐推广开场核验】"):
-        return "开场", text, "晚餐开场核验"
+        return "预算", "", ""
+    if head.startswith(("【晚餐推广就位提醒】", "熊小小晚餐推广就位提醒", "【晚餐推广开场核验】")):
+        return "开场", text, "晚餐推广就位"
     if head.startswith(("【推广巡检恢复】","【推广故障升级】","【淘宝闪购晚餐开场风险】")):
         return "推广", text, text
     if head.startswith("【推广巡检】"):
@@ -566,6 +566,8 @@ def _lunch_fleet_readiness(day: str, as_of: str, fleet_base: Path | None = None)
             continue
         paused_str = f"，暂停跳过 {r['paused']} 家" if r.get("paused") else ""
         detail = f"运行正常，开场已回读 {r['confirmed']}/{r['active']} 家{paused_str}"
+        if r.get("resumed"):
+            detail += f"；盘中已回读：{'、'.join(r['resumed'])}"
         if r.get("failed"):
             all_ready = False
             detail += f"；异常待核对：{'、'.join(r['failed'])}"

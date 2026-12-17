@@ -126,24 +126,125 @@ def inspect(base,platform,now):
     return result
 
 
-def evaluate(now,reports,state):
+def _dinner_budget_summary(root, day):
+    """Read today's dinner budget submission receipt (read-only)."""
+    if not root:
+        return "", True
+    root = Path(root)
+    doc = load(root / "outputs/promo_budget_result/latest_晚餐.json")
+    if not (doc.get("period") == "晚餐" and str(doc.get("generated_at", "")).startswith(day)):
+        alt = load(root / "outputs/promo_budget_result/latest.json")
+        if alt.get("period") == "晚餐" and str(alt.get("generated_at", "")).startswith(day):
+            doc = alt
+        else:
+            return "晚餐推广预算状态待核对，请查看正式看板。", False
+    platforms = doc.get("platforms") or {}
+    parts = []
+    all_ok = True
+    for key, label in (("meituan", "美团"), ("eleme", "淘宝闪购")):
+        info = platforms.get(key) or {}
+        total = int(info.get("total") or 0)
+        succ = int(info.get("success_count") or 0)
+        failed = int(info.get("failed_count") or 0)
+        skipped = int(info.get("skipped_count") or 0)
+        if total <= 0 or failed > 0 or succ + failed != total:
+            all_ok = False
+            failed_names = info.get("failed_stores") or []
+            tail = f"（失败：{'、'.join(failed_names[:4])}）" if failed_names else ""
+            parts.append(f"{label} {succ}/{total} 失败{failed}{tail}")
+        elif skipped > 0:
+            all_ok = False
+            parts.append(f"{label} {succ - skipped}/{total}（跳过{skipped}）")
+        else:
+            parts.append(f"{label} {succ}/{total}")
+    if all_ok and parts:
+        return f"全部成功（{'，'.join(parts)}，已提交并读回）。", True
+    return f"存在异常：{'；'.join(parts)}，请立即核对。", False
+
+
+def _dinner_balance_summary(root, day):
+    """Read today's dinner balance snapshot if available (read-only)."""
+    if not root:
+        return [], True
+    root = Path(root)
+    doc = load(root / "outputs/bid_funds" / f"{day}-dinner.json")
+    rows = doc.get("rows") if isinstance(doc, dict) else None
+    if not isinstance(rows, dict) or not rows:
+        return [], True
+    at_ms = doc.get("at")
+    stamp = datetime.fromtimestamp(at_ms / 1000).strftime("%H:%M") if isinstance(at_ms, (int, float)) and at_ms > 0 else ""
+    short_lines, unverified = [], []
+    sortable = []
+    for key, row in rows.items():
+        if not isinstance(row, dict) or row.get("autoFunded"):
+            continue
+        plat = "美团" if str(key).startswith("mt:") else "淘宝闪购"
+        store = scope.name(row.get("name", ""))
+        need = row.get("need") or 0
+        if not store or need <= 0:
+            continue
+        status = row.get("status") or ""
+        val = row.get("value")
+        if status == "已用尽":
+            sortable.append((0, -need, f"• {plat}·{store}：余额已用尽 / 计划还需 {need/100:.2f}元"))
+        elif status == "偏低" and isinstance(val, (int, float)):
+            sortable.append((1, val - need, f"• {plat}·{store}：余额 {val/100:.2f}元 / 计划还需 {need/100:.2f}元"))
+        elif status == "待核实":
+            unverified.append(f"• {plat}·{store}：余额待核实（计划还需 {need/100:.2f}元）")
+    sortable.sort()
+    short_lines = [line for _, _, line in sortable]
+    tail = f"数据截至 {stamp}，已排除自动充值店" if stamp else "已排除自动充值店"
+    lines = ["【晚餐推广余额】"]
+    if short_lines or unverified:
+        if short_lines:
+            lines.append("以下门店余额不足当天晚餐计划，请及时补充")
+            lines.extend(short_lines)
+        if unverified:
+            lines.append("以下门店余额读数待核实")
+            lines.extend(unverified)
+        lines.append(f"其余门店余额充足（{tail}）。")
+        return lines, False
+    lines.append(f"双平台推广余额充足，无需补充（{tail}）。")
+    return lines, True
+
+
+def evaluate(now,reports,state,*,root=None):
     minute=now.hour*60+now.minute
     stamp=int(now.timestamp())
+    day=str(now.date())
     messages=[]
     all_confirmed = bool(reports) and all(
         not r['problem'] and not r['failed'] and not r['missing'] and not r.get('resumed')
         for r in reports.values()
     )
     if not state.get('summary') and (1041<=minute<1065 or (1030<=minute<1041 and all_confirmed)):
-        lines=['【晚餐推广开场核验】']
+        blocks=['【晚餐推广就位提醒】']
+        budget_text, budget_ok = _dinner_budget_summary(root, day)
+        if budget_text:
+            blocks.append('【晚餐推广设置】\n' + budget_text)
+        fleet_lines = ['【调价与开场就位】']
+        fleet_ok = True
         for platform,r in reports.items():
-            detail=r['problem'] or f"已回读 {r['confirmed']}/{r['active']} 家，暂停跳过 {r['paused']} 家"
+            if r['problem'] or r['failed'] or r['missing']:
+                fleet_ok = False
+            detail=r['problem'] or f"运行正常，开场已回读 {r['confirmed']}/{r['active']} 家，暂停跳过 {r['paused']} 家"
             if r.get('resumed'):
                 detail+='。错过开场，已按现价恢复：'+'、'.join(r['resumed'])
+            if r['failed']:
+                detail+='。异常待核对：'+'、'.join(r['failed'])
             if r['missing']:
                 detail+='。未确认：'+'、'.join(r['missing'])
-            lines.append(platform+'：'+detail)
-        messages.append('\n'.join(lines))
+            fleet_lines.append('• '+platform+'：'+detail)
+        blocks.append('\n'.join(fleet_lines))
+        bal_lines, bal_ok = _dinner_balance_summary(root, day)
+        if bal_lines:
+            blocks.append('\n'.join(bal_lines))
+        if root:
+            if budget_ok and fleet_ok and bal_ok:
+                blocks.append('结论：晚餐推广设置成功，双平台调价工作已就位。')
+            else:
+                blocks.append('结论：存在待处理或未确认项，请及时核对。')
+        messages.append('\n\n'.join(blocks))
         state['summary']=stamp
     for platform,r in reports.items():
         key=platform+('午餐' if minute<900 else '晚餐')
@@ -197,7 +298,7 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX)
         dest=folder/(str(now.date())+'.json')
         state=load(dest)
-        messages=evaluate(now,reports,state)
+        messages=evaluate(now,reports,state,root=ROOT)
         state.update(at=now.isoformat(),reports=reports)
         temp=dest.with_suffix('.tmp')
         temp.write_text(json.dumps(state,ensure_ascii=False))
