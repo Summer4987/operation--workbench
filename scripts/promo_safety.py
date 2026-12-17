@@ -50,21 +50,28 @@ def inspect(base,platform,now):
         if (row.get('state') in ('reconcile','error','blocked') or row.get('status') in ('error','pending','offline')
             or row.get('pending')) and not (not row.get('pending') and row.get('state')!='reconcile' and (row.get('cancelled') or '已取消本轮（调价目标）' in str(row.get('message','')))):
             result['failed'].append(name)
-        if now.hour*60+now.minute<990:
+        minute = now.hour * 60 + now.minute
+        if 600 <= minute < 795:
+            meal = 'lunch'
+            win_start = int(now.replace(hour=10, minute=0, second=0, microsecond=0).timestamp() * 1000)
+        elif minute >= 990:
+            meal = 'dinner'
+            win_start = int(now.replace(hour=16, minute=30, second=0, microsecond=0).timestamp() * 1000)
+        else:
             continue
         state=load(folder/('state-'+str(row[field])+'.json'))
         snap=state.get('lastSnapshot') or {}
-        key='|'.join(str(snap.get(k,'')) for k in ('accountId','storeId','planId'))+'|'+day+'|dinner'
+        key='|'.join(str(snap.get(k,'')) for k in ('accountId','storeId','planId'))+'|'+day+'|'+meal
         receipt=(state.get('openingBids') or {}).get(key) or {}
         resumed=state.get('resumedDinner') or {}
-        if (platform=='淘宝闪购' and resumed.get('key')==key and snap.get('day')==day
+        if (meal=='dinner' and platform=='淘宝闪购' and resumed.get('key')==key and snap.get('day')==day
             and str(snap.get('storeId'))==str(row[field]) and snap.get('status')=='running'
             and type(resumed.get('at'))==int and int(now.replace(hour=17,minute=5,second=0,microsecond=0).timestamp()*1000)<=resumed['at']<=at
             and not row.get('pending') and not row.get('openingPending') and not receipt):
             result['resumed'].append(name)
             continue
         if (snap.get('day')==day and type(receipt.get('bid'))==int and receipt.get('target')==receipt['bid']
-            and type(receipt.get('at'))==int and int(now.replace(hour=16,minute=30,second=0,microsecond=0).timestamp()*1000)<=receipt['at']<=at
+            and type(receipt.get('at'))==int and win_start<=receipt['at']<=at
             and not row.get('pending') and not row.get('openingPending')):
             result['confirmed']+=1
         else:
@@ -100,6 +107,8 @@ def evaluate(now,reports,state):
             state['warning']=stamp
         if state.get("summary") and 1041<=minute<1200 and r['missing'] and not problem:
             problem='本餐开场记录未确认：'+'、'.join(r['missing'])
+        if 621<=minute<750 and r['missing'] and not problem:
+            problem='午餐开场记录未确认：'+'、'.join(r['missing'])
         if problem:
             # A later, unrelated store issue must not prolong an earlier incident.
             scope=sorted(r['failed']) if not r['problem'] and r['failed'] else ['全国']

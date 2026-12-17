@@ -28,7 +28,7 @@ class Digest(unittest.TestCase):
     def test_slots(self):
         self.assertEqual(list(d.SLOTS.keys()), ["09:00", "10:20", "13:15", "21:30"])
         self.assertEqual(d.SLOTS["09:00"], "早报")
-        self.assertEqual(d.SLOTS["10:20"], "推广余额提醒")
+        self.assertEqual(d.SLOTS["10:20"], "午餐推广就位提醒")
         self.assertEqual(d.SLOTS["21:30"], "日结")
 
     def test_queue(self):
@@ -68,12 +68,16 @@ class Digest(unittest.TestCase):
     def test_morning_low_balance_held_until_1020(self):
         low_msg = "【推广巡检】午餐需留意\n淘宝滨江店 余额19.45元，计划还需105.00元"
         ex_msg = "【推广巡检】午餐需留意\n美团滨江店 余额已用尽"
-        # 09:49–10:19 holds low balance for 10:20 digest, but immediately alerts exhausted
+        auth_msg = "【推广巡检】午餐需留意\n美团滨江店 需要验证码登录"
+        # 09:45–10:19 holds both low and exhausted balance for 10:20 readiness digest; auth still immediate
         self.assertFalse(self.route(low_msg, datetime(2026, 12, 15, 9, 49)))
         self.assertFalse(self.route(low_msg, datetime(2026, 12, 15, 10, 19)))
-        self.assertTrue(self.route(ex_msg, datetime(2026, 12, 15, 10, 5)))
-        # From 10:20 onward, low balance forwards immediately as before
+        self.assertFalse(self.route(ex_msg, datetime(2026, 12, 15, 9, 52)))
+        self.assertFalse(self.route(ex_msg, datetime(2026, 12, 15, 10, 19)))
+        self.assertTrue(self.route(auth_msg, datetime(2026, 12, 15, 9, 55)))
+        # From 10:20 onward, both low and exhausted balance forward immediately
         self.assertTrue(self.route(low_msg, datetime(2026, 12, 15, 10, 20)))
+        self.assertTrue(self.route(ex_msg, datetime(2026, 12, 15, 10, 20)))
 
     def test_concurrent(self):
         with ThreadPoolExecutor(6) as pool:
@@ -170,7 +174,7 @@ class Digest(unittest.TestCase):
         closures = self.root / "ops_digest"
         closures.mkdir()
         (closures / "closures.json").write_text(json.dumps({"items": [{"day": "2026-12-15", "store": "五一广场", "platform": "美团"}]}))
-        text = d.render(self.root, "2026-12-15", "10:20", [], hub_db=self.no_hub)
+        text = d.render(self.root, "2026-12-15", "10:20", [], hub_db=self.no_hub, fleet_base=self.root)
         self.assertIn("淘宝闪购·滨江：余额 19.45元 / 计划还需 105.00元", text)
         self.assertNotIn("朝阳门", text)
         self.assertNotIn("五一广场", text)
@@ -179,8 +183,56 @@ class Digest(unittest.TestCase):
         # When all stores are sufficient, explicitly confirm sufficiency
         doc["rows"]["el:2"]["status"] = ""
         (bf / "2026-12-15-lunch.json").write_text(json.dumps(doc))
-        ok_text = d.render(self.root, "2026-12-15", "10:20", [], hub_db=self.no_hub)
+        ok_text = d.render(self.root, "2026-12-15", "10:20", [], hub_db=self.no_hub, fleet_base=self.root)
         self.assertIn("双平台推广余额充足，无需补充", ok_text)
+
+    def test_lunch_readiness_1020_includes_budget_and_fleet(self):
+        day = "2026-12-17"
+        pb = self.root / "promo_budget_result"
+        pb.mkdir()
+        (pb / "latest_午餐.json").write_text(json.dumps({
+            "period": "午餐",
+            "generated_at": f"{day} 08:32:19",
+            "platforms": {
+                "meituan": {"total": 15, "success_count": 15, "failed_count": 0, "skipped_count": 0},
+                "eleme": {"total": 16, "success_count": 16, "failed_count": 0, "skipped_count": 0},
+            },
+        }))
+        bf = self.root / "bid_funds"
+        bf.mkdir()
+        t_dt = datetime(2026, 12, 17, 10, 20)
+        stamp = int(t_dt.timestamp() * 1000)
+        (bf / f"{day}-lunch.json").write_text(json.dumps({"at": stamp - 60000, "rows": {
+            "mt:1": {"name": "安贞店", "autoFunded": False, "value": 50000, "need": 10000, "status": ""},
+        }}))
+        mt_dir = self.root / "xiong-dianjin-fleet-test"
+        el_dir = self.root / "xiong-eleme-fleet"
+        mt_dir.mkdir()
+        el_dir.mkdir()
+        mt_stores = [{"id": f"m{i}", "name": f"店{i}", "status": "running", "paused": i == 15} for i in range(16)]
+        el_stores = [{"shopId": f"e{i}", "name": f"店{i}", "state": "ok", "paused": i >= 13} for i in range(16)]
+        (mt_dir / "fleet-public-status.json").write_text(json.dumps({
+            "day": day, "on": True, "readOnly": False, "generatedAt": stamp - 30000, "stores": mt_stores,
+        }))
+        (el_dir / "eleme-fleet-status.json").write_text(json.dumps({
+            "day": day, "mode": "live", "generatedAt": stamp - 30000, "stores": el_stores,
+        }))
+        for i in range(15):
+            (mt_dir / f"state-m{i}.json").write_text(json.dumps({
+                "lastSnapshot": {"day": day, "accountId": "a", "storeId": f"m{i}", "planId": "p"},
+                "openingBids": {f"a|m{i}|p|{day}|lunch": {"bid": 50, "target": 50, "at": stamp - 300000}},
+            }))
+        for i in range(13):
+            (el_dir / f"state-e{i}.json").write_text(json.dumps({
+                "lastSnapshot": {"day": day, "accountId": "a", "storeId": f"e{i}", "planId": "p"},
+                "openingBids": {f"a|e{i}|p|{day}|lunch": {"bid": 50, "target": 50, "at": stamp - 300000}},
+            }))
+        text = d.render(self.root, day, "10:20", [], hub_db=self.no_hub, fleet_base=self.root)
+        self.assertIn("熊小小午餐推广就位提醒｜12月17日 10:20", text)
+        self.assertIn("全部成功（美团 15/15，淘宝闪购 16/16，已提交并读回）", text)
+        self.assertIn("美团：运行正常，开场已回读 15/15 家，暂停跳过 1 家", text)
+        self.assertIn("淘宝闪购：运行正常，开场已回读 13/13 家，暂停跳过 3 家", text)
+        self.assertIn("午餐推广设置成功，双平台调价工作已就位", text)
 
     def test_lunch_promo_five_dimensions(self):
         promo = (

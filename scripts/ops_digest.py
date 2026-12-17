@@ -17,7 +17,7 @@ from pathlib import Path
 
 SLOTS = {
     "09:00": "早报",
-    "10:20": "推广余额提醒",
+    "10:20": "午餐推广就位提醒",
     "13:15": "午报",
     "21:30": "日结",
 }
@@ -51,10 +51,10 @@ def classify(text, now: datetime | None = None):
     if head.startswith(("【推广巡检恢复】","【推广故障升级】","【淘宝闪购晚餐开场风险】")):
         return "推广", text, text
     if head.startswith("【推广巡检】"):
-        hold_low = _in_balance_hold_window(now)
+        hold_balance = _in_balance_hold_window(now)
         urgent = [
             s for s in text.splitlines()[1:]
-            if ACTION.search(s) or EXHAUSTED.search(s) or (not hold_low and LOW_ONLY.search(s))
+            if ACTION.search(s) or (not hold_balance and (EXHAUSTED.search(s) or LOW_ONLY.search(s)))
         ]
         if not urgent:
             return "巡检", "", ""
@@ -507,7 +507,72 @@ def morning(doc, events, profit_tuple, root: Path | None = None, yesterday: str 
     return blocks
 
 
-def balance_brief(root: Path, day: str, events, closed: set[tuple[str, str]], *, as_of: str = "10:20") -> list[str]:
+def _lunch_budget_status(root: Path, day: str) -> tuple[str, bool]:
+    """Read today's lunch budget submission receipt (read-only)."""
+    doc = read(root / "promo_budget_result/latest_午餐.json")
+    if not isinstance(doc, dict) or doc.get("period") != "午餐" or not str(doc.get("generated_at", "")).startswith(day):
+        return "午餐推广预算状态待核对，请查看正式看板。", False
+    platforms = doc.get("platforms") or {}
+    parts = []
+    all_ok = True
+    for key, label in (("meituan", "美团"), ("eleme", "淘宝闪购")):
+        info = platforms.get(key) or {}
+        total = int(info.get("total") or 0)
+        succ = int(info.get("success_count") or 0)
+        failed = int(info.get("failed_count") or 0)
+        skipped = int(info.get("skipped_count") or 0)
+        if total <= 0 or failed > 0 or succ + failed != total:
+            all_ok = False
+            failed_names = info.get("failed_stores") or []
+            tail = f"（失败：{'、'.join(failed_names[:4])}）" if failed_names else ""
+            parts.append(f"{label} {succ}/{total} 失败{failed}{tail}")
+        elif skipped > 0:
+            all_ok = False
+            parts.append(f"{label} {succ - skipped}/{total}（跳过{skipped}）")
+        else:
+            parts.append(f"{label} {succ}/{total}")
+    if all_ok and parts:
+        return f"全部成功（{'，'.join(parts)}，已提交并读回）。", True
+    return f"存在异常：{'；'.join(parts)}，请立即核对。", False
+
+
+def _lunch_fleet_readiness(day: str, as_of: str, fleet_base: Path | None = None) -> tuple[list[str], bool]:
+    """Read local Meituan/Eleme fleet status and lunch opening receipts (read-only)."""
+    try:
+        if __package__:
+            from . import promo_safety
+        else:
+            import promo_safety
+    except Exception:
+        return [], True
+    base = fleet_base if fleet_base is not None else promo_safety.BASE
+    if not any((base / d_name).is_dir() for d_name, _, _ in promo_safety.FILES.values()):
+        return [], True
+    try:
+        now_dt = datetime.fromisoformat(f"{day}T{as_of}:00")
+    except ValueError:
+        now_dt = datetime.now()
+    lines = ["【调价与开场就位】"]
+    all_ready = True
+    for platform in ("美团", "淘宝闪购"):
+        r = promo_safety.inspect(base, platform, now_dt)
+        if r.get("problem"):
+            all_ready = False
+            lines.append(f"• {platform}：{r['problem']}（请立即核对）")
+            continue
+        paused_str = f"，暂停跳过 {r['paused']} 家" if r.get("paused") else ""
+        detail = f"运行正常，开场已回读 {r['confirmed']}/{r['active']} 家{paused_str}"
+        if r.get("failed"):
+            all_ready = False
+            detail += f"；异常待核对：{'、'.join(r['failed'])}"
+        if r.get("missing"):
+            all_ready = False
+            detail += f"；未确认：{'、'.join(r['missing'])}"
+        lines.append(f"• {platform}：{detail}")
+    return lines, all_ready
+
+
+def balance_brief(root: Path, day: str, events, closed: set[tuple[str, str]], *, as_of: str = "10:20", fleet_base: Path | None = None) -> list[str]:
     doc = read(root / "bid_funds" / f"{day}-lunch.json")
     rows = doc.get("rows") if isinstance(doc, dict) else None
     short_lines: list[str] = []
@@ -564,18 +629,38 @@ def balance_brief(root: Path, day: str, events, closed: set[tuple[str, str]], *,
                 detail = m.group(3).replace("，计划还需", " / 计划还需")
                 short_lines.append(f"• {platform}·{store}：{detail}")
 
+    parts: list[str] = []
+    budget_text, budget_ok = _lunch_budget_status(root, day)
+    fleet_lines, fleet_ok = _lunch_fleet_readiness(day, as_of, fleet_base=fleet_base)
+    has_budget = (root / "promo_budget_result/latest_午餐.json").is_file()
+    if has_budget:
+        parts.append(f"【午餐推广设置】\n{budget_text}")
+    if fleet_lines:
+        parts.append("\n".join(fleet_lines))
+
     tail = f"数据截至 {stamp_hhmm or as_of}，已排除自动充值店及已知停业店"
+    bal_ok = not short_lines and not unverified_lines and bool(rows)
+    bal_block = ["【午餐推广余额】"]
     if not rows and not short_lines:
-        return ["实时推广余额数据待核对，请查看看板确认各店余额。"]
-    if short_lines or unverified_lines:
-        parts = []
+        bal_block.append("实时推广余额数据待核对，请查看看板确认各店余额。")
+    elif short_lines or unverified_lines:
         if short_lines:
-            parts.append("以下门店余额不足当天午餐计划，请午高峰前补充\n" + "\n".join(short_lines))
+            bal_block.append("以下门店余额不足当天午餐计划，请午高峰前补充")
+            bal_block.extend(short_lines)
         if unverified_lines:
-            parts.append("以下门店余额读数待核实\n" + "\n".join(unverified_lines))
-        parts.append(f"其余门店余额充足（{tail}）。")
-        return parts
-    return ["双平台推广余额充足，无需补充。", f"{tail}。"]
+            bal_block.append("以下门店余额读数待核实")
+            bal_block.extend(unverified_lines)
+        bal_block.append(f"其余门店余额充足（{tail}）。")
+    else:
+        bal_block.append(f"双平台推广余额充足，无需补充（{tail}）。")
+    parts.append("\n".join(bal_block))
+
+    if has_budget or fleet_lines:
+        if (not has_budget or budget_ok) and fleet_ok and bal_ok:
+            parts.append("结论：午餐推广设置成功，双平台调价工作已就位（10:30 准时进入盘中调价）。")
+        else:
+            parts.append("结论：存在待处理或未确认项，请在 10:30 午高峰前核对。")
+    return parts
 
 
 def _store_platform_metrics(row) -> dict[tuple[str, str], tuple[int, float]]:
@@ -1072,7 +1157,7 @@ def focus(now, prior, start=None, prior_start=None):
     return text
 
 
-def render(root, day, slot, events, *, preview_at=None, hub_db=None):
+def render(root, day, slot, events, *, preview_at=None, hub_db=None, fleet_base=None):
     yesterday = str(datetime.fromisoformat(day).date() - timedelta(days=1))
     day_str = _day_label(day)
     if slot == "10:20":
@@ -1101,7 +1186,7 @@ def render(root, day, slot, events, *, preview_at=None, hub_db=None):
         ))
     elif slot == "10:20":
         closed = closed_platforms(root, day, hub_db=hub_db)
-        blocks.extend(balance_brief(root, day, events, closed, as_of=preview_at or slot))
+        blocks.extend(balance_brief(root, day, events, closed, as_of=preview_at or slot, fleet_base=fleet_base))
     elif slot == "13:15":
         closed = closed_platforms(root, day, hub_db=hub_db)
         blocks.extend(lunch_brief(root, day, events, latest("午餐"), closed, preview_at=preview_at))

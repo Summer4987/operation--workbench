@@ -57,3 +57,32 @@ class Safety(unittest.TestCase):
             doc['resumedDinner']['key']='wrong'
             file.write_text(json.dumps(doc))
             self.assertEqual(s.inspect(Path(tmp),'淘宝闪购',t)['missing'],['甲'])
+
+    def test_lunch_opening_inspection_and_post_1020_escalation(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+        t = datetime(2026, 12, 17, 10, 21)
+        stamp = int(t.timestamp() * 1000)
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / s.FILES['美团'][0]
+            folder.mkdir()
+            rows = [dict(id=str(i), name=f'店{i}', status='running', paused=i > 1) for i in range(16)]
+            (folder / s.FILES['美团'][1]).write_text(json.dumps(dict(
+                day='2026-12-17', on=True, readOnly=False, generatedAt=stamp - 30000, stores=rows
+            )))
+            (folder / 'state-0.json').write_text(json.dumps(dict(
+                lastSnapshot=dict(day='2026-12-17', accountId='a', storeId='0', planId='p'),
+                openingBids={'a|0|p|2026-12-17|lunch': dict(bid=50, target=50, at=stamp - 300000)},
+            )))
+            (folder / 'state-1.json').write_text(json.dumps(dict(
+                lastSnapshot=dict(day='2026-12-17', accountId='a', storeId='1', planId='p'),
+                openingBids={},
+            )))
+            r = s.inspect(Path(tmp), '美团', t)
+            self.assertEqual((r['confirmed'], r['active'], r['paused'], r['missing']), (1, 2, 14, ['店1']))
+            state = {}
+            self.assertEqual(s.evaluate(t, {'美团': r}, state), [])
+            alerts = s.evaluate(t + timedelta(minutes=10), {'美团': r}, state)
+            self.assertEqual(len(alerts), 1)
+            self.assertIn('午餐开场记录未确认：店1', alerts[0])
