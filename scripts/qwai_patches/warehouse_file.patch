@@ -1,0 +1,92 @@
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+index b72e71b..b3d9425 100644
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+@@ -82,7 +82,7 @@ class EnterpriseChannel:
+         return self.store.poll(cursor) | {'online': self.online}
+
+     def submit(self, target, text, message_id, file_url=None, mime=None):
+-        from .watch_relay import FILE_MARK, broadcast_targets
++        from .watch_relay import FILE_MARK, WAREHOUSE, broadcast_targets, warehouse_file
+         broadcast = target in broadcast_targets()
+         if target not in self.targets and not broadcast:
+             raise ValueError('target_not_authorized')
+@@ -96,6 +96,8 @@ class EnterpriseChannel:
+         if broadcast and isinstance(text, str) and text.startswith(FILE_MARK):
+             import json as _json
+             meta = _json.loads(text[len(FILE_MARK):])
++        if target == WAREHOUSE and (not meta or not warehouse_file(meta.get('url'), meta.get('name'))):
++            raise ValueError('warehouse_file_only')
+         if meta:
+             ident = self.store.reserve(message_id, target)
+             try:
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+index a890754..8ae2960 100644
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/watch_relay.py
+@@ -33,8 +33,22 @@ def broadcast_config():
+         return {}
+
+
++WAREHOUSE = '熊小小牛排饭-易代仓仓储配送群'
++
++
++def warehouse_file(url, name):
++    from datetime import datetime, timedelta, timezone
++    from urllib.parse import urlsplit, quote
++    now = datetime.now(timezone(timedelta(hours=8)))
++    parts = urlsplit(str(url))
++    return (now.strftime('%Y%m%d%H%M') >= '202612181530' and now.strftime('%H%M') >= '1530'
++            and name == now.strftime('熊小小订单模板_%Y%m%d_1530.xlsx')
++            and parts.scheme == 'https' and parts.netloc == '139.155.148.169'
++            and parts.path == '/api/order/files/' + quote(name) and bool(parts.query))
++
++
+ def broadcast_targets():
+-    return set(broadcast_config().get('targets') or [])
++    return set(broadcast_config().get('targets') or []) | {WAREHOUSE}
+
+
+ def robot_online():
+@@ -66,7 +80,7 @@ def note_failed_receipt(repo, binding, outbox_id, target, reason='', now=None, *
+     if repo.get(key):
+         return None
+     now = time.time() if now is None else now
+-    retry = str(row['job_id']).startswith('broadcast-retry-')
++    retry = target == WAREHOUSE or str(row['job_id']).startswith('broadcast-retry-')
+     item = {'state': 'alert' if retry else 'retry', 'due': now if retry or receipt_missing else now + RETRY_DELAY,
+             'target': target, 'body': row['body'], 'reason': str(reason or '')[:200], 'binding': binding,
+             'origin': outbox_id, 'created': now, 'expires': row['created'] + RETRY_WINDOW,
+@@ -250,9 +264,12 @@ class WatchRelay:
+                 outcome = '补发后仍未确认送达'
+                 reason = ('手机提示：' + item['reason'] + '。') if item['reason'] else (
+                     '补发后未收到手机回执。' if item.get('receipt_missing') else '手机回执显示发送失败。')
++            if item['target'] == WAREHOUSE:
++                outcome = '未确认送达，未自动重发'
++                reason = '手机未确认附件发送成功。'
+             ok = alert('结论：熊小小助手发往「' + item['target'] + '」的' + describe_body(item['body']) + outcome + '。\n'
+                        '原因：' + reason + '\n'
+-                       '下一步：请先核对群消息。日配订单和微信群订货可在「订单通知（备用群）」查看。')
++                       '下一步：请先核对群消息，避免重复发送。')
+             if ok:
+                 item['state'] = 'alerted'
+                 item['done_at'] = now
+@@ -321,11 +338,17 @@ class WatchRelay:
+                 except Exception:
+                     return self.reply(400, {'ok': False, 'error': 'bad_request'})
+                 target = data.get('target')
+-                if target not in set(config.get('targets') or []):
++                if target not in broadcast_targets():
+                     return self.reply(403, {'ok': False, 'error': 'target_not_allowed'})
+                 if not robot_online():
+                     return self.reply(503, {'ok': False, 'error': 'robot_offline'})
+                 job = 'broadcast-' + uuid.uuid4().hex[:16]
++                if target == WAREHOUSE:
++                    if (data.get('kind') != 'daily_order_digest' or data.get('text')
++                            or not warehouse_file(data.get('file_url'), data.get('file_name'))):
++                        return self.reply(403, {'ok': False, 'error': 'warehouse_file_only'})
++                    # enqueue_reply uses insert-or-ignore with an ID derived from the job.
++                    job = 'broadcast-warehouse-' + data['file_name']
+                 if data.get('file_url'):
+                     from urllib.parse import urlsplit
+                     url, name = str(data['file_url']), str(data.get('file_name') or '')

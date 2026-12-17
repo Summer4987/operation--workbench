@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from urllib import request as url_request
 
+WAREHOUSE_GROUP = "熊小小牛排饭-易代仓仓储配送群"
 DEFAULT_LEGACY_KINDS = frozenset({"daily_order_submit", "daily_order_digest", "wechat_group_order", "wechat_addon_order", "wechat_daily_digest"})
 
 
@@ -50,10 +52,13 @@ def _post(payload: dict) -> bool:
 
 
 def send_text(kind: str, text: str) -> bool:
-    if not enabled() or not str(text or "").strip():
+    if kind == "daily_order_digest" or not enabled() or not str(text or "").strip():
+        return False
+    target = os.environ["QWAI_NOTIFY_TARGET"].strip()
+    if target == WAREHOUSE_GROUP:
         return False
     try:
-        return _post({"target": os.environ["QWAI_NOTIFY_TARGET"].strip(), "kind": kind, "text": str(text)})
+        return _post({"target": target, "kind": kind, "text": str(text)})
     except Exception:
         return False
 
@@ -61,7 +66,14 @@ def send_text(kind: str, text: str) -> bool:
 def send_file(kind: str, url: str, name: str) -> bool:
     if not enabled() or not url or not name:
         return False
+    target = os.environ["QWAI_NOTIFY_TARGET"].strip()
+    if kind == "daily_order_digest":
+        if not re.fullmatch(r"熊小小订单模板_[0-9]{8}_1530[.]xlsx", name):
+            return False
+        target = WAREHOUSE_GROUP
+    elif target == WAREHOUSE_GROUP:
+        return False
     try:
-        return _post({"target": os.environ["QWAI_NOTIFY_TARGET"].strip(), "kind": kind, "file_url": url, "file_name": name})
+        return _post({"target": target, "kind": kind, "file_url": url, "file_name": name})
     except Exception:
         return False

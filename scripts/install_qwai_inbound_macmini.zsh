@@ -19,6 +19,10 @@ case "${1:-}" in
     message='Route verified owner-only conversations to the local operations hub'
     [[ -r "$project/wecom-assistant/hub.mjs" && -r "$HOME/Library/Application Support/xiong-operation/hub-release/ai-business-center/hub/dialogue.py" ]]
     ;;
+  --warehouse-file)
+    patch_name=warehouse_file
+    message='Allow one daily Excel attachment only in the external warehouse group'
+    ;;
   --sqlite-reuse)
     patch_name=repository_connection_reuse
     message='Reuse one SQLite connection per thread to stop constant WAL index rewrites'

@@ -29,7 +29,10 @@ def main():
     os.chdir(workdir)
     sys.path.insert(0, workdir)
     from app import main as app_main
-    print(json.dumps(app_main.send_daily_order_digest(now), ensure_ascii=False))
+    result = app_main.send_daily_order_digest(now)
+    print(json.dumps(result, ensure_ascii=False))
+    if result.get("missing") or (result["status"] == "ready" and not result["robot"]):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

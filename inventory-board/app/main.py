@@ -13,6 +13,7 @@ import subprocess
 import time
 from urllib import request as url_request
 from urllib.parse import quote
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Optional
@@ -2101,12 +2102,11 @@ def _notify_order_submit(result: dict, filename: str, download_url: str = "", fi
             f"下载：{download_url}" if download_url else "",
         ]
     )
-    # 熊小小助手 posts the order and the Excel to the order group; the old group-bot
-    # webhook below still sends this backup kind (or takes over if the robot path fails).
-    # Per-order notices are text only; the Excel goes out once a day in the 15:30 digest
-    # (send_daily_order_digest) so split time slots cannot drop an order.
     robot_ok = qwai_notify.send_text("daily_order_submit", text)
     _write_order_notify_log("robot-queued" if robot_ok else "robot-unavailable", filename)
+    # From Dec 18 the internal group alone receives individual order details.
+    if datetime.now(timezone(timedelta(hours=8))).date().isoformat() >= "2026-12-18":
+        return
     if robot_ok and not qwai_notify.keep_legacy("daily_order_submit"):
         return
     webhook = os.environ.get("ORDER_NOTIFY_WEBHOOK", "").strip()
@@ -2129,31 +2129,15 @@ def _notify_order_submit(result: dict, filename: str, download_url: str = "", fi
 
 
 def send_daily_order_digest(now: datetime | None = None) -> dict:
-    """15:30 job: one Excel for all 日配 orders since yesterday 15:30, to the robot group and the backup group."""
+    """Queue one attachment in the external warehouse group, without a text or backup copy."""
     digest = daily_order_digest.build(now)
-    text = digest["text"]
-    file_url = ""
+    result = {"status": digest["status"], "orders": digest.get("orders", 0),
+              "robot": False, "backup": "skipped", "missing": len(digest.get("missing", []))}
     if digest["status"] == "ready":
         base = os.environ.get("ORDER_PUBLIC_BASE_URL", "https://139.155.148.169").rstrip("/")
+        # The phone relay consumes this signed URL internally as a type 218 file.
         file_url = base + _signed_order_file_download_path(digest["filename"])
-    robot_ok = qwai_notify.send_text("daily_order_digest", text)
-    if robot_ok and file_url:
-        robot_ok = qwai_notify.send_file("daily_order_digest", file_url, digest["filename"])
-    result = {"status": digest["status"], "orders": digest.get("orders", 0), "robot": robot_ok, "backup": "skipped"}
-    if qwai_notify.keep_legacy("daily_order_digest") or not robot_ok:
-        webhook = os.environ.get("ORDER_NOTIFY_WEBHOOK", "").strip()
-        notify_type = os.environ.get("ORDER_NOTIFY_TYPE", "feishu").strip().lower()
-        if webhook and notify_type in {"wecom", "wechat_work", "企业微信", "企微"}:
-            try:
-                body = json.dumps({"msgtype": "text", "text": {"content": text}}, ensure_ascii=False).encode("utf-8")
-                req = url_request.Request(webhook, data=body, method="POST", headers={"Content-Type": "application/json"})
-                with url_request.urlopen(req, timeout=6) as response:
-                    wecom_files._require_success(json.loads(response.read()))
-                if digest["status"] == "ready":
-                    wecom_files.send_excel(webhook, Path(digest["file"]))
-                result["backup"] = "sent"
-            except Exception as exc:
-                result["backup"] = "failed: " + type(exc).__name__
+        result["robot"] = qwai_notify.send_file("daily_order_digest", file_url, digest["filename"])
     _write_order_notify_log("daily-digest", json.dumps(result, ensure_ascii=False))
     return result
 

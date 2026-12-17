@@ -55,3 +55,19 @@ class QwaiNotifyRoutingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_warehouse_only_accepts_scheduled_excel():
+    q = load("inventory-board")
+    name = "熊小小订单模板_20261218_1530.xlsx"
+    with mock.patch.dict(os.environ, ENV, clear=True), mock.patch.object(q, "_post", return_value=True) as post:
+        assert not q.send_text("daily_order_digest", "summary")
+        assert not q.send_file("daily_order_digest", "https://h/file", "order.xlsx")
+        assert q.send_file("daily_order_digest", "https://h/file", name)
+        post.assert_called_once_with({"target": "熊小小牛排饭-易代仓仓储配送群",
+                                      "kind": "daily_order_digest", "file_url": "https://h/file", "file_name": name})
+        assert q.send_text("daily_order_submit", "order")
+        assert post.call_args.args[0]["target"] == "订单通知⚠️"
+        os.environ["QWAI_NOTIFY_TARGET"] = q.WAREHOUSE_GROUP
+        assert not q.send_text("daily_order_submit", "order")
+        assert not q.send_file("other", "https://h/file", name)

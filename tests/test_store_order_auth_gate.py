@@ -15,7 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def load_daily_order_module():
     main_path = ROOT / "daily-order" / "app" / "main.py"
-    spec = importlib.util.spec_from_file_location("daily_order_auth_gate_for_tests", main_path)
+    package_name = "daily_order_auth_gate_for_tests"
+    package = types.ModuleType(package_name)
+    package.__path__ = [str(main_path.parent)]
+    sys.modules[package_name] = package
+    spec = importlib.util.spec_from_file_location(f"{package_name}.main", main_path)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
@@ -735,7 +739,7 @@ def test_chengdu_owner_account_can_submit_for_selected_store(tmp_path, monkeypat
     )
     monkeypatch.setattr(module, "SUBMISSION_DIR", tmp_path / "submissions")
     monkeypatch.setattr(module, "ORDER_LINES_PATH", tmp_path / "order-lines.csv")
-    monkeypatch.setattr(module, "_notify_order", lambda order: None)
+    monkeypatch.setattr(module, "_notify_order", lambda order, **kwargs: None)
     monkeypatch.setattr(module, "_notify_wechat_addon", lambda order: None)
     monkeypatch.setattr(
         module,
