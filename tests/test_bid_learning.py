@@ -63,3 +63,16 @@ class Learn(unittest.TestCase):
             self.assertEqual(x['rows']['mt:1']['bid'],60)
             self.assertIn('[4, 5, 0, 1]',inv.call_args.args[1])
         self.assertEqual(bid_ai.LEARNING,{805:'lunch',1225:'dinner'})
+
+    def test_uncertain_dinner_excluded_from_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            src=root/'outputs/bid_ai'
+            src.mkdir(parents=True)
+            row=dict(type='decision',at=int(datetime(2026,12,14,17,12).timestamp()*1000),
+                     simulation=False,uncertainDinner=True)
+            (root/'state-1.json').write_text(json.dumps(dict(logs=[row])))
+            (src/'2026-12-14-dinner-review.json').write_text(json.dumps(dict(
+                at='2026-12-14T20:15',meal='dinner',rows={'mt:1':dict(points=[[1032,0,0,50]])})))
+            result=bl.archive(root/'outputs/bid_learning',self.day,'dinner',fleet=root)
+            self.assertTrue(result['rows']['mt:1']['excluded'])

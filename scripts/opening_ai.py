@@ -16,7 +16,32 @@ def workday(d, calendar):
     return "班" in str(mark) if mark else d.weekday()<5
 
 
-def history(state, now, meal, observations=False, calendar=None, raised=None):
+def dinner_window(rows):
+    """Use that day's recorded plan, never today's store configuration."""
+    windows=set()
+    for row in rows:
+        msg=row.get('message','')
+        if '计划推广时段：北京时间' not in msg:
+            continue
+        for h,m,end_h,end_m in re.findall(r'(\d{2}):(\d{2})[–-](\d{2}):(\d{2})',msg):
+            start,end=int(h)*60+int(m),int(end_h)*60+int(end_m)
+            if 1020<=start<end<=1200:
+                windows.add((start,end))
+    if len(windows)>1:
+        return None
+    return next(iter(windows),(1020,1200))
+
+
+def suspect_dinner(row, minute):
+    if row.get('uncertainDinner'):
+        return True
+    # Older logs lack the flag. Do not infer whether a jump was delayed or real.
+    base,actual,target=(row.get(k) for k in ('mealBase','actual','expected'))
+    return (0<=minute<=15 and all(type(x) is int for x in (base,actual,target))
+            and target>=base and actual-target>=1000 and actual-base>=2*(target-base))
+
+
+def history(state, now, meal, observations=False, calendar=None, raised=None, tag=None):
     calendar=calendar or {}
     start = 630 if meal=="lunch" else 1020
     dates = [(now.date()-timedelta(days=n)) for n in range(1,29)]
@@ -35,16 +60,27 @@ def history(state, now, meal, observations=False, calendar=None, raised=None):
         dt = datetime.fromtimestamp(r["at"]/1000)
         minute = dt.hour*60+dt.minute-start
         day = dt.date().isoformat()
-        if day not in days or (not observations and day not in opened) or not 0<=minute<=40:
+        if day not in days or (not observations and day not in opened) or not 0<=minute<(180 if meal=="dinner" else 41):
             continue
         if all(type(r.get(k)) is int for k in ("expected","actual","before")):
-            days[day].append((minute,r["expected"],r["actual"],r["before"]))
+            days[day].append((minute,r))
     records = []
     for n,d in enumerate(dates,1):
         key = d.isoformat()
         if key not in opened and not (observations and days[key]):
             continue
-        points = sorted(days[key])
+        rows = days[key]
+        offset,end = 0,41
+        if meal=="dinner" and tag=="el":
+            window=dinner_window(r for _,r in rows)
+            if window is None:
+                rows=[]
+            else:
+                offset,end=window[0]-start,window[1]-start
+        if meal=="dinner" and tag=="mt" and any(suspect_dinner(r,m) for m,r in rows):
+            rows=[]
+        points=sorted((m-offset,r["expected"],r["actual"],r["before"]) for m,r in rows
+                      if offset<=m<end and m-offset<=40)
         pace = None
         typical = None
         if points:
@@ -68,7 +104,7 @@ def history(state, now, meal, observations=False, calendar=None, raised=None):
     return records
 
 
-def rapid_cap_count(state, now, meal, recent):
+def rapid_cap_count(state, now, meal, recent, tag=None):
     # Require a real opening, an early observed ceiling, and late underdelivery.
     start, duration = (630,120) if meal=="lunch" else (1020,180)
     days = {now.date()-timedelta(days=r[0]):[] for r in recent if r[4] and r[1] is not None}
@@ -78,11 +114,17 @@ def rapid_cap_count(state, now, meal, recent):
         t = datetime.fromtimestamp(row["at"]/1000)
         m = t.hour*60+t.minute-start
         if t.date() in days and 0<=m<duration and all(type(row.get(k)) is int for k in ("before","expected","actual")):
-            days[t.date()].append((m,row["before"],row["expected"],row["actual"]))
+            days[t.date()].append((m,row))
     count = 0
-    for points in days.values():
-        points.sort()
-        if not points or points[0][0]>12 or points[-1][0]<duration-12:
+    for rows in days.values():
+        offset,stop=0,duration
+        if tag=="el" and meal=="dinner":
+            window=dinner_window(r for _,r in rows)
+            if window is None:
+                continue
+            offset,stop=window[0]-start,window[1]-start
+        points=sorted((m-offset,r["before"],r["expected"],r["actual"]) for m,r in rows if offset<=m<stop)
+        if not points or points[0][0]>12 or points[-1][0]<stop-offset-12:
             continue
         _,_,base,spent = points[0] if meal=="dinner" else (0,0,0,0)
         _,bid,target,actual = points[-1]
@@ -160,10 +202,10 @@ def prepare(now,meal,data):
         folder = ai.FLEET if tag=="mt" else ai.BASE/"xiong-eleme-fleet"
         state=ai.meal.load(folder/f"state-{ident}.json")
         raised=set()
-        records = [r for r in history(state,now,meal,calendar=calendar,raised=raised) if r[4]]
+        records = [r for r in history(state,now,meal,calendar=calendar,raised=raised,tag=tag) if r[4]]
         # The observed bid before an edit and reported consumption are real even in
         # preview rounds. Never use the simulated "after" field as an opening price.
-        observed = [r for r in history(state,now,meal,observations=True,calendar=calendar) if r[4]]
+        observed = [r for r in history(state,now,meal,observations=True,calendar=calendar,tag=tag) if r[4]]
         confirmed = sum(r[2] is not None for r in records)
         base = records[0][1] if records else 50
         snap=state.get("lastSnapshot") or {}
@@ -180,7 +222,7 @@ def prepare(now,meal,data):
         inputs[key] = [tag,base,records[0] if records and records[0][0]==1 else None,
                        len(speeds),round(median(speeds),2) if speeds else None,
                        [r[3] for r in recent],None,None,confirmed,
-                       [[r[1],r[2],r[3]] for r in recent],rapid_cap_count(state,now,meal,recent) if confirmed>=3 else 0,learned.get(key) if confirmed>=3 and workday(now.date(),calendar)==workday(now.date()-timedelta(days=1),calendar) else None,
+                       [[r[1],r[2],r[3]] for r in recent],rapid_cap_count(state,now,meal,recent,tag) if confirmed>=3 else 0,learned.get(key) if confirmed>=3 and any(r[0]==1 for r in recent) and workday(now.date(),calendar)==workday(now.date()-timedelta(days=1),calendar) else None,
                        floor,any(r[0] in raised and r[2]>1 for r in recent),
                        slow_openings(state,now,meal,recent,base) if tag=='mt' and confirmed>=3 else 0]
     return inputs

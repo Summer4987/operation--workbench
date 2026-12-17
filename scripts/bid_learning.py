@@ -173,6 +173,18 @@ def archive(folder,day,meal,live=False,base=ai.BASE,fleet=ai.FLEET):
         tag,ident=key.split(':')
         excluded=bool(r.get('fundsExhausted') or key in balance.get('empty',[]) or not r.get('points'))
         state=load((fleet if tag=='mt' else base/'xiong-eleme-fleet')/('state-'+ident+'.json'))
+        if meal=='dinner' and tag=='mt':
+            if __package__:
+                from .opening_ai import suspect_dinner
+            else:
+                from opening_ai import suspect_dinner
+            for row in state.get('logs',[]):
+                if row.get('type')!='decision' or row.get('simulation') is not False:
+                    continue
+                dt=datetime.fromtimestamp(row['at']/1000)
+                if dt.date()==day and dt.hour>=17 and suspect_dinner(row,dt.hour*60+dt.minute-1020):
+                    excluded=True
+                    break
         events=[] if excluded else outcomes(state.get('logs',[]),day,meal)
         h=history[key]
         if (day.weekday()<5)==((day+timedelta(days=1)).weekday()<5):

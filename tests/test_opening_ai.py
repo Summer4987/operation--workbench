@@ -77,3 +77,29 @@ class Opening(unittest.TestCase):
             self.assertEqual(o.plan(self.now,'lunch',data,False)['rows']['mt:1']['bid'],40)
         with patch.object(o.ai,'invoke',return_value='{}'):
             self.assertEqual(o.plan(self.now,'lunch',data,False)['rows']['mt:1']['bid'],30)
+
+class DinnerEvidence(unittest.TestCase):
+    now = datetime(2026,12,18,16,18)
+
+    def sample(self, minute, actual, expected, **extra):
+        at = datetime(2026,12,17,17).timestamp()+minute*60
+        return dict(type="decision",at=int(at*1000),before=40,simulation=False,
+                    actual=actual,expected=expected,**extra)
+
+    def state(self, rows):
+        return dict(openingBids={"s|2026-12-17|dinner":dict(at=1,bid=40)},logs=rows)
+
+    def test_use_recorded_window_and_ignore_prelaunch(self):
+        msg="当前为非推广时段；计划推广时段：北京时间 10:30–12:30、17:30–19:30。"
+        rows=[self.sample(m,9000,9000,message=msg) for m in range(0,30,3)]
+        rows.extend(self.sample(m,9100+20*(m-30),9000+40*(m-30)) for m in range(30,72,3))
+        self.assertEqual(o.history(self.state(rows),self.now,"dinner",tag="el")[0][2],.5)
+        self.assertIsNone(o.history(self.state(rows[:13]),self.now,"dinner",tag="el")[0][2])
+
+    def test_no_anomaly_leak_to_fallback(self):
+        rows=[self.sample(3,12867,12531,mealBase=12381),self.sample(10,15773,12881,mealBase=12381),
+              self.sample(17,16401,13231,mealBase=12381)]
+        for observed in [False,True]:
+            self.assertEqual(o.history(self.state(rows),self.now,"dinner",observed,tag="mt")[0][1:4],[40,None,None])
+        rows[-1]['uncertainDinner']=True
+        self.assertIsNone(o.history(self.state(rows[::2]),self.now,"dinner",tag="mt")[0][2])
