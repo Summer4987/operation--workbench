@@ -537,7 +537,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.wait_for_selector('.watch-card.is-closed:has-text("测试结案")')
     # Verify unified approval queue creation & owner approval in browser
     page.locator('#business .plat-tabs button:has-text("审批执行")').click()
-    page.wait_for_selector('#business h2:has-text("统一审批与受控执行队列")')
+    page.wait_for_selector('#business h2:has-text("统一审批与 AI 自动执行队列")')
     click('＋ 新建受控审批单')
     page.locator('#fbody [name=kind]').select_option('activity_adjust')
     page.locator('#fbody [name=scope]').select_option('清河')

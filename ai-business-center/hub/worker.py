@@ -70,6 +70,9 @@ def work(db,force=False):
         import approvals
         investigate.process(db,hub,PRODUCTION,longxia_advisor,lambda text:investigate.send_live(PRODUCTION,text))
         watches.process_pending(db,hub,PRODUCTION,longxia_advisor)
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            approvals.sync_unreplied_reviews(db,hub,PRODUCTION,hub.now())
         approvals.process_queue(db,hub,PRODUCTION)
         team.backfill(db,hub,PRODUCTION,longxia_advisor)
         return

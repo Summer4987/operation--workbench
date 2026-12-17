@@ -1630,6 +1630,8 @@ def main() -> int:
     parser.add_argument("--stores", default="", help="只执行指定门店关键词，逗号分隔，例如：第3档口,川湘府")
     parser.add_argument("--preflight", action="store_true", help="正式提交前只读预检：打开点金页、预算弹窗和输入框，但不保存。")
     parser.add_argument("--preflight-result-output", default="", help="把预检通过/失败门店写入指定 JSON，供整批任务隔离失败门店。")
+    parser.add_argument("--override-budget", type=int, default=0, help="受控单店临时预算覆盖（元，50~500），仅限 --stores 精确匹配唯一1店，不修改模板配置。")
+    parser.add_argument("--result-json", default="", help="可选：把本次执行结果写入指定 JSON 文件供受控执行器精确读取。")
     args = parser.parse_args()
     os.environ["MEITUAN_ACCOUNT_PRIORITY"] = "budget"
     period = resolve_period(args.period)
@@ -1646,6 +1648,12 @@ def main() -> int:
         ]
         if not tasks:
             raise RuntimeError(f"没有匹配到指定门店：{args.stores}")
+    if args.override_budget:
+        if not (50 <= args.override_budget <= 500):
+            raise RuntimeError(f"--override-budget 超出 50~500 元安全范围：{args.override_budget}")
+        if not args.stores.strip() or len(tasks) != 1:
+            raise RuntimeError(f"--override-budget 仅允许在 --stores 精确匹配唯一 1 家门店时使用（当前匹配 {len(tasks)} 家）")
+        tasks[0] = dict(tasks[0], targetBudget=args.override_budget)
     if args.limit != "all":
         try:
             limit = int(args.limit)
@@ -1728,6 +1736,8 @@ def main() -> int:
                     pass
 
     write_run_log(output, period, args.period, args.mode, results, partial=False, preflight=args.preflight)
+    if args.result_json:
+        write_run_log(Path(args.result_json).expanduser(), period, args.period, args.mode, results, partial=False, preflight=args.preflight)
     if args.preflight_result_output:
         write_preflight_result(Path(args.preflight_result_output).expanduser(), period, results)
     ok_count = sum(1 for item in results if item.get("ok"))

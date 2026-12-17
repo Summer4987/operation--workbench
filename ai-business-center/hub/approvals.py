@@ -26,37 +26,29 @@ MAX_ITEMS = 120
 EXPIRE_HOURS = 24
 
 KINDS = {
-    'budget_retry': {
-        'label': '推广预算失败补跑',
-        'risk': '低',
-        'watchDays': 1,
-        'category': 'promo',
-        'autoExecute': True,
-        'summary': '按当日原模板目标值补跑失败门店并回读校验，不修改预算金额。',
-    },
     'budget_adjust': {
-        'label': '单店推广预算临时调整',
+        'label': '单店推广预算调整',
         'risk': '中',
         'watchDays': 7,
         'category': 'promo',
         'autoExecute': True,
-        'summary': '调整单店餐段预算并自动回读确认，留存原预算用于一键回滚。',
-    },
-    'review_reply': {
-        'label': '差评回复 / 申诉提交',
-        'risk': '低',
-        'watchDays': 3,
-        'category': 'review',
-        'autoExecute': True,
-        'summary': '老板审核文案后受控提交并回读确认，同时同步已回复台账。',
+        'summary': '批准后 Mac mini 自动在美团或淘宝闪购修改该门店预算并回读确认，不改每日模板，支持一键回滚。',
     },
     'activity_adjust': {
-        'label': '门店活动 / 券后价调整',
+        'label': '门店活动调整（白名单三类）',
         'risk': '高',
         'watchDays': 7,
         'category': 'activity',
         'autoExecute': True,
-        'summary': '在硬补贴红线内调整门店活动配置，落位后回读快照并开启 7 天监测观察。',
+        'summary': '仅限门店新客立减、减配送费、神券/追加补贴（单次 ≤ ±2 元），批准后自动修改并回读确认，开启 7 天观察。',
+    },
+    'review_reply': {
+        'label': '差评自动回复',
+        'risk': '低',
+        'watchDays': 3,
+        'category': 'review',
+        'autoExecute': True,
+        'summary': '自动拉取未回复差评并起草文案；你批准后 Mac mini 按唯一评价 ID 自动提交并回读确认。',
     },
 }
 
@@ -156,18 +148,12 @@ def expire_stale(items, stamp):
 
 def _validate_proposal(root, b, h, today):
     kind = h.field(b, 'kind', 30)
-    h.require(kind in KINDS, '不支持的执行类型')
+    h.require(kind in KINDS, '不支持的执行类型（仅支持单店预算调整、白名单三类活动调整、差评自动回复）')
     meta = KINDS[kind]
     scope = h.field(b, 'scope', 80)
-    if kind == 'budget_retry' and scope == '全品牌':
-        pass
-    else:
-        h.require(scope in ix.STORES, '请选择有效门店')
+    h.require(scope in ix.STORES, '请选择有效门店')
     platform = h.field(b, 'platform', 20)
-    if kind == 'budget_retry':
-        h.require(platform in (*ix.PLATFORMS, '双平台'), '请选择有效平台')
-    else:
-        h.require(platform in ix.PLATFORMS, '请选择美团或淘宝闪购')
+    h.require(platform in ix.PLATFORMS, '请选择美团或淘宝闪购')
 
     reason = h.field(b, 'reason', 600)
     h.require(not PRIVATE_RE.search(reason), '原因说明不能包含链接、隐私或凭证')
@@ -177,42 +163,7 @@ def _validate_proposal(root, b, h, today):
     after = {}
     rollback = {}
 
-    if kind == 'budget_retry':
-        period = h.field(b, 'period', 10)
-        h.require(period in ('午餐', '晚餐'), '餐段必须为午餐或晚餐')
-        result_doc = ix.load(root / f'outputs/promo_budget_result/latest_{period}.json')
-        failed_map = {}
-        if result_doc and str(result_doc.get('generated_at', '')).startswith(today):
-            for p_label, p_key in (('美团', 'meituan'), ('淘宝闪购', 'eleme')):
-                if platform not in ('双平台', p_label):
-                    continue
-                p_data = (result_doc.get('platforms') or {}).get(p_key) or {}
-                unverified = {
-                    item.get('store') for item in (p_data.get('failure_details') or [])
-                    if item.get('failure_type') == 'budget_unverified'
-                }
-                failed = [s for s in (p_data.get('failed_stores') or []) if s and s not in unverified]
-                if scope != '全品牌':
-                    failed = [s for s in failed if _clean_store(s) == scope]
-                if failed:
-                    failed_map[p_label] = failed
-        req_stores = [s.strip() for s in str(b.get('stores') or '').split(',') if s.strip()]
-        if not failed_map and req_stores:
-            failed_map[platform if platform != '双平台' else '美团'] = req_stores
-        h.require(bool(failed_map) or b.get('allowEmptyCheck'), f'今日{period}暂无可补跑的已确认失败门店（待核实保存项受保护不自动补跑）')
-        params = {'period': period, 'platform': platform, 'failedMap': failed_map}
-        before = {'period': period, 'failedStores': failed_map}
-        after = {'period': period, 'action': '按当日原模板目标值补跑并逐店回读校验'}
-        diff_summary = f"{period}推广预算失败补跑（{platform}：" + ('；'.join(f"{k} {','.join(v)}" for k, v in failed_map.items()) or '按当日失败清单') + '）'
-        title = f"{platform} · {period}预算失败补跑"
-        guardrails = [
-            '仅补跑失败门店，按配置跳过与待核实保存项自动排除',
-            '复用 scripts/rerun_failed_budget.zsh 时间窗、每日单次与回读锁',
-            '预算是覆盖设定而非累加，不重复增加花费',
-        ]
-        rollback = {'supported': False, 'note': '补跑仅恢复当日既定模板预算，无需反向回滚'}
-
-    elif kind == 'budget_adjust':
+    if kind == 'budget_adjust':
         period = h.field(b, 'period', 10)
         h.require(period in ('午餐', '晚餐'), '餐段必须为午餐或晚餐')
         try:
@@ -263,23 +214,31 @@ def _validate_proposal(root, b, h, today):
         date.fromisoformat(review_day)
         mode = (b.get('actionMode') or '回复差评').strip()
         h.require(mode in ('回复差评', '提交申诉'), '处理方式仅限回复差评或提交申诉')
-        reply_text = h.field(b, 'replyText', 300)
-        h.require(15 <= len(reply_text) <= 300, '回复/申诉正文须在 15～300 字之间')
+        reply_text = h.field(b, 'replyText', 200)
+        h.require(15 <= len(reply_text) <= 200, '回复/申诉正文须在 15～200 字之间（兼容双平台字数上限）')
         h.require(not PRIVATE_RE.search(reply_text), '正文包含手机号、链接或隐私凭据，已拦截')
         h.require(not UNSAFE_PROMISE_RE.search(reply_text), '正文包含私下加微信、转账或现金赔偿承诺，已拦截')
         review_summary = str(b.get('reviewSummary') or '').strip()[:200]
         h.require(not PRIVATE_RE.search(review_summary), '评价摘要不能包含顾客隐私信息')
-        params = {'reviewDay': review_day, 'actionMode': mode, 'replyText': reply_text, 'reviewSummary': review_summary}
-        before = {'reviewDay': review_day, 'status': '待回复/待申诉', 'summary': review_summary}
+        review_id = str(b.get('reviewId') or '').strip()[:40]
+        store_id = str(b.get('storeId') or '').strip()[:40]
+        source_account = str(b.get('sourceAccount') or '').strip()[:40]
+        rating = b.get('rating')
+        params = {
+            'reviewDay': review_day, 'actionMode': mode, 'replyText': reply_text,
+            'reviewSummary': review_summary, 'reviewId': review_id,
+            'storeId': store_id, 'sourceAccount': source_account, 'rating': rating,
+        }
+        before = {'reviewDay': review_day, 'reviewId': review_id, 'rating': rating, 'status': '未回复', 'summary': review_summary}
         after = {'actionMode': mode, 'replyText': reply_text}
-        diff_summary = f"{scope}{platform}（{review_day}）{mode}：{reply_text[:48]}{'…' if len(reply_text) > 48 else ''}"
-        title = f"{platform} · {review_day} {mode}"
+        diff_summary = f"{scope}{platform}（{review_day}{' · ' + str(rating) + '星' if rating else ''}）{mode}：{reply_text[:48]}{'…' if len(reply_text) > 48 else ''}"
+        title = f"{platform} · {review_day} {mode}" + (f"（{review_id[-4:]}）" if review_id else '')
         guardrails = [
-            f'字数 {len(reply_text)} 字（15～300 字合规），零资金变动风险',
+            f'字数 {len(reply_text)} 字（15～200 字双平台合规），零资金变动风险',
             '已通过隐私/电话/私下转账与现金赔偿承诺敏感词拦截',
-            '提交后自动回读页面状态并同步写入已回复台账',
+            '已绑定唯一评价编号' + (f' {review_id}' if review_id else '（提交前按日期门店核对）') + '，提交后回读确认已回复并记入台账',
         ]
-        rollback = {'supported': False, 'note': '平台评价回复/申诉提交后不可撤回，批准前请核对正文'}
+        rollback = {'supported': False, 'note': '平台评价回复提交后不可撤回，批准前请核对正文'}
 
     elif kind == 'activity_adjust':
         act_type = h.field(b, 'activityType', 20)
@@ -433,6 +392,11 @@ def action(db, b, h, owner, root):
     if op == '审批列表':
         return view(db, stamp)
 
+    if op == '同步待回复差评':
+        h.require(owner, '仅限老板操作')
+        added = sync_unreplied_reviews(db, h, root, stamp)
+        return dict(added=added, **view(db, stamp))
+
     if op == '提交审批':
         proposal = _validate_proposal(root, b, h, today)
         proposer = '老板' if owner else h.field(b, 'actor', 60)
@@ -481,8 +445,8 @@ def action(db, b, h, owner, root):
         h.require(not item.get('expiresAt') or stamp <= item['expiresAt'], '该审批单已超过 24 小时过期，请重新发起')
         h.require(b.get('fingerprint') == item['fingerprint'], '审批单内容已变更，请刷新后核对再批准')
         if item['kind'] == 'review_reply' and b.get('replyText') and b['replyText'].strip() != item['params'].get('replyText'):
-            new_text = h.field(b, 'replyText', 300)
-            h.require(15 <= len(new_text) <= 300, '回复/申诉正文须在 15～300 字之间')
+            new_text = h.field(b, 'replyText', 200)
+            h.require(15 <= len(new_text) <= 200, '回复/申诉正文须在 15～200 字之间')
             h.require(not PRIVATE_RE.search(new_text), '正文包含隐私凭据，已拦截')
             h.require(not UNSAFE_PROMISE_RE.search(new_text), '正文包含不安全承诺，已拦截')
             item['params']['replyText'] = new_text
@@ -662,6 +626,96 @@ def _extract_num_pair(text):
     if m:
         return float(m.group(1)), float(m.group(2))
     return None, None
+
+
+def _draft_review_reply(store, content, rating):
+    """Generate a sincere, policy-safe reply draft (<=160 chars, no phone/WeChat/cash promises)."""
+    text = str(content or '')
+    if any(k in text for k in ('筷子', '勺子', '餐具', '漏放', '没给', '少放', '忘放')):
+        body = '非常抱歉给您带来糟糕的用餐体验！漏放餐具/配品是我们的打包疏漏，门店已立即复盘出餐核对流程，要求每单双人复核后再封口。您的反馈我们记在心里，期待下次为您弥补这份遗憾。'
+    elif any(k in text for k in ('凉了', '冷掉', '超时', '慢', '太久', '等了')):
+        body = '非常抱歉让您久等且餐品变凉，影响了用餐体验！门店已立即排查出餐与骑手取餐衔接，高峰期加强保温打包与出餐提速。感谢您的真实反馈，我们会认真改进，期待下次给您热乎满意的餐品。'
+    elif any(k in text for k in ('咬不动', '老', '柴', '碎', '面', '腥', '不新鲜', '僵尸', '难吃', '太咸', '太淡', '没味道', '洋葱')):
+        body = '非常抱歉这次的菜品口感与调味没有让您满意！门店已第一时间把您的反馈同步给后厨团队，逐项复查食材品质、火候与配料比例并严格品控。感谢您直言不讳的建议，我们会持续优化出品。'
+    elif any(k in text for k in ('量小', '太少', '分量', '缩水', '贵', '不值')):
+        body = '非常抱歉这次的餐品份量与体验未达到您的预期！门店已立即复核出餐称重标准与配菜比例，确保每份餐品足量呈现。感谢您的监督与指正，我们会认真落实改进。'
+    else:
+        star = f'{int(round(float(rating)))}星' if rating else ''
+        body = f'非常抱歉给您带来不愉快的用餐体验（已收到您的{star}反馈）。门店已立即复盘本单出品与服务细节并落实整改，感谢您的批评指正，我们会加倍努力，期待下次能为您带来满意的餐品。'
+    return body[:180]
+
+
+def sync_unreplied_reviews(db, h, root, stamp):
+    """Auto-draft approval proposals for recent unreplied 1-3 star reviews from review_pages/latest.json."""
+    snap = ix.load(root / 'outputs/review_pages/latest.json')
+    if not snap or not isinstance(snap.get('scopes'), dict):
+        return 0
+    today = stamp[:10]
+    cutoff = ix.shift(today, -7)
+    items = load(db)
+    existing_ids = {
+        str((x.get('params') or {}).get('reviewId') or '')
+        for x in items
+        if x.get('kind') == 'review_reply' and (x.get('params') or {}).get('reviewId')
+    }
+    # Also respect manual reply ledger
+    ledger = ix.load(root / 'data/review_reply_records.json')
+    replied_keys = {
+        (_clean_store(r.get('store')), str(r.get('date') or ''), str(r.get('platform') or ''))
+        for r in (ledger.get('records') or [])
+        if r.get('status') == 'replied'
+    }
+    added = 0
+    # Prefer single-store direct accounts over HQ duplicates by iterating single first
+    ordered_scopes = sorted(
+        (snap.get('scopes') or {}).values(),
+        key=lambda sc: 0 if sc.get('account_type') == 'single' else 1,
+    )
+    for sc in ordered_scopes:
+        if sc.get('reviews_status') != 'ready':
+            continue
+        for rec in sc.get('records') or []:
+            rid = str(rec.get('review_id') or '').strip()
+            if not rid or rid in existing_ids:
+                continue
+            if rec.get('replied') or not rec.get('negative'):
+                continue
+            rday = str(rec.get('date') or '')[:10]
+            if not rday or rday < cutoff:
+                continue
+            store = _clean_store(rec.get('store'))
+            if store not in ix.STORES:
+                continue
+            plat = '淘宝闪购' if '饿' in str(rec.get('platform', '')) or '淘宝' in str(rec.get('platform', '')) else '美团'
+            if (store, rday, plat) in replied_keys:
+                continue
+            raw_content = str(rec.get('content') or '').strip()
+            clean_summary = PRIVATE_RE.sub('[已脱敏]', raw_content)[:140] or '（顾客未留文字，仅打低星）'
+            draft = _draft_review_reply(store, raw_content, rec.get('rating'))
+            try:
+                action(db, {
+                    'action': '提交审批',
+                    'actor': 'AI差评助手',
+                    'kind': 'review_reply',
+                    'scope': store,
+                    'platform': plat,
+                    'reviewDay': rday,
+                    'actionMode': '回复差评',
+                    'reviewId': rid,
+                    'storeId': str(rec.get('store_id') or ''),
+                    'sourceAccount': str(rec.get('source_account') or ''),
+                    'rating': rec.get('rating'),
+                    'reviewSummary': clean_summary,
+                    'replyText': draft,
+                    'reason': f"自动检出未回复低星评价（{rday} · {rec.get('rating')}星）：{clean_summary[:80]}",
+                }, h, owner=False, root=root)
+                existing_ids.add(rid)
+                added += 1
+                if added >= 8:
+                    return added
+            except ValueError:
+                continue
+    return added
 
 
 def suggest_from_task(root, task, today):

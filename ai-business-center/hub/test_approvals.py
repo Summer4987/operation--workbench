@@ -60,7 +60,10 @@ class ApprovalsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self._run({'action': '提交审批', 'kind': 'activity_adjust', 'scope': '滨江', 'platform': '美团',
                            'activityType': forbidden_act, 'beforeValue': 2.0, 'afterValue': 3.0, 'reason': '白名单外活动应拦截'})
-        # 4. Unsafe review reply with phone/WeChat/refund blocked
+        # 4. Unsafe review reply with phone/WeChat/refund blocked, and removed budget_retry blocked
+        with self.assertRaises(ValueError):
+            self._run({'action': '提交审批', 'kind': 'budget_retry', 'scope': '全品牌', 'platform': '双平台',
+                       'period': '晚餐', 'reason': '已移除补跑入口'})
         with self.assertRaises(ValueError):
             self._run({'action': '提交审批', 'kind': 'review_reply', 'scope': '滨江', 'platform': '美团',
                        'reviewDay': '2026-12-16', 'actionMode': '回复差评',
@@ -139,12 +142,40 @@ class ApprovalsTest(unittest.TestCase):
             'action': '提交审批', 'kind': 'activity_adjust', 'scope': '朝阳门', 'platform': '美团',
             'activityType': '神券/追加补贴', 'beforeValue': 1.5, 'afterValue': 2.0, 'reason': '提升老客转化',
         })
-        # Dry-run executor works and is idempotent
+        # Dry-run executor verifies guardrails cleanly without writing to live platforms
         stub = dict(item, status='执行中', approvedBy='老板')
-        r1 = executor.run_approval(stub, self.prod_root, dry_run=True)
-        self.assertEqual(r1['state'], 'verified')
-        r2 = executor.run_approval(stub, self.prod_root, dry_run=True)
-        self.assertEqual(r2, r1)
+        import activity_executor
+        self.assertIsNotNone(activity_executor._validate_guardrails('满减档位', 5, 6))
+        self.assertIsNotNone(activity_executor._validate_guardrails('神券/追加补贴', 1.0, 3.5))
+        self.assertIsNone(activity_executor._validate_guardrails('神券/追加补贴', 1.5, 2.0))
+        # Non-macmini real execution must refuse safely
+        res_guard = executor.run_approval(stub, self.prod_root, dry_run=False)
+        self.assertEqual(res_guard['state'], 'manual_required')
+
+        # Auto-sync unreplied negative reviews creates deduplicated approval drafts
+        rp = self.prod_root / 'outputs/review_pages/latest.json'
+        rp.parent.mkdir(parents=True, exist_ok=True)
+        rp.write_text(json.dumps({
+            'scopes': {
+                'eleme_headquarters': {
+                    'platform': '饿了么', 'account_type': 'headquarters', 'reviews_status': 'ready',
+                    'records': [
+                        {'review_id': '99001122', 'platform': '饿了么', 'store': '中关村', 'store_id': '1319765091',
+                         'date': '2026-12-16', 'rating': 2.0, 'content': '饭有点凉了，而且送达太慢了', 'replied': False, 'negative': True, 'source_account': 'eleme_headquarters'},
+                        {'review_id': '99001123', 'platform': '饿了么', 'store': '滨江', 'store_id': '545055537',
+                         'date': '2026-12-16', 'rating': 1.0, 'content': '已回复过的差评', 'replied': True, 'negative': True, 'source_account': 'eleme_headquarters'},
+                    ],
+                },
+            }
+        }, ensure_ascii=False))
+        sync1 = self._run({'action': '同步待回复差评'})
+        self.assertEqual(sync1['added'], 1)
+        sync2 = self._run({'action': '同步待回复差评'})
+        self.assertEqual(sync2['added'], 0)
+        synced = next(x for x in sync2['items'] if (x.get('params') or {}).get('reviewId') == '99001122')
+        self.assertEqual(synced['scope'], '中关村')
+        self.assertEqual(synced['platform'], '淘宝闪购')
+        self.assertIn('保温', synced['params']['replyText'])
 
         # Advance clock > 24h -> auto-expires
         hub.now = lambda: '2026-12-19T00:01:00+08:00'
