@@ -176,7 +176,7 @@ def action(db,b,h,owner,root):
             a=alert(board,b,h)
         mode=field(b,'mode')
         require(mode in ('诊断','复核'),'请选择分析类型')
-        require(sum(j['day']==today for j in jobs)<6,'今天已安排六次分析')
+        require(sum(j['day']==today and j.get('task')!='老板追问' for j in jobs)<6,'今天已安排六次分析')
         ref=a['store']+' · '+a['platform']+' · '+a['title']
         require(not any(j['ref']==ref and j['day']==today and j['task']==mode for j in jobs),'本日该项已安排')
         channel=next(c for p in board['profiles'] if p['store']==a['store'] for c in p['channels'] if c['name']==a['platform'])

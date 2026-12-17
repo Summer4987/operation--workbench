@@ -115,6 +115,7 @@ def _parse_proof_channels(detail):
 
 def _structured_brief(front,detail):
     if any(k in front for k in (
+            '核心回答：','数据拆解：','可行方案：',
             '大盘情况：','问题判断：','病灶在哪：','明确行动建议：',
             '推广排查结论：','分餐段执行：','推广效率对比：',
             '活动核查结论：','活动配置与变化：',

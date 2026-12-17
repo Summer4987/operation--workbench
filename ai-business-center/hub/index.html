@@ -180,7 +180,7 @@ const words={待领取:'待安排',待接手:'等人接手',进行中:'正在处
 const say=k=>words[k]||k
 function renderBrief(parent,text){
  const blocks=String(text||'').split(/\n\n+/).map(s=>s.trim()).filter(Boolean)
- const tagRe=/^(大盘情况|病灶在哪|锁定到具体菜和时段|明确行动建议|问题判断|推广情况|推广排查结论|分餐段执行|推广效率对比|活动核查结论|活动配置与变化|趋势结论|逐日明细|客单排查|差评核查|菜品与时段)：([\s\S]*)$/
+ const tagRe=/^(核心回答|数据拆解|可行方案|大盘情况|病灶在哪|锁定到具体菜和时段|明确行动建议|问题判断|推广情况|推广排查结论|分餐段执行|推广效率对比|活动核查结论|活动配置与变化|趋势结论|逐日明细|客单排查|差评核查|菜品与时段)：([\s\S]*)$/
  if(!blocks.some(x=>tagRe.test(x))){node(parent,'pre',text);return}
  const card=node(parent,'div','','brief-card')
  for(const block of blocks){
@@ -563,7 +563,7 @@ function renderChatTask(d,history,packet,brief){
   const bubble=node(msg,'div','','chat-bubble')
   const p=node(bubble,'div','','chat-composer-wait-main')
   node(p,'span','','chat-dot')
-  p.append(document.createTextNode('AI 正在查美团和淘宝闪购的日报，查完会自动显示在这里。'))
+  p.append(document.createTextNode('AI 正在结合门店实盘数据思考回复，通常 20~60 秒内会自动显示在这里。'))
  }else if(r.status==='进行中'){
   const sys=node(thread,'div','','chat-sys')
   sys.textContent=`${r.holder==='老板'?'你':r.holder} 于 ${fmtMdHm(r.time)} 接手，正在处理中`

@@ -78,7 +78,7 @@ ROLE_CHECKS={
 def model_checks(db,h,items,ai,provider='Codex',roles=False):
     jobs=center.read(db,'jobs',[])
     today=h.now()[:10]
-    if not ai or sum(j['day']==today for j in jobs)>=6:
+    if not ai or sum(j['day']==today and j.get('task')!='老板追问' for j in jobs)>=6:
         return {}
     key=('巡检 · ' if provider=='Codex' else '团队复核 · ')+','.join(t['id'] for t,_ in items)
     if roles:
@@ -90,7 +90,7 @@ def model_checks(db,h,items,ai,provider='Codex',roles=False):
     with db:
         db.execute('BEGIN IMMEDIATE')
         jobs=center.read(db,'jobs',[])
-        if sum(j['day']==today for j in jobs)>=6 or any(j['ref']==key for j in jobs):
+        if sum(j['day']==today and j.get('task')!='老板追问' for j in jobs)>=6 or any(j['ref']==key for j in jobs):
             return {}
         center.write(db,'jobs',[job]+jobs)
     ai.usage_sink=[]
@@ -187,11 +187,20 @@ def correct(db,h,root,key,rev,ai=None):
 
 
 def respond(db,h,t,root,ai=None):
-    import followup
+    import followup,followup_ai
+    today=h.now()[:10]
     try:
         feedback_day=t.get('feedbackDay') or next(r['time'][:10] for r in h.history(db,t['id']) if r['action']=='退回')
-        result,reason=followup.answer(root,dict(t,feedbackDay=feedback_day),h.now()[:10],
-                                      lambda facts:review_roles(db,h,t,ai,facts))
+        task_with_day=dict(t,feedbackDay=feedback_day)
+        mode,payload=followup_ai.answer(db,h,root,task_with_day,today,ai)
+        if mode=='ok':
+            result,reason=payload,None
+        elif mode=='blocked':
+            result,reason=None,payload
+        else:
+            result,reason=followup.answer(root,task_with_day,today,None)
+            if result and ai and payload:
+                result=result+f'\n模型回落说明：{payload}，本次由本地规则引擎核查。'
     except (OSError,ValueError,KeyError,TypeError,StopIteration):
         result,reason=None,'本次未能读取可比日报，需核对数据后续办。'
     with db:

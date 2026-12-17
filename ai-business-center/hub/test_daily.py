@@ -293,6 +293,69 @@ class Daily(unittest.TestCase):
         self.assertEqual(center.read(self.db,'notices')[0]['status'],'发送待核实')
         self.assertNotIn('与模型复核',hub.latest(self.db)[0]['delivery'])
 
+    def test_followup_ai_engine_and_quota(self):
+        import followup_ai
+        prod=self.root.parent/'production'
+        investigate.process(self.db,hub,prod,None,lambda _:True)
+        t=hub.latest(self.db)[0]
+        today=hub.now()[:10]
+        # Fill up the 6/day scheduled-scan quota — boss follow-up must STILL work independently!
+        with self.db:
+            center.write(self.db,'jobs',[dict(id=f's{i}',ref=f'巡检{i}',day=today,task='自动调查',provider='Codex',status='已返回') for i in range(6)])
+
+        calls=[]
+        class MockAI:
+            usage_sink=[]
+            @staticmethod
+            def invoke(provider,prompt,timeout=90):
+                calls.append((provider,prompt))
+                if provider=='Codex' and len(calls)==2:
+                    raise RuntimeError('模拟 Codex 暂时超时')
+                return ('望京 · 老客转化方案 · 近7天\n\n'
+                        '核心回答：老客进店稳定但成交走弱，优先从复购券门槛与主力菜到手价切入。\n\n'
+                        '可行方案：\n1. 核对老客复购券与满减门槛，保持单次只调一项。\n2. 对比双平台同款主餐到手价，观察 7 天。\n\n'
+                        '明确行动建议：先查美团老客复购入口与券门槛，确认后观察 3 天。')
+
+        # 1. Primary Codex succeeds even when 6 scheduled jobs exist today
+        r1=hub.run(dict(action='退回',id=t['id'],rev=t['rev'],sha=t['sha'],note='老客转化走弱的现状有什么好的解决方案？'),self.root,True)
+        investigate.process(self.db,hub,prod,MockAI,lambda _:True)
+        a1=hub.history(self.db,t['id'])[0]
+        self.assertEqual(a1['status'],'待验收')
+        self.assertEqual(calls[0][0],'Codex')
+        self.assertIn('老客转化走弱的现状有什么好的解决方案？',calls[0][1])
+        self.assertIn('核心回答：',hub.tv.summary(a1))
+        self.assertIn('可行方案：',hub.tv.summary(a1))
+        self.assertIn('模型引擎：Codex（中档思考） · 今日追问配额 1/50',a1['delivery'])
+
+        # 2. Codex fails -> automatic failover to Antigravity
+        r2=hub.run(dict(action='退回',id=a1['id'],rev=a1['rev'],sha=a1['sha'],note='具体第一步先改哪个活动？'),self.root,True)
+        investigate.process(self.db,hub,prod,MockAI,lambda _:True)
+        a2=hub.history(self.db,t['id'])[0]
+        self.assertEqual(a2['status'],'待验收')
+        self.assertEqual([c[0] for c in calls[1:3]],['Codex','Antigravity'])
+        self.assertIn('模型引擎：Antigravity（Gemini 4 Neon） · 今日追问配额 2/50',a2['delivery'])
+        # Conversation history from round 1 must be passed into round 2 prompt
+        self.assertIn('老客进店稳定但成交走弱',calls[2][1])
+
+        # 3. Write action & sensitive info blocked BEFORE calling model
+        before_calls=len(calls)
+        r3=hub.run(dict(action='退回',id=a2['id'],rev=a2['rev'],sha=a2['sha'],note='帮我改价把主力菜降2元'),self.root,True)
+        investigate.process(self.db,hub,prod,MockAI,lambda _:True)
+        a3=hub.history(self.db,t['id'])[0]
+        self.assertEqual(a3['status'],'待接手')
+        self.assertIn('未执行',a3['progress'])
+        self.assertEqual(len(calls),before_calls)
+
+        # 4. Daily 50 follow-up quota reached -> graceful fallback to local followup.py
+        with self.db:
+            center.write(self.db,'jobs',[dict(id=f'f{i}',ref=f'追问{i}',day=today,task=followup_ai.FOLLOWUP_TASK,provider='Codex',status='已返回') for i in range(50)])
+        r4=hub.run(dict(action='退回',id=a3['id'],rev=a3['rev'],note='淘宝呢？只查美团？'),self.root,True)
+        investigate.process(self.db,hub,prod,MockAI,lambda _:True)
+        a4=hub.history(self.db,t['id'])[0]
+        self.assertEqual(a4['status'],'待验收')
+        self.assertEqual(len(calls),before_calls)
+        self.assertIn('今日模型追问配额已达上限（50/50）',a4['delivery'])
+
 
 if __name__=='__main__':
     unittest.main()
