@@ -77,7 +77,7 @@ def write(db, b, op, now, seen):
                    (gid,title,key,kind,store))
         if b.get('multiStore'):
             db.execute('insert into bot_multi values(?)',(gid,))
-        learning.switch(db,gid,learning.eligible(title,STORES) and not b.get('multiStore'))
+        learning.switch(db,gid,True)
         rev = 1
     else:
         gid = text(b,'id',24)
@@ -91,9 +91,6 @@ def write(db, b, op, now, seen):
         if op in ('暂停','归档'):
             learning.switch(db,gid,False)
         if op in ('开启静默学习','停止静默学习'):
-            title=db.execute('select title from bot_groups where id=?',(gid,)).fetchone()[0]
-            if op=='开启静默学习':
-                check(learning.eligible(title,STORES) and not db.execute('select 1 from bot_multi where gid=?',(gid,)).fetchone(), '多店群不参与学习')
             learning.switch(db,gid,op=='开启静默学习')
         elif op in ('暂停','恢复','允许记录','关闭记录','归档'):
             if op in ('暂停','恢复'):
@@ -144,13 +141,14 @@ def handle(db, root, b, now, owner):
     for i,title,key,kind,store,rev,paused,writable,archived in db.execute('select * from bot_groups order by rowid desc'):
         conflict=any(x['conflict'] and title_key(x['title'])==key for x in seen)
         state=db.execute('select enabled,last,processed from bot_learning where gid=?',(i,)).fetchone() or (0,'',0)
-        eligible=learning.eligible(title,STORES) and not db.execute('select 1 from bot_multi where gid=?',(i,)).fetchone()
-        groups.append(dict(learning=bool(state[0] and eligible and not (conflict or paused or archived)),
-                           eligible=eligible,last=state[1],processed=state[2],id=i,title=title,kind=kind,store=store,rev=rev,paused=paused,
+        single=learning.single_store(title,STORES) and not db.execute('select 1 from bot_multi where gid=?',(i,)).fetchone()
+        groups.append(dict(learning=bool(state[0] and not (conflict or paused or archived)),
+                           multi=not single,ai=db.execute('select at,outcome,n from bot_ai_status where gid=?',(i,)).fetchone(),last=state[1],processed=state[2],id=i,title=title,kind=kind,store=store,rev=rev,paused=paused,
                            writable=writable,archived=archived,conflict=conflict))
     check(not gid or any(g['id']==gid for g in groups),'没有该档案')
     auto=dict(db.execute('select note,created from bot_sources where gid=?',(gid,)))
-    notes=[dict(auto=auto.get(i,''),id=i,body=s,until=u,confirmed=c,updated=t,expired=bool(u and u<now[:10]))
+    model_ids={x[0] for x in db.execute('select note from bot_ai_notes join bot_notes on note=id where gid=?',(gid,))}
+    notes=[dict(model=i in model_ids,auto=auto.get(i,''),id=i,body=s,until=u,confirmed=c,updated=t,expired=bool(u and u<now[:10]))
            for i,s,u,c,t in db.execute('select id,body,until_day,confirmed,updated from bot_notes where gid=? order by updated desc',(gid,))]
     audit=[dict(op=o,time=t) for o,t in db.execute('select op,at from bot_audit where gid=? order by rev desc limit 30',(gid,))]
     return dict(groups=groups,selected=gid,notes=notes,audit=audit,seen=seen,stores=STORES,direct=sorted(DIRECT),kinds=KINDS)

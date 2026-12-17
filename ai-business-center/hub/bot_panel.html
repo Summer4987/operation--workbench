@@ -183,7 +183,7 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
 <ol>
 <li><b>找群。</b>把熊小小BOT拉进企微群后，点「刷新档案」和「群身份线索」。这里只列最近 30 天设备上报的群，没看到也可以手工登记。</li>
 <li><b>登记。</b>点「核对登记」或「＋ 登记群档案」，核对群全名，选择群类型。直营店和加盟店还要选所属门店，再点「保存档案」。同名、改名先核实，不沿用旧记忆。</li>
-<li><b>静默学习。</b>新登记的单群默认开启，请先告知群成员并获得授权。完整群名必须一致，同名无法区分。多店群请勾选排除。首次上报或消息不连续时只建立基线，之后在本机提取新消息中的经营事项。长期摘要自动保存，待确认不等于事实，未命中规则的内容不会记录。</li>
+<li><b>静默学习。</b>新登记的所有群默认开启，请先告知群成员并获得授权。完整群名必须一致，同名无法区分。多店群请勾选标识，记忆按群保存。首次上报或消息不连续时只建立基线，之后将同群脱敏文字交给 DeepSeek 判断，最多 8 条前文和 12 条新增。短期上下文在本机约两小时后清理。长期摘要自动保存，供老板核对。</li>
 <li><b>记一件事。</b>选中档案，点「允许记录」→「添加记忆」，填写脱敏事实，可选有效期。例如“门店反馈附近施工，预计本月底结束，影响待核实”。点「保存待确认」，核实后点「确认记忆」。修改后需重新确认。</li>
 <li><b>控制记录。</b>「关闭记录」仅关闭手工记录。「停止静默学习」停止自动提取。「暂停」后需先恢复，再重新允许记录。填错归属时，先删除误填的记忆，再归档重建。归档不可撤销，旧档案仍可查看。</li>
 <li><b>使用边界。</b>只有老板可管理。登记不授权群成员访问，也不会开启群回复、定时提醒或推送。有效期仅标记过期。暂停不影响已配置的仓储和订货推送。</li>
@@ -254,7 +254,7 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
        const dot=node(top,'span','','bot-dot'+dotCls)
        dot.title=g.archived?'已归档':g.conflict?'身份冲突':g.paused?'暂停中':g.learning?'静默学习':g.writable?'允许记录':'只读'
        const stateText=g.archived?'只读归档':g.conflict?'身份冲突':g.paused?'暂停中':g.learning?'静默学习':g.writable?'允许记录':'未开启记录'
-       node(el,'div',[g.kind,g.store,stateText].filter(Boolean).join(' · '),'bot-group-meta')
+       node(el,'div',[g.kind,g.multi?'多店群':g.store,stateText].filter(Boolean).join(' · '),'bot-group-meta')
      }
    }
  }
@@ -280,7 +280,7 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
    const multi=node(multiLabel,'input','')
    multi.type='checkbox'
    multi.style.cssText='display:inline-block;width:auto;margin-right:8px'
-   multiLabel.append('这是多店群，不开启静默学习')
+   multiLabel.append('这是多店群，记忆仅归本群')
    node(form,'div','请核对群名、类型和门店。归属固定，填错可归档后重新登记，旧记忆不会带入。','bot-form-tip')
    const acts=node(form,'div','','bot-actions')
    button(acts,'保存档案',()=>load({op:'登记',title:name.value,kind:kind.value,store:store.value,multiStore:multi.checked}),'primary')
@@ -322,7 +322,7 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
      node(guard,'div','当前权限与隔离边界','bot-guard-title')
      const grid=node(guard,'div','','bot-guard-grid')
      for(const [t,d] of [
-       ['静默学习','仅对开启的群在本机处理新增文字，保存摘要，不留原文，不回复。'],
+       ['静默学习','DeepSeek 分群分析脱敏文字，只留长期摘要，不在群里回复。'],
        ['不开放经营中枢','群档案与记忆完全独立隔离，不向群开放老板私聊或经营中枢。'],
        ['既有推送独立运行','已有仓储、订货等指定业务推送独立运行，不受档案开关影响。']
      ]){
@@ -338,7 +338,8 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
    node(headLeft,'h3',g.title,'bot-pane-title')
    const chips=node(headLeft,'div','','bot-meta-chips')
    node(chips,'span',g.kind,'bot-pill')
-   if(g.store)node(chips,'span',g.store,'bot-pill is-muted')
+   if(g.multi)node(chips,'span','多店群 · 仅归本群','bot-pill')
+   else if(g.store)node(chips,'span',g.store,'bot-pill is-muted')
    node(chips,'span','档案 '+g.id.slice(-8),'bot-pill is-mono')
    node(chips,'span','未授权群访问','bot-pill is-muted')
 
@@ -357,10 +358,11 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
    if(!g.archived){
      const learn=node(pane,'div','','bot-control'+(g.learning?' is-open':''))
      const info=node(learn,'div','','bot-control-info')
-     node(info,'strong',!g.eligible?'多店群 · 不学习':g.learning?'静默学习中':'静默学习已关闭','bot-control-status')
-     node(info,'p',g.learning?(g.last?'最近上报 '+g.last.slice(0,16).replace('T',' ')+' · 已分析新增文字 '+g.processed+' 条':'等待首次上报，首屏不导入历史。'):'已保存的记忆不受影响。','bot-control-help')
-     if(g.eligible&&!g.paused&&!g.conflict)button(learn,g.learning?'停止静默学习':'开启静默学习',()=>{
-       if(g.learning||confirm('请确认群成员已知情并授权，群名唯一且不属于多店群。'))act(g.learning?'停止静默学习':'开启静默学习')
+     node(info,'strong',g.learning?'DeepSeek · 静默学习中':'静默学习已关闭','bot-control-status')
+     node(info,'p',g.learning?(g.last?'最近上报 '+g.last.slice(0,16).replace('T',' ')+' · 收到新增文字 '+g.processed+' 条':'等待首次上报，首屏不导入历史。'):'已保存的记忆不受影响。','bot-control-help')
+     if(g.learning&&g.ai)node(info,'p','最近分析 '+g.ai[0].slice(0,16).replace('T',' ')+' · '+g.ai[1]+' · 新增记忆 '+g.ai[2]+' 条','bot-control-help')
+     if(!g.paused&&!g.conflict)button(learn,g.learning?'停止静默学习':'开启静默学习',()=>{
+       if(g.learning||confirm('请确认群成员已知情并授权，群名唯一，并允许 DeepSeek 分析脱敏文字。'))act(g.learning?'停止静默学习':'开启静默学习')
      })
    }
    const editable=!g.archived&&!g.paused&&!g.conflict&&g.writable
@@ -397,7 +399,7 @@ body.bot-inline #botDesk .bot-shell{padding:12px clamp(14px,2.2vw,24px) 28px;max
        const stText=n.expired?'已过期':n.confirmed?'已确认':'待确认'
        const stCls=n.expired?' is-danger':n.confirmed?' is-ok':' is-warn'
        node(meta,'span',stText,'bot-pill'+stCls)
-       node(meta,'span',n.auto?'群聊自动提取 · '+n.auto.slice(0,10):'老板手工登记')
+       node(meta,'span',n.auto?(n.model?'DeepSeek':'本地规则')+' · '+n.auto.slice(0,10):'老板手工登记')
        node(meta,'span','更新 '+n.updated.slice(0,10))
        node(meta,'span',n.until?'有效至 '+n.until:'长期有效')
        node(box,'div',n.body,'bot-note-body')

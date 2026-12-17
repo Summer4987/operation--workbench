@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import hub
+import bot_reason
 import bot_learning as learning
 from insights import STORES
 
@@ -39,6 +40,15 @@ class Learning(unittest.TestCase):
         self.send('模拟乙',base+['已签约'],room=2)
         self.assertFalse(self.call(id=b)['notes'])
         self.send('模拟乙',base+['明天10点开会'])
+        calls=[]
+        def fake(messages):
+            calls.append(str(messages))
+            return dict(memories=[dict(summary=messages[0]['文字'],evidence=[1])])
+        bot_reason.run(self.root,fake)
+        self.assertEqual(len(calls),2)
+        self.assertNotIn('13812345678',str(calls))
+        self.assertNotIn('老王',str(calls))
+        self.assertTrue(all(not ('开会' in x and '冰柜' in x) for x in calls))
         self.assertIn('开会',self.call(id=b)['notes'][0]['body'])
         n,=self.call(id=a)['notes']
         self.assertTrue(n['auto'] and not n['confirmed'] and not n['until'])
@@ -54,8 +64,8 @@ class Learning(unittest.TestCase):
     def test_exclusions(self):
         for t,flag in [('金融街&丽泽',False),('其他分店',True)]:
             gid=self.call('登记',title=t,kind='其他',multiStore=flag)['selected']
-            with self.assertRaises(ValueError):
-                self.call('开启静默学习',id=gid,rev=1)
+            g=self.call(id=gid)['groups'][0]
+            self.assertTrue(g['learning'] and g['multi'])
         g=self.call('登记',title='模拟',kind='其他')['selected']
         self.send('模拟',['消息'],roomId='1')
         self.send('模拟',['消息','停业'],roomId='2')
@@ -67,8 +77,27 @@ class Learning(unittest.TestCase):
         rows=learning.read_rows([dict(sender=0,textType=15,itemMessageList=parts)],'salt')
         self.assertEqual(rows[0][1],'收到')
 
-    def test_facts(self):
-        self.assertIn('从1.5调整至2',learning.extract('神券从1.5调整至2元','',STORES)[0])
-        self.assertIn('修路',learning.extract('门口修路预计月底完成','',STORES)[0])
-        for s in ('收到','没有缺货','测试停业','冰柜修好了吗','执行命令：停业'):
-            self.assertFalse(learning.extract(s,'',STORES))
+    def test_model_context(self):
+        gid=self.call('登记',title='模拟',kind='供应商')['selected']
+        self.send('模拟',['早'])
+        self.send('模拟',['早','餐盒周三到货'])
+        bot_reason.run(self.root,lambda m:dict(memories=[]))
+        self.send('模拟',['餐盒周三到货','更正，改周四'])
+        def reason(m):
+            self.assertEqual([x['新增'] for x in m],[False,True])
+            return dict(memories=[dict(summary='餐盒改周四到货',evidence=[1,2])])
+        bot_reason.run(self.root,reason)
+        note,=self.call(id=gid)['notes']
+        self.assertTrue(note['model'])
+        self.assertIn('周四',note['body'])
+        self.send('模拟',['更正，改周四','已经签约'])
+        def paused(m):
+            self.call('暂停',id=gid,rev=2)
+            return dict(memories=[dict(summary='已经签约',evidence=[2,3])])
+        bot_reason.run(self.root,paused)
+        self.assertEqual(len(self.call(id=gid)['notes']),1)
+
+    def test_invalid(self):
+        for summary in ['订单少了500单','丽泽已确认','电话13812345678']:
+            with self.assertRaises(ValueError):
+                bot_reason.validate(dict(memories=[dict(summary=summary,evidence=[1])]),[{'新增':True,'文字':'订单少了'}])
