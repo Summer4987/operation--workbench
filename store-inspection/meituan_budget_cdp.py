@@ -27,8 +27,10 @@ if Path(WORKING_NODE).exists():
 
 from playwright.sync_api import sync_playwright
 
-WORKSPACE = ROOT.parent
-sys.path.insert(0, str(WORKSPACE / "scripts"))
+WORKSPACE = Path(os.environ.get("OPERATION_ROOT") or ROOT.parent)
+sys.path.insert(0, str(ROOT.parent / "scripts"))
+if WORKSPACE != ROOT.parent:
+    sys.path.insert(1, str(WORKSPACE / "scripts"))
 from direct_meituan_browser import connect_cdp_browser, connect_store_browser
 import platform_auth_guard as auth_guard
 import platform_account_access as account_access

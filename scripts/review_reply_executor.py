@@ -192,18 +192,21 @@ def _execute_eleme(item: dict, root: Path, dry_run: bool) -> dict:
                         'detail': f'在淘宝闪购未回复列表中未找到目标差评（{store} {review_day} ID:{review_id or "未绑定"}），可能已回复或超出展示页数。',
                     }
 
-                # Click 回复顾客 on the matched card
+                # Click 回复顾客 on the matched card (match by raw shopName or exact review content snippet!)
                 reply_btns = frame.locator('button.span-link:text-is("回复顾客"), button:text-is("回复顾客")')
-                if target_idx >= reply_btns.count():
-                    # Re-find by store + snippet directly on visible buttons
-                    btn_to_click = None
-                    for ci in range(reply_btns.count()):
-                        b = reply_btns.nth(ci)
-                        ct = b.evaluate("el => (el.closest('[class*=\"rate\"], [class*=\"comment\"], [class*=\"item\"], li') || el.parentElement?.parentElement)?.innerText || ''")
-                        if store in ct and (not review_day or review_day in ct):
-                            btn_to_click = b
-                            break
-                else:
+                raw_shop = str((matched_info or {}).get('shopName') or '')
+                raw_content = str((matched_info or {}).get('content') or snippet or '').strip()[:14]
+                btn_to_click = None
+                for ci in range(reply_btns.count()):
+                    b = reply_btns.nth(ci)
+                    ct = b.evaluate("el => (el.closest('[class*=\"rate\"], [class*=\"comment\"], [class*=\"item\"], li') || el.parentElement?.parentElement?.parentElement)?.innerText || ''")
+                    store_ok = (store in ct) or (raw_shop and raw_shop in ct) or (raw_content and raw_content in ct)
+                    date_ok = (not review_day) or (review_day in ct)
+                    content_ok = (not raw_content) or (raw_content in ct)
+                    if store_ok and date_ok and content_ok:
+                        btn_to_click = b
+                        break
+                if btn_to_click is None and target_idx < reply_btns.count():
                     btn_to_click = reply_btns.nth(target_idx)
 
                 if btn_to_click is None:
