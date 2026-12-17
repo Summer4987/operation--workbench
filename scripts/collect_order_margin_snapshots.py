@@ -75,7 +75,22 @@ def open_meituan_order_calendar(view):
     raise RuntimeError('订单日期筛选仍被页面引导挡住')
 
 
-def wait_order_total(page, view, platform, date):
+def ele_closed_empty(view, text, target):
+    # The shop banner alone can say closed after a full day of sales.
+    # Only accept the order list's own empty illustration and zero daily summary.
+    lines = text.splitlines()
+    if not target or '关店状态' not in lines or '下单时间:' in text or '单号:' in text:
+        return False
+    if not re.search(r'今日汇总\s+预计总收入\(元\)\s+0\.00(?:\s|$)', text):
+        return False
+    body = view.locator('body')
+    header = body.first.inner_text().splitlines()
+    return (len(header) > 2 and header[2] == target
+            and body.last.locator('[class*="list__"] [class*="empty__"] img[alt="关店状态"]:visible').count() == 1
+            and not body.last.locator('.ant-spin-spinning:visible, [role="alertdialog"]:visible').count())
+
+
+def wait_order_total(page, view, platform, date, target=None):
     fields = ('开始时间', '结束时间') if platform == 'mt' else ('开始日期', '结束日期')
     previous = None
     for _ in range(75):
@@ -91,7 +106,10 @@ def wait_order_total(page, view, platform, date):
             empty = {'暂无订单', '暂无数据', '没有符合条件的订单'}
             if platform == 'mt':
                 empty.update({'无相关订单', '暂无相关订单'})
-            if any(line.strip() in empty for line in text.splitlines()):
+            if platform == 'ele' and '关店状态' in text:
+                if ele_closed_empty(view, text, target):
+                    sample = (0, ('closed',))
+            elif any(line.strip() in empty for line in text.splitlines()):
                 sample = (0, ())
         if sample is not None and sample == previous:
             return text, sample[0]
@@ -137,6 +155,16 @@ def collect(page, key, platform, dates):
     if view.get_by_text('我知道了',exact=True).count():
         view.get_by_text('我知道了',exact=True).first.evaluate('(e)=>e.click()')
     assert page.locator('body').first.inner_text().splitlines()[0 if mt else 2] == target
+    if not mt:
+        # Let the initial two-day list settle before the single-day query.
+        # Otherwise a late initial response can overwrite today's empty list.
+        initial = view.locator('body').last.locator(
+            '.ant-pagination-total-text:visible, [class*="list__"] [class*="empty__"]:visible'
+        )
+        for _ in range(40):
+            if initial.count() or identifiers(view.locator('body').last.inner_text(), platform):
+                break
+            page.wait_for_timeout(300)
     for date in dates:
         if mt:
             open_meituan_order_calendar(view)
@@ -157,7 +185,7 @@ def collect(page, key, platform, dates):
             first=view.locator('.ant-pagination-item-1')
             if first.count() and 'ant-pagination-item-active' not in (first.get_attribute('class') or ''):
                 first.click()
-        _, total = wait_order_total(page, view, platform, date)
+        _, total = wait_order_total(page, view, platform, date, target)
         size = 10 if mt else 20
         rec = dict(store=key,platform='美团' if mt else '饿了么',date=date,captured_at=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec='seconds'),store_header=target,total=total,pages=[])
         seen = set()

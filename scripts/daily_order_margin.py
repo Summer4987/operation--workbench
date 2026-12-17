@@ -3,7 +3,7 @@
 import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
 import fcntl
@@ -193,13 +193,25 @@ def wait_roi(root, date):
     raise TimeoutError("当天 ROI 复盘未报结束，毛利任务尚未开始采集")
 
 
+@contextmanager
+def ele_order_lane(port):
+    # Loaded from the production runtime, sharing the lock with the bidding task.
+    from eleme_browser_lock import browser_lock
+    from eleme_nationwide_guard import guard_port
+
+    with browser_lock(str(port), "订单毛利"):
+        if not guard_port(f"http://127.0.0.1:{port}", False).get("ok"):
+            raise RuntimeError("淘宝闪购全国范围未确认，停止采集")
+        yield
+
+
 def collect_port(port, platform, stores, raw, date, access):
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
     pending = [store for store in stores if not record_path(raw, store, platform).exists()]
     if not pending:
         return
-    lane = access.Coordinator().lease(access.for_port(port), wait_seconds=480, priority="normal") if platform == "mt" else nullcontext()
+    lane = access.Coordinator().lease(access.for_port(port), wait_seconds=480, priority="normal") if platform == "mt" else ele_order_lane(port)
     try:
         with lane, sync_playwright() as pw:
             browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=15000)

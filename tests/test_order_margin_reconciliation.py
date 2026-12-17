@@ -31,6 +31,55 @@ class ReconciliationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             read()
 
+    def test_ele_closed_list_requires_consistent_evidence(self):
+        view, page = MagicMock(), MagicMock()
+        date = "2026-12-17"
+        store = daily.capture.STORES["五一广场店"][1]
+        body = view.locator("body")
+        body.first.inner_text.return_value = "品牌版\n搜索\n" + store
+        field = view.get_by_placeholder.return_value.first
+        field.input_value.return_value = date
+        total = view.locator(".ant-pagination-total-text").first
+        total.count.return_value = 0
+        state = {"empty": 1, "busy": 0}
+        def element(selector):
+            node = MagicMock()
+            node.count.return_value = state["empty" if "img" in selector else "busy"]
+            return node
+        body.last.locator.side_effect = element
+        closed = "关店状态\n\n今日汇总\n\n预计总收入(元)\n\n0.00"
+        text = body.last.inner_text
+        def read():
+            return daily.capture.wait_order_total(page, view, "ele", date, store)[1]
+        text.side_effect = ["单号:\n123\n下单时间: 12-16 12:00", closed, "加载中", closed, closed]
+        self.assertEqual(read(), 0)
+        self.assertEqual(text.call_count, 5)
+        text.side_effect = None
+        for invalid in ["关店状态", closed.replace("0.00", "20.00"), closed + "\n单号:\n123",
+                        closed + "\n下单时间: 12-16 12:00"]:
+            text.return_value = invalid
+            with self.assertRaises(RuntimeError):
+                read()
+        text.return_value = closed
+        for state["empty"], state["busy"] in [(0, 0), (1, 1)]:
+            with self.assertRaises(RuntimeError):
+                read()
+        state["busy"] = 0
+        field.input_value.return_value = "2026-12-16"
+        with self.assertRaises(RuntimeError):
+            read()
+        field.input_value.return_value = date
+        body.first.inner_text.return_value = "品牌版\n搜索\n别店"
+        with self.assertRaises(RuntimeError):
+            read()
+        body.first.inner_text.return_value = "品牌版\n搜索\n" + store
+        total.count.return_value = 1
+        total.inner_text.return_value = "共 1 条"
+        with self.assertRaises(RuntimeError):
+            read()
+        text.return_value = closed + "\n单号:\n123\n下单时间: 12-17 12:00"
+        self.assertEqual(read(), 1)
+
     def test_juice_and_itemized_expense(self):
         costs = daily.Costs.__new__(daily.Costs)
         costs.lookups = {group: ({}, {}, [], {}) for group in daily.STORES.values()}
