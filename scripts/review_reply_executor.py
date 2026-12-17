@@ -132,20 +132,14 @@ def _execute_eleme(item: dict, root: Path, dry_run: bool) -> dict:
                 page.wait_for_timeout(2200)
 
                 # Filter to negative/medium satisfaction reviews first so 5-star reviews don't bury target!
+                # Do NOT pre-filter by 未回复 here so we can accurately detect already-replied reviews by rateId.
                 rating_v = params.get('rating')
                 try:
                     if rating_v is not None and float(rating_v) == 3:
                         frame.get_by_text('满意度中评(3星)', exact=True).click(timeout=4000)
                     else:
                         frame.get_by_text('满意度评分', exact=True).click(timeout=4000)
-                    page.wait_for_timeout(2000)
-                except Exception:
-                    pass
-                try:
-                    unrep = frame.get_by_text('未回复', exact=True).first
-                    if unrep.count() > 0:
-                        unrep.click(timeout=3000)
-                        page.wait_for_timeout(1500)
+                    page.wait_for_timeout(2200)
                 except Exception:
                     pass
 
