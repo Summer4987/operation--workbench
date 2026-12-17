@@ -548,10 +548,14 @@ def _lunch_fleet_readiness(day: str, as_of: str, fleet_base: Path | None = None)
     base = fleet_base if fleet_base is not None else promo_safety.BASE
     if not any((base / d_name).is_dir() for d_name, _, _ in promo_safety.FILES.values()):
         return [], True
-    try:
-        now_dt = datetime.fromisoformat(f"{day}T{as_of}:00")
-    except ValueError:
-        now_dt = datetime.now()
+    now_real = datetime.now()
+    if str(now_real.date()) == day and now_real.strftime("%H:%M") == as_of:
+        now_dt = now_real
+    else:
+        try:
+            now_dt = datetime.fromisoformat(f"{day}T{as_of}:59")
+        except ValueError:
+            now_dt = now_real
     lines = ["【调价与开场就位】"]
     all_ready = True
     for platform in ("美团", "淘宝闪购"):
