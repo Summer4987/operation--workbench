@@ -26,6 +26,7 @@ const HUB_HASH_TABS = {
   "hub-activity": "活动",
   "hub-tasks": "协作",
   "hub-effects": "决策追踪",
+  "hub-bot": "BOT",
 };
 let isOwnerAccount = false;
 let pendingHubStore = "";

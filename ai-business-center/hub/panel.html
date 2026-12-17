@@ -352,7 +352,7 @@ let embedMode=hashVal()==='#embed-today'?'today':hashVal()==='#embed-today-issue
 if(embedded)document.body.classList.add('in-workbench')
 if(embedMode)document.body.classList.add('in-embed')
 else if(shellMode)document.body.classList.add('in-unified-shell')
-const hashTabMap={'#tab=门店':'门店','#tab=活动':'活动','#tab=协作':'协作','#tab=决策追踪':'决策追踪','#tools':'技能中心'}
+const hashTabMap={'#tab=BOT':'BOT','#tab=门店':'门店','#tab=活动':'活动','#tab=协作':'协作','#tab=决策追踪':'决策追踪','#tools':'技能中心'}
 if(embedMode.startsWith('today'))tab='今日'
 else if(embedMode==='recap')tab='复盘'
 else if(hashTabMap[hashVal()])tab=hashTabMap[hashVal()]
@@ -982,6 +982,11 @@ function storeJointBrief(b){
  }),{leftCols:[1,2]})
 }
 function draw(){
+ if(shellMode){
+   document.body.classList.toggle('bot-inline',tab==='BOT')
+   window.syncBotDesk?.(tab==='BOT')
+   if(tab==='BOT')return
+ }
  const nav=$('sections')
  nav.replaceChildren()
  const watchAttn=Number(board.watchAttention||0)
@@ -1016,7 +1021,7 @@ function draw(){
  if(tab==='技能中心'){
   const th=node(b,'div','','section-head')
   node(th,'h2','工具仓库 · AI 技能、对账与系统维护')
-  sub(th,'低频工具与后台核对统一收纳在这里，日常看数决策只需看顶部 6 个核心页面。')
+  sub(th,'低频工具与后台核对统一收纳在这里，日常看数决策只需看顶部导航。')
   button(th,'熊小小BOT 管理中心',()=>$('botOpen').click())
   skillsPanel(b)
   const book=fold(b,'补资料和对账',ledgerOpen)

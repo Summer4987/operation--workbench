@@ -14,6 +14,9 @@
 #botDesk [role=alert]{color:#b73726;padding:0 20px}
 #botDesk h3{margin:4px 0 10px}
 @media(max-width:690px){#botDesk .layout{grid-template-columns:1fr}#botDesk aside{max-height:170px}#botDesk section{padding:14px}}
+body.bot-inline main,body.bot-inline #botClose{display:none!important}
+body.bot-inline #botDesk{position:static;width:100%;max-width:none;max-height:none;margin:0;box-shadow:none}
+body.bot-inline #botDesk header{display:flex!important}
 </style>
 <dialog id="botDesk" aria-labelledby="botHeading">
 <header class="bar"><h2 id="botHeading">熊小小BOT 管理中心</h2><span class="tag">群问答关闭 · 仅老板管理</span>
@@ -124,7 +127,13 @@
  $('botOpen').onclick=()=>{desk.showModal();load()}
  $('botClose').onclick=()=>desk.close()
  $('botRefresh').onclick=()=>load({id:data?.selected})
- desk.onclose=()=>{pane.replaceChildren();list.replaceChildren();data=null}
+ desk.onclose=()=>{if(!desk.open){pane.replaceChildren();list.replaceChildren();data=null}}
+ window.syncBotDesk=active=>{
+   if(active&&!desk.open){desk.show();load()}
+   if(!active&&desk.open&&desk.dataset.inline==='1')desk.close()
+   desk.dataset.inline=active?'1':'0'
+ }
+ if(document.body.classList.contains('bot-inline'))window.syncBotDesk(true)
  if(location.hash==='#bot')$('botOpen').click()
 })()
 </script>

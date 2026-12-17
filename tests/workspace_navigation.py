@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 content_type='text/html;charset=utf-8',
                 body=hub.PAGE.read_text().replace(
                     '<!--CENTER-->',
-                    hub.PAGE.with_name('panel.html').read_text() + hub.PAGE.with_name('skill_panel.html').read_text(),
+                    hub.PAGE.with_name('panel.html').read_text() + hub.PAGE.with_name('skill_panel.html').read_text() + hub.PAGE.with_name('bot_panel.html').read_text(),
                 ),
             )
         if path in ('', 'workbench.js', 'workbench.css', 'account-session.js', 'business-recap.js', 'business-recap.css', 'ops-skills/index.html', 'order-margin.js', 'eleme-bidding.js'):
@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         return route.fulfill(status=404, body='{}')
 
     b = pw.chromium.launch()
-    # 1. Verify Owner unified 6-tab navigation + embedded AI panels + no double nav bar (desktop + mobile)
+    # 1. Verify Owner unified 7-tab navigation + embedded AI panels + no double nav bar (desktop + mobile)
     for width in (1440, 390):
         is_owner['val'] = True
         p = b.new_page(viewport={'width': width, 'height': 860})
@@ -59,7 +59,17 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert not reports, reports
         assert f.locator('body').evaluate('e=>e.scrollWidth<=innerWidth')
 
-        # Switch across unified 6 tabs from top bar
+        p.locator('.workspace-switch a[href="#hub-bot"]').click()
+        f.locator('body.bot-inline #botDesk:visible').wait_for()
+        f.get_by_text('最近 30 天的群身份线索').wait_for()
+        assert f.locator('main').is_hidden()
+        assert f.locator('#botDesk').evaluate('e=>e.scrollWidth<=innerWidth')
+        p.reload()
+        f.locator('body.bot-inline #botDesk:visible').wait_for()
+        p.locator('.workspace-switch a[href="#hub-stores"]').click()
+        f.locator('#botDesk').wait_for(state='hidden')
+        f.locator('#business:visible').wait_for()
+        # Switch across unified tabs from top bar
         for href, sec_id in [
             ('#home', 'home'),
             ('#business-recap', 'business-recap'),
@@ -120,6 +130,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert p.locator('.workspace-switch a[href="#hub-stores"]').is_hidden()
     assert p.locator('#homeAiLive').is_hidden()
     assert p.locator('a[href="#skills"]').is_hidden()
+    assert p.locator('a[href="#hub-bot"]').is_hidden()
     print('non-owner isolation OK')
     p.close()
     b.close()
