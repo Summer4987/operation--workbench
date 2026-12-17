@@ -67,7 +67,11 @@ cleanup() {
 trap cleanup EXIT
 
 for file in "${FILES[@]}"; do
-  curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 "$RAW_BASE/$file" -o "$tmp_dir/$file"
+  if ! curl -fsSL --connect-timeout 6 --max-time 12 "$RAW_BASE/$file" -o "$tmp_dir/$file"; then
+    [[ "$COMMIT_API" == https://api.github.com/repos/*/commits/main ]] || exit 1
+    curl -fsSL --retry 1 --connect-timeout 10 --max-time 30 -H 'Accept: application/vnd.github.raw+json' \
+      "${COMMIT_API%/commits/main}/contents/$file?ref=$latest_sha" -o "$tmp_dir/$file"
+  fi
   test -s "$tmp_dir/$file"
 done
 
