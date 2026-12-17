@@ -61,6 +61,8 @@ def summarize_platform(
         for result in payload.get("results") or []:
             if not isinstance(result, dict):
                 continue
+            if platform == "eleme" and result.get("type") not in (None, "budget"):
+                continue
             key = task_key(result, platform)
             if key:
                 latest[key] = result
@@ -73,6 +75,15 @@ def summarize_platform(
         key = task_key(task, platform)
         result = latest.get(key)
         name = task_name(task)
+        if platform == "eleme" and result and result.get("ok") and not result.get("skipped"):
+            proof = result.get("postSaveVerification")
+            proof = proof if isinstance(proof, dict) else {}
+            actual = proof.get("budget")
+            target = task.get("targetBudget")
+            if str(proof.get("shopId")) != key or type(actual) not in (int, float):
+                result = dict(result, ok=False, failure_type="budget_unverified", error="缺少同店刷新回读，需先核实")
+            elif actual != target or result.get("targetBudget") != target:
+                result = dict(result, ok=False, failure_type="budget_mismatch", error=f"回读 {actual} 元，计划 {target} 元")
         if result and result.get("ok"):
             success_names.append(name)
             if result.get("skipped"):
@@ -122,7 +133,7 @@ def build_message(period: str, platforms: dict[str, dict[str, Any]]) -> str:
     elif any(row.get("skipped_count") for row in platforms.values()):
         lines.append("其余门店已完成；按规则跳过的门店未提交预算。")
     else:
-        lines.append("两平台全部门店均已完成真实提交并读回验证。")
+        lines.append("两平台全部门店预算均已读回验证。")
     return "\n".join(lines)
 
 

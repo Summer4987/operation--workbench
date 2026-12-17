@@ -159,7 +159,7 @@ if result_path and result_path.exists():
         stores = [
             str(item.get("store") or "").strip()
             for item in result.get("results", [])
-            if not item.get("ok") and str(item.get("store") or "").strip()
+            if not item.get("ok") and item.get("failure_type") != "budget_unverified" and str(item.get("store") or "").strip()
         ]
     except Exception:
         stores = []
@@ -323,6 +323,16 @@ if [[ "$EXEC_STATUS" -ne 0 ]] || [[ -z "$LATEST_EXEC_RESULT" ]] || ! execution_r
   if [[ -n "$STORE_FILTER" || -n "$STORE_FILTERS" || -n "$SHOP_ID_FILTER" || "$LIMIT" != "all" ]]; then
     echo "执行失败：饿了么${MODE}未完全成功，且当前使用了过滤条件，拒绝自动扩大重试范围。"
     exit 71
+  fi
+  if [[ "$MODE" == commit && ( "$TIME_POINT" == 10:30 || "$TIME_POINT" == 16:00 ) ]]; then
+    if [[ -z "$LATEST_EXEC_RESULT" ]] || ! /usr/bin/jq -e '
+      (.partial != true) and (.total > 0) and (.total == (.results | length)) and
+      any(.results[]; .ok == false) and
+      all(.results[]; .failure_type != "budget_unverified")
+    ' "$LATEST_EXEC_RESULT" >/dev/null; then
+      echo "预算执行结果不完整或回读待核实，停止自动重提。"
+      exit 71
+    fi
   fi
   if ! run_split_retry "$LATEST_EXEC_RESULT"; then
     echo "执行失败：整批执行和拆分重试均未完全成功。"

@@ -801,6 +801,30 @@ async function probeExecutionControls(config, storeName, shopId = "", pageNumber
   }
 }
 
+async function verifyBudget(cdp, evaluateRow, row, submitted) {
+  let budget = null;
+  try {
+    const previous = await cdp.send("Runtime.evaluate", { expression: "performance.timeOrigin" });
+    await cdp.send("Page.reload", { ignoreCache: true });
+    await new Promise(resolve => setTimeout(resolve, 3500));
+    const current = await cdp.send("Runtime.evaluate", { expression: "performance.timeOrigin" });
+    if (current.result.value > previous.result.value) {
+      const check = (await evaluateRow(true)).result?.value;
+      if (check?.shopId === row.shopId && Number.isFinite(check.budget)) budget = check.budget;
+    }
+  } catch {
+    // A lost browser response is not a confirmed write.
+  }
+  const ok = budget !== null && budget === Number(row.targetBudget);
+  return {
+    ...submitted, ok, saved: ok && submitted.submitted === true,
+    postSaveVerification: { budget, shopId: row.shopId, checkedAt: new Date().toISOString() },
+    failure_type: ok ? "" : budget === null ? "budget_unverified" : "budget_mismatch",
+    error: ok ? "" : budget === null ? "刷新后无法核实门店预算，禁止盲目重提" :
+      `预算回读 ${budget} 元，目标 ${row.targetBudget} 元`,
+  };
+}
+
 async function runExecutionPreview(config, args) {
   const previewPath = args.file || "outputs/dianjin_automation/execution_preview_1040.json";
   const preview = JSON.parse(await fs.readFile(previewPath, "utf8"));
@@ -819,6 +843,9 @@ async function runExecutionPreview(config, args) {
     .filter((row) => row.type !== "budget" || row.currentBudget !== row.targetBudget)
     .slice(0, limit);
   const commit = args.commit === true || args.commit === "true";
+  if (args.verifyBudget && (commit || rows.some(row => row.type !== "budget"))) {
+    throw new Error("预算只读核对禁止提交或混入出价");
+  }
   if (commit && config.safety?.dryRun !== false) {
     throw new Error("当前 automation_config.json 的 safety.dryRun 仍为 true，禁止正式保存");
   }
@@ -848,7 +875,7 @@ async function runExecutionPreview(config, args) {
   const writeProgress = async (activeRow = null) => {
     await fs.mkdir(outputDir, { recursive: true });
     await fs.writeFile(progressPath, JSON.stringify({
-      ok: results.every((result) => result.ok),
+      ok: results.length === rows.length && results.every((result) => result.ok),
       partial: true,
       mode,
       previewPath,
@@ -911,10 +938,10 @@ async function runExecutionPreview(config, args) {
       await new Promise((resolve) => setTimeout(resolve, 3500));
       const value = row.type === "budget" ? row.targetBudget : row.targetBid;
       const actionButton = row.type === "budget" ? "预算" : "出价";
-      const result = await cdp.send("Runtime.evaluate", {
+      const evaluateRow = (verifyOnly) => cdp.send("Runtime.evaluate", {
         returnByValue: true,
         awaitPromise: true,
-        expression: `(async ({ row, value, actionButton, commit }) => {
+        expression: `(async ({ row, value, actionButton, commit, verifyOnly }) => {
           const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
           const visible = (el) => {
             if (!el) return false;
@@ -1019,18 +1046,11 @@ async function runExecutionPreview(config, args) {
             };
           };
           const findTargetRow = () => Array.from(document.querySelectorAll('tbody tr,.ant-table-row'))
-            .find((tr) => textOf(tr).includes(String(row.shopId)));
-          const parseMoney = (text) => {
-            const normalized = String(text || '').replace(/,/g, '');
-            if (normalized.includes('-')) return 0;
-            const match = normalized.match(/-?\\d+(?:\\.\\d+)?/);
-            return match ? Number(match[0]) : null;
-          };
-          const readRowBudget = (rowElement) => {
-            if (!rowElement) return null;
-            const cells = Array.from(rowElement.querySelectorAll('td'));
-            const budgetCell = cells[3] || null;
-            return parseMoney(textOf(budgetCell));
+            .find((tr) => textOf(tr.querySelectorAll('td')[1]).match(/ID[：:]\\s*(\\d+)/)?.[1] === String(row.shopId));
+          const readRowBudget = (tr) => {
+            const text = textOf(tr.querySelectorAll('td')[3]).replace(/,/g, '');
+            const match = text.match(/^¥?\\s*(\\d+(?:\\.\\d+)?)(?=\\s|元|$)/);
+            return match ? Number(match[1]) : null;
           };
           const chooseRadioByText = async (modal, labelText) => {
             const normalizedLabel = labelText.replace(/\\s/g, '');
@@ -1071,7 +1091,7 @@ async function runExecutionPreview(config, args) {
             return false;
           };
 
-          await closeActiveModal();
+          if (!verifyOnly) await closeActiveModal();
           const searchTerm = String(row.shopId || row.store);
           const input = Array.from(document.querySelectorAll('input'))
             .filter(visible)
@@ -1107,6 +1127,15 @@ async function runExecutionPreview(config, args) {
             return { ok: false, store: row.store, shopId: row.shopId, error };
           }
           const rowText = textOf(targetRow).slice(0, 1000);
+          if (row.type === 'budget') {
+            const budget = readRowBudget(targetRow);
+            if (verifyOnly) return { shopId: row.shopId, budget };
+            if (commit && budget === null) return { ok: false, store: row.store, shopId: row.shopId,
+              type: row.type, error: '无法识别原预算，未提交', failure_type: 'budget_unverified' };
+            if (commit && budget === Number(value) && textOf(targetRow.querySelectorAll('td')[3]).includes('快速获量')) {
+              return { store: row.store, shopId: row.shopId, type: row.type, targetBudget: value, submitted: false };
+            }
+          }
           // Recheck spend immediately before saving a lower daily budget.
           if (row.type === 'budget') {
             if (Number(row.targetBudget) < 40) {
@@ -1193,8 +1222,14 @@ async function runExecutionPreview(config, args) {
               .filter(visible)
               .find((button) => textOf(button).replace(/\\s/g, '') === '确定');
             if (!okButton) return { ok: false, store: row.store, shopId: row.shopId, rowText, modal: modalAfterFill, error: '没有找到确定按钮' };
-            await clickElement(okButton);
-            saved = true;
+            if (row.type === 'budget') {
+              if (okButton.disabled || Number(valueInput.value) !== Number(value)) {
+                return { ok: false, store: row.store, shopId: row.shopId, type: row.type, error: '预算输入或确定按钮异常，未提交' };
+              }
+              okButton.click();
+              await wait(500);
+            } else await clickElement(okButton);
+            saved = row.type !== 'budget';
             let stillOpen = true;
             const modalTitleText = actionButton === '预算' ? '设置预算' : '设置出价';
             const start = Date.now();
@@ -1203,33 +1238,13 @@ async function runExecutionPreview(config, args) {
               const targetModal = openModals.find((item) => textOf(item).includes(modalTitleText));
               stillOpen = Boolean(targetModal);
               if (!stillOpen) break;
-              const loadingButton = Array.from(targetModal.querySelectorAll('button,[role="button"],a'))
-                .filter(visible)
-                .find((button) => textOf(button).replace(/\s/g, '') === '确定' && String(button.className || '').includes('ant-btn-loading'));
               await wait(500);
             }
+            if (row.type === 'budget') {
+              return { store: row.store, shopId: row.shopId, type: row.type, targetBudget: value,
+                submitted: true, rowText, stillOpen };
+            }
             if (stillOpen) {
-              await wait(1200);
-              const currentRow = findTargetRow();
-              const verifiedBudget = row.type === 'budget' ? readRowBudget(currentRow) : null;
-              if (row.type === 'budget' && verifiedBudget === Number(value)) {
-                return {
-                  ok: true,
-                  store: row.store,
-                  shopId: row.shopId,
-                  type: row.type,
-                  actionButton,
-                  value,
-                  currentBid: row.currentBid,
-                  targetBid: row.targetBid,
-                  currentBudget: row.currentBudget,
-                  targetBudget: row.targetBudget,
-                  rowText,
-                  modalAfterFill,
-                  postSaveVerification: { budget: verifiedBudget },
-                  saved
-                };
-              }
               return { ok: false, store: row.store, shopId: row.shopId, rowText, modal: snapshotModal(), error: '点确定后弹窗仍未关闭，可能页面校验未通过', saved: false };
             }
           } else {
@@ -1250,10 +1265,23 @@ async function runExecutionPreview(config, args) {
             modalAfterFill,
             saved
           };
-        })(${JSON.stringify({ row, value, actionButton, commit })})`,
+        })(${JSON.stringify({ row, value, actionButton, commit, verifyOnly })})`,
         __timeoutMs: Number(args.rowTimeoutMs || 120000),
       });
-      results.push(result.result.value);
+      let item;
+      try {
+        item = (await evaluateRow(Boolean(args.verifyBudget))).result?.value;
+      } catch (err) {
+        if (row.type !== "budget") throw err;
+      }
+      if (!item && row.type !== "budget") throw new Error("未收到出价执行结果");
+      if (!item) item = { store: row.store, shopId: row.shopId, type: row.type, ok: false,
+        failure_type: "budget_unverified", error: "未收到执行结果" };
+      if (row.type === "budget" && (args.verifyBudget || (commit && item.submitted !== undefined))) {
+        item = await verifyBudget(cdp, evaluateRow, row, { store: row.store, type: row.type,
+          targetBudget: row.targetBudget, ...item });
+      }
+      results.push(item);
       await writeProgress(null);
       await new Promise((resolve) => setTimeout(resolve, 700));
     }
@@ -1397,7 +1425,8 @@ async function main() {
     console.log(`${output.mode === "commit" ? "正式执行" : "执行演练"}结果已保存：${outputPath}`);
     console.log(`任务数：${output.total}，成功：${output.results.filter((item) => item.ok).length}，失败：${output.results.filter((item) => !item.ok).length}`);
     for (const item of output.results) {
-      const action = item.type === "budget" ? `预算 ${item.currentBudget} -> ${item.targetBudget}` : `出价 ${item.currentBid} -> ${item.targetBid}`;
+      const action = item.postSaveVerification ? `预算目标 ${item.targetBudget} 元，刷新回读 ${item.postSaveVerification.budget ?? "未知"} 元` :
+        item.type === "budget" ? `预算 ${item.currentBudget} -> ${item.targetBudget}` : `出价 ${item.currentBid} -> ${item.targetBid}`;
       console.log(`- ${item.ok ? "成功" : "失败"} ${item.store}：${item.error || action}${item.saved ? "，已保存" : "，未保存"}`);
     }
     if (!output.ok || output.results.some((item) => !item.ok)) {

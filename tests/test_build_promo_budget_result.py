@@ -55,3 +55,36 @@ def test_cli_fails_closed_for_partial_or_missing_budget_coverage(tmp_path,monkey
     assert '4/15' in capsys.readouterr().out
     payload['status']='success'
     assert result.main()==0
+
+
+def test_eleme_budget_requires_matching_shop_and_amount():
+    task = dict(store="A", shopId=123, targetBudget=150)
+    click = dict(task, type="budget", ok=True, saved=True)
+    def summary(*items):
+        return result.summarize_platform("eleme", [task], [{"mode": "commit", "results": list(items)}])
+    assert summary(click)["failure_details"][0]["failure_type"] == "budget_unverified"
+    wrong = dict(click, postSaveVerification=dict(shopId=123, budget=105))
+    assert summary(wrong)["failed_stores"] == ["A"]
+    assert summary(dict(click, postSaveVerification=dict(shopId=1234, budget=150)))["failed_count"] == 1
+    fixed = dict(click, postSaveVerification=dict(shopId=123, budget=150))
+    assert summary(wrong, fixed, dict(click, type="bid-check"))["success_count"] == 1
+    assert summary(dict(click, skipped=True, saved=False))["skipped_stores"] == ["A"]
+
+
+def test_retry_preview_excludes_unknown_and_success(tmp_path):
+    import json
+    import subprocess
+    from datetime import date
+    import os
+    folder = tmp_path / "outputs/promo_budget_result"
+    folder.mkdir(parents=True)
+    data = {"generated_at": str(date.today()), "platforms": {"eleme": {
+        "failed_stores": ["A", "B"], "success_stores": ["C"], "failure_details": [
+            {"store": "A", "failure_type": "budget_mismatch"},
+            {"store": "B", "failure_type": "budget_unverified"}]}}}
+    (folder / "latest_晚餐.json").write_text(json.dumps(data))
+    run = subprocess.run(["zsh", "scripts/rerun_failed_budget.zsh", "--period", "晚餐",
+                          "--platform", "eleme", "--dry-run"], check=True, text=True,
+                         capture_output=True, env=dict(os.environ, OPERATION_ROOT=str(tmp_path)))
+    assert "== 补跑 晚餐 eleme：A ==" in run.stdout
+    assert "不自动补跑：B" in run.stdout

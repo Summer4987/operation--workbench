@@ -64,6 +64,12 @@ for key in ("eleme", "meituan"):
     if platform not in ("all", key):
         continue
     failed = [s for s in (d.get("platforms", {}).get(key, {}).get("failed_stores") or []) if s]
+    if key == "eleme":
+        pending = {item["store"] for item in d["platforms"][key].get("failure_details", [])
+                   if item.get("failure_type") == "budget_unverified"}
+        if pending:
+            print("待核实预算，不自动补跑：" + "、".join(sorted(pending)), file=sys.stderr)
+        failed = [name for name in failed if name not in pending]
     if failed and done.get(f"{period}|{key}"):
         print(f"DONE {key}")
     elif failed:
