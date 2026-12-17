@@ -131,15 +131,16 @@ def _execute_eleme(item: dict, root: Path, dry_run: bool) -> dict:
                 frame.get_by_text('评价内容', exact=True).click(timeout=6000)
                 page.wait_for_timeout(2200)
 
-                # Filter to negative/medium satisfaction reviews first so 5-star reviews don't bury target!
-                # Do NOT pre-filter by 未回复 here so we can accurately detect already-replied reviews by rateId.
+                # Filter by satisfaction rating bucket when rating <= 3 so 5-star reviews don't bury target.
+                # Do NOT pre-filter by 未回复 here so we can accurately detect already-replied reviews by rateId / DOM.
                 rating_v = params.get('rating')
                 try:
                     if rating_v is not None and float(rating_v) == 3:
                         frame.get_by_text('满意度中评(3星)', exact=True).click(timeout=4000)
-                    else:
+                        page.wait_for_timeout(2000)
+                    elif rating_v is not None and float(rating_v) <= 2:
                         frame.get_by_text('满意度评分', exact=True).click(timeout=4000)
-                    page.wait_for_timeout(2200)
+                        page.wait_for_timeout(1800)
                 except Exception:
                     pass
 
@@ -152,12 +153,13 @@ def _execute_eleme(item: dict, root: Path, dry_run: bool) -> dict:
                     latest_batch = captured_rates[-1] if captured_rates else []
                     # Verify against captured API batch by review_id first
                     for i, order_item in enumerate(latest_batch):
-                        shop_name = _clean_store(order_item.get('shopName', ''))
-                        for rate in order_item.get('orderRateInfos') or []:
+                        rates = order_item.get('orderRateInfos') or []
+                        any_replied = any(bool(r.get('replied') or r.get('replyContent')) for r in rates) or (order_item.get('canReply') is False)
+                        for rate in rates:
                             rid = str(rate.get('rateId') or '')
                             rdate = str(rate.get('ratingAt') or '')[:10]
                             if review_id and rid == review_id:
-                                if rate.get('replied'):
+                                if any_replied:
                                     _append_reply_ledger(root, item, '核验该淘宝差评已在平台回复')
                                     return {'state': 'verified', 'method': 'eleme_review_readback', 'detail': f'评价 {review_id} 在平台已是已回复状态，已同步台账。'}
                                 target_idx = i
@@ -167,12 +169,11 @@ def _execute_eleme(item: dict, root: Path, dry_run: bool) -> dict:
                             break
                     if target_idx is not None:
                         break
-                    # Fallback DOM matching when API batch index isn't aligned
-                    cards = frame.locator('button:text-is("回复顾客")')
-                    for ci in range(cards.count()):
-                        btn = cards.nth(ci)
-                        card_text = btn.evaluate("el => (el.closest('[class*=\"rate\"], [class*=\"comment\"], [class*=\"item\"], li') || el.parentElement?.parentElement)?.innerText || ''")
-                        if store in card_text and (not review_day or review_day in card_text) and (not snippet or snippet in card_text):
+                    # Fallback DOM matching directly on .comment-box cards
+                    boxes = frame.locator('.comment-box')
+                    for ci in range(boxes.count()):
+                        ct = boxes.nth(ci).inner_text() or ''
+                        if store in ct and (not review_day or review_day in ct) and (not snippet or snippet in ct):
                             target_idx = ci
                             matched_info = {'domIndex': ci, 'store': store, 'date': review_day}
                             break
@@ -189,33 +190,52 @@ def _execute_eleme(item: dict, root: Path, dry_run: bool) -> dict:
                     return {
                         'state': 'manual_required',
                         'method': 'eleme_review_reply',
-                        'detail': f'在淘宝闪购未回复列表中未找到目标差评（{store} {review_day} ID:{review_id or "未绑定"}），可能已回复或超出展示页数。',
+                        'detail': f'在淘宝闪购评价列表中未找到目标评价（{store} {review_day} ID:{review_id or "未绑定"}），可能已回复或超出展示页数。',
                     }
 
-                # Click 回复顾客 on the matched card (match by raw shopName or exact review content snippet!)
-                reply_btns = frame.locator('button.span-link:text-is("回复顾客"), button:text-is("回复顾客")')
+                # Match exact .comment-box card by raw shopName / review content / date
+                boxes = frame.locator('.comment-box')
                 raw_shop = str((matched_info or {}).get('shopName') or '')
                 raw_content = str((matched_info or {}).get('content') or snippet or '').strip()[:14]
-                btn_to_click = None
-                for ci in range(reply_btns.count()):
-                    b = reply_btns.nth(ci)
-                    ct = b.evaluate("el => (el.closest('[class*=\"rate\"], [class*=\"comment\"], [class*=\"item\"], li') || el.parentElement?.parentElement?.parentElement)?.innerText || ''")
+                target_box = None
+                for ci in range(boxes.count()):
+                    box = boxes.nth(ci)
+                    ct = box.inner_text() or ''
                     store_ok = (store in ct) or (raw_shop and raw_shop in ct) or (raw_content and raw_content in ct)
                     date_ok = (not review_day) or (review_day in ct)
                     content_ok = (not raw_content) or (raw_content in ct)
                     if store_ok and date_ok and content_ok:
-                        btn_to_click = b
+                        target_box = box
                         break
-                if btn_to_click is None and target_idx < reply_btns.count():
-                    btn_to_click = reply_btns.nth(target_idx)
+                if target_box is None and target_idx < boxes.count():
+                    target_box = boxes.nth(target_idx)
 
-                if btn_to_click is None:
-                    return {'state': 'manual_required', 'method': 'eleme_review_reply', 'detail': '未能唯一锁定目标差评的「回复顾客」按钮，已停止防误发'}
+                if target_box is None:
+                    return {'state': 'manual_required', 'method': 'eleme_review_reply', 'detail': '未能唯一锁定目标差评卡片，已停止防误发'}
 
-                btn_to_click.click(timeout=4000)
+                box_text = target_box.inner_text() or ''
+                reply_btn = target_box.locator('button.span-link:text-is("回复顾客"), button:text-is("回复顾客")').first
+                if reply_btn.count() == 0 or not reply_btn.is_visible():
+                    if '修改回复' in box_text or '商家于' in box_text:
+                        if not dry_run:
+                            _append_reply_ledger(root, item, '核验该淘宝评价在平台已是已回复状态')
+                        return {
+                            'state': 'verified',
+                            'method': 'eleme_review_readback' + (' (dry-run)' if dry_run else ''),
+                            'detail': f'核验确认：{store} {review_day} 评价（{review_id or "DOM定位"}）在平台已有商家回复（显示「修改回复」），无需重复发送。',
+                            'beforeObserved': matched_info,
+                            'afterObserved': {'alreadyReplied': True},
+                        }
+                    return {'state': 'manual_required', 'method': 'eleme_review_reply', 'detail': '目标差评卡片未显示「回复顾客」按钮，已停止防误发'}
+
+                reply_btn.click(timeout=4000)
                 page.wait_for_timeout(1000)
-                ta = frame.locator('textarea.reply-textarea, textarea').first
-                sub_btn = frame.locator('button.kw-btn.btn-primary:has-text("提交"), button:has-text("提交")').first
+                ta = target_box.locator('textarea.reply-textarea').first
+                if ta.count() == 0 or not ta.is_visible():
+                    ta = frame.locator('textarea.reply-textarea:visible, textarea:visible').first
+                sub_btn = target_box.locator('button.kw-btn.btn-primary:has-text("提交")').first
+                if sub_btn.count() == 0 or not sub_btn.is_visible():
+                    sub_btn = frame.locator('button.kw-btn.btn-primary:has-text("提交"):visible').first
                 try:
                     ta.wait_for(state='visible', timeout=5000)
                     sub_btn.wait_for(state='visible', timeout=5000)
