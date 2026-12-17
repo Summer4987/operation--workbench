@@ -1,0 +1,34 @@
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+--- a/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/enterprise_channel.py
+@@ -45,6 +45,12 @@
+         else:
+             from .bot_silent import observe
+             observe(packet, self.config['binding_id'])
++            try:
++                from .bot_capture import receive
++                receive(packet, self.config['binding_id'])
++            except Exception as exc:
++                # No message content in diagnostics, no fallback to group replies.
++                self.repo.set('group_learning_failure', {'at': time.time(), 'kind': type(exc).__name__})
+             groups = set()
+             owner = self.config['owner_target']
+             external = verified_external(self.repo, self.config, self.runtime)
+diff --git a/apps/wechat-knowledge-bridge/bridge/adapters/bot_capture.py b/apps/wechat-knowledge-bridge/bridge/adapters/bot_capture.py
+new file mode 100644
+--- /dev/null
++++ b/apps/wechat-knowledge-bridge/bridge/adapters/bot_capture.py
+@@ -0,0 +1,13 @@
++"""Read only installed main code. Group text never enters owner chat."""
++from runpy import run_path
++from .bot_silent import ROOT
++
++HUB = ROOT.parent / 'hub-release/ai-business-center/hub'
++STORES = run_path(str(HUB / 'insights.py'))['STORES']
++capture = run_path(str(HUB / 'bot_learning.py'))['capture']
++
++
++def receive(packet, binding):
++    if (ROOT / 'bot-learning.disabled').exists():
++        return
++    capture(ROOT, packet, binding, STORES)

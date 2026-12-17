@@ -66,7 +66,7 @@ def record(state):
 
 def verify():
     import install
-    subprocess.run([sys.executable,'-m','unittest','test_hub','test_bot_center','test_center','test_daily','test_evolution','test_team','test_director','test_skills','test_watches'],cwd=HERE,check=True)
+    subprocess.run([sys.executable,'-m','unittest','test_hub','test_bot_center','test_bot_learning','test_center','test_daily','test_evolution','test_team','test_director','test_skills','test_watches'],cwd=HERE,check=True)
     subprocess.run(install.SSH+[install.HOST,'sudo python3 -'],input=(HERE/'smoke.py').read_bytes(),check=True)
     record('回归及正式入口通过')
 

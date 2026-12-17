@@ -23,6 +23,11 @@ case "${1:-}" in
     patch_name=supplier_orders
     message='Restrict supplier groups to validated daily order rows'
     ;;
+  --group-learning)
+    patch_name=group_learning
+    message="Extract limited group facts locally without enabling group chat"
+    [[ -r "$HOME/Library/Application Support/xiong-operation/hub-release/ai-business-center/hub/bot_learning.py" ]]
+    ;;
   --group-silent)
     patch_name=group_silent
     message="Quarantine group callbacks before chat processing"
