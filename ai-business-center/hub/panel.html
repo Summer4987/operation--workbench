@@ -281,6 +281,47 @@ label input[type=checkbox]{display:inline;width:auto;margin-right:8px}
  .advice-box{flex-direction:column;gap:5px;padding:9px 11px}
  .row button{min-height:38px}
 }
+.nav-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--red);color:#fff;font-size:11px;font-weight:750;line-height:1;margin-left:5px;font-variant-numeric:tabular-nums}
+.watch-store-group{margin-bottom:16px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-xs);overflow:hidden}
+.watch-store-group.has-attention{border-color:var(--amber-line);box-shadow:0 2px 10px rgba(217,119,6,.08)}
+.watch-store-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 18px;background:var(--surface-2);border-bottom:1px solid var(--line-soft)}
+.watch-store-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.watch-store-name{font-size:16.5px;font-weight:800;color:var(--ink);background:none;border:none;padding:0;min-height:0;box-shadow:none}
+.watch-store-name:hover{color:var(--brand);background:none}
+.watch-store-list{display:flex;flex-direction:column;gap:12px;padding:14px 16px}
+.watch-card{border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:var(--radius);background:var(--surface);padding:15px 17px}
+.watch-card.kind-scheduled{border-left-color:var(--el)}
+.watch-card.kind-observe{border-left-color:var(--ok)}
+.watch-card.is-ready{border-left-color:var(--red);background:linear-gradient(180deg,rgba(254,242,242,.38) 0%,var(--surface) 38%)}
+.watch-card.is-closed{border-left-color:var(--muted-2);background:var(--surface-2);opacity:.9}
+.watch-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.watch-card-title{font-size:15.5px;font-weight:750;color:var(--ink);margin:0}
+.watch-tags{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.watch-clock-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line-soft)}
+.watch-clock-cell{min-width:0}
+.watch-clock-cell small{display:block;font-size:11.5px;font-weight:650;color:var(--muted);margin-bottom:2px}
+.watch-clock-cell strong{display:block;font-size:13px;font-weight:700;color:var(--ink);line-height:1.45;font-variant-numeric:tabular-nums}
+.watch-clock-cell.is-highlight strong{color:var(--brand)}
+.watch-focus-box{margin:8px 0;padding:10px 13px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line-soft);font-size:13.5px;line-height:1.62;color:var(--ink-2)}
+.watch-focus-box b{color:var(--ink);font-weight:700}
+.watch-redline{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:13px;color:var(--amber-text)}
+.watch-actions-log{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.watch-action-pill{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--el-soft);border:1px solid var(--el-line);color:var(--el-text);font-weight:600}
+.watch-suppressed{margin:8px 0;padding:9px 12px;border-radius:9px;background:var(--amber-soft);border:1px solid var(--amber-line);font-size:12.5px;color:var(--amber-text)}
+.watch-suppressed details{border:none;padding:0;margin:0}
+.watch-suppressed summary{font-size:12.5px;font-weight:650;color:var(--amber-text)}
+.watch-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+.watch-kpi-cell{padding:9px 11px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line-soft);min-width:0}
+.watch-kpi-cell small{display:block;font-size:11.5px;color:var(--muted)}
+.watch-kpi-cell strong{display:block;font-size:15px;font-weight:750;color:var(--ink);margin-top:2px;font-variant-numeric:tabular-nums}
+.watch-kpi-cell span{display:block;font-size:11.5px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
+.watch-conclusion{margin:10px 0;padding:12px 14px;border-radius:10px;background:var(--brand-soft);border:1.5px solid var(--brand-line)}
+.watch-conclusion-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:12.5px;color:var(--brand);font-weight:700}
+.watch-pending-box{display:flex;align-items:center;gap:8px;margin:10px 0;padding:10px 13px;border-radius:9px;background:var(--brand-soft);border:1px dashed var(--brand-line);font-size:13px;color:var(--brand);font-weight:600}
+.watch-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--line-soft)}
+.watch-bar button{min-height:32px;padding:5px 11px;font-size:12.5px}
+.watch-filter-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 14px}
+@media(max-width:720px){.watch-clock-strip{grid-template-columns:1fr}.watch-store-list{padding:10px}.watch-card{padding:12px}}
 </style>
 <dialog id="flow"><form id="fedit"><h2 id="ftitle"></h2><p class="sub" id="fhint"></p><div id="fbody"></div><p id="ferror" role="alert"></p><div class="row"><button type="button" id="back">取消</button><button id="confirm" class="primary">确认</button></div></form></dialog>
 <script>
@@ -852,7 +893,7 @@ function dailyHome(b){
   }))
  }
 }
-const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['门店','看门店'],['活动','门店活动'],['协作','AI 员工工作室'],['决策追踪','长期复盘']]
+const navItems=[['今日','今日经营'],['复盘','昨日复盘'],['门店','看门店'],['活动','门店活动'],['协作','AI 员工工作室'],['决策追踪','监测观察']]
 function storeJointBrief(b){
  const advMap=board.storeAdvisor||{}
  const list=(board.profiles||[]).map(p=>({profile:p,adv:advMap[p.store]})).filter(x=>x.adv)
@@ -915,8 +956,11 @@ function storeJointBrief(b){
 function draw(){
  const nav=$('sections')
  nav.replaceChildren()
+ const watchAttn=Number(board.watchAttention||0)
+ notifyParent({type:'xiong-hub-badges',watchAttention:watchAttn})
  for(const [key,label] of navItems){
   const btn=button(nav,label,()=>key==='协作'?tasks():go(key),tab===key?'active':'')
+  if(key==='决策追踪'&&watchAttn>0)node(btn,'span',String(watchAttn),'nav-badge')
   if(tab===key)btn.setAttribute('aria-current','page')
  }
  if($('toolbox'))$('toolbox').classList.toggle('active',tab==='技能中心')
@@ -961,6 +1005,7 @@ function draw(){
  for(const msg of board.issues)node(b,'p',plain(msg),'warn-text')
  if(tab==='活动'){activityBoard(b);return}
  if(tab==='决策追踪'){
+  watchesBoard(b)
   decisions(b)
   const natural=(teamData.cases||[]).filter(c=>!c.decision)
   if(natural.length){
@@ -1235,9 +1280,11 @@ function stores(b){
   activityAuditStore(refBox,store)
  }else{
   const matches=all.filter(r=>r.scope.replace(/店$/,'')===store&&r.status!=='已失效')
+  const storeWatches=(board.watches||[]).filter(w=>w.scope===store&&w.status!=='已结束')
+  for(const w of storeWatches)button(node(refBox,'div','','entry'),'监测观察 · '+w.platform+' · '+w.title+'（'+w.status+'）',()=>watchJump(w.id),'link')
   for(const r of matches)button(node(refBox,'div','','entry'),statusOf(r)+' · '+titleOf(r),()=>tasks('',r.id,r.kind),'link')
-  for(const d of board.decisions.filter(x=>x.scope===store||x.control===store))button(node(refBox,'div','','entry'),'长期复盘 · '+decisionTitle(d),()=>effect(d.id),'link')
-  if(!matches.length&&!board.decisions.some(x=>x.scope===store||x.control===store))sub(refBox,'暂无关联记录。')
+  for(const d of board.decisions.filter(x=>x.scope===store||x.control===store))button(node(refBox,'div','','entry'),'改店对比 · '+decisionTitle(d),()=>effect(d.id),'link')
+  if(!matches.length&&!storeWatches.length&&!board.decisions.some(x=>x.scope===store||x.control===store))sub(refBox,'暂无关联记录。')
  }
 }
 function stateTag(td,state){
@@ -1441,17 +1488,17 @@ function activityAuditStore(b,name){
  if(rows.length)grid(box,['平台','当前活动配置','单店昨日活动成本','到期提醒','配置变动'],rows)
 }
 function flow(title,hint,body,fields,after,readExtra){
- const verbs={'联合调查':'开始调查','关联实施':'保存并跟踪效果','岗位跟进':'添加跟进任务','确认节点':'保存结论','记录决策':'开始对比','复盘':'保存结论和经验','沉淀经验':'让 AI 记住','追踪异常':'添加排查任务','模型分析':'提交分析请求','设置费率':'保存估算单价','设置门店阶段':'保存门店阶段','评价分析':'保存评价','选择核查方案':'创建跟进任务','补充材料':'保存资料','改进立项':'添加评估任务'}
+ const verbs={'联合调查':'开始调查','关联实施':'保存并跟踪效果','岗位跟进':'添加跟进任务','确认节点':'保存结论','记录决策':'开始对比','复盘':'保存结论和经验','沉淀经验':'让 AI 记住','追踪异常':'添加排查任务','模型分析':'提交分析请求','设置费率':'保存估算单价','设置门店阶段':'保存门店阶段','评价分析':'保存评价','选择核查方案':'创建跟进任务','补充材料':'保存资料','改进立项':'添加评估任务','创建监测':'确认开启监测','更新监测':'保存监测调整','结束监测':'确认结束监测'}
  $('confirm').textContent=verbs[body.action]||'保存'
 
  $('ftitle').textContent=title;$('fhint').textContent=hint;$('fbody').replaceChildren();$('ferror').textContent=''
  for(const [key,name,type,init] of fields){
   const label=node($('fbody'),'label',name)
   const el=node(label,Array.isArray(type)?'select':type==='area'?'textarea':'input','')
-  el.name=key;el.required=!['control','until','note'].includes(key)
+  el.name=key;el.required=!['control','until','note','condition','memoryContent','saveMemory'].includes(key)
   if(Array.isArray(type))for(const opt of type){const [v,t]=Array.isArray(opt)?opt:[opt,opt];node(el,'option',t).value=v}
   else if(type==='area')el.rows=4
-  else {el.type=type||'text';if(type==='number'){el.min=0;el.step='any'}}
+  else {el.type=type||'text';if(type==='number'){el.min=key==='days'?1:0;if(key==='days')el.max=30;el.step=key==='days'?1:'any'}}
   if(init!=null)el.value=init
  }
  $('back').onclick=()=>$('flow').close()
@@ -1463,6 +1510,303 @@ function flow(title,hint,body,fields,after,readExtra){
   }catch(err){$('ferror').textContent=err.message}finally{$('confirm').disabled=false}
  }
  $('flow').showModal()
+}
+let watchFilter='active',watchStoreFilter='全部门店'
+const watchCatOpts=[['orders_conv','订单与转化（含下单率/掉单）'],['ticket','单均收入 / 客单'],['profit','订单毛利 / 成本'],['review','差评与评价']]
+const watchKindOpts=[['scheduled','定期复查（指定天查一次，次日出结论）'],['observe','长期观察（多天连续跟踪，满期出结论）']]
+function defaultWatchPreset(r){
+ const plat=(r.title||'').split(' · ')[0]
+ const platform=['美团','淘宝闪购'].includes(plat)?plat:'双平台'
+ const sig=r.signal||''
+ const cat=sig==='profit'?'profit':sig==='review'?'review':sig==='ticket'?'ticket':'orders_conv'
+ const rawQ=(r.feedback||r.goal||'').trim()
+ return {
+  kind:'observe',
+  scope:r.scope,
+  platform,
+  category:cat,
+  title:titleOf(r).replace(/^(美团|淘宝闪购)\s*·\s*/,'').slice(0,48)+' 持续监测',
+  question:rawQ?rawQ.slice(0,300):'持续跟踪核心订单与转化能否恢复至上周同期水平',
+  condition:'',
+  start:board.today,
+  days:7,
+  sourceTask:r.id,
+ }
+}
+function watchJump(id){
+ const target=(board.watches||[]).find(w=>w.id===id)
+ watchFilter=target&&target.status==='已结束'?'closed':'active'
+ watchStoreFilter='全部门店'
+ go('决策追踪')
+ setTimeout(()=>{
+  const el=document.getElementById('watch-'+id)
+  if(el)el.scrollIntoView({behavior:'smooth',block:'start'})
+ },40)
+}
+function openCreateWatch(preset={},sourceTask=null){
+ const names=(board.profiles||[]).map(x=>x.store)
+ const fromTask=Boolean(sourceTask||preset.sourceTask)
+ const body={action:'创建监测'}
+ if(fromTask){body.sourceTask=sourceTask?.id||preset.sourceTask;body.closeSource=true}
+ const hint=fromTask
+  ?'转入后，本条调查单会自动结单清出待办；监测期间同店同平台同类预警会自动并入，不再重复推待办、不推送企微。'
+  :'创建后按门店展示在「监测观察」看板，每天 08:35 完整日报到齐后自动更新；监测期间同店同平台同类预警自动并入，不推送企微。'
+ flow(fromTask?'转入监测观察':'新建监测任务',hint,body,[
+  ['kind','监测类型',watchKindOpts,preset.kind||'observe'],
+  ['scope','监测门店',names,preset.scope||store||names[0]],
+  ['platform','监测平台',['美团','淘宝闪购','双平台'],preset.platform||'美团'],
+  ['category','问题大类（用于去重同问题预警）',watchCatOpts,preset.category||'orders_conv'],
+  ['title','监测标题（简短明了）','text',preset.title||''],
+  ['start','开始观察业务日（定期复查通常选今天，明早出结果）','date',preset.start||board.today],
+  ['days','观察天数（定期复查填 1，长期观察填 2~30）','number',String(preset.days||(preset.kind==='scheduled'?1:7))],
+  ['question','关注什么问题 / 到期要确认什么','area',preset.question||''],
+  ['condition','判断红线 / 后续动作条件（可选，例如：新客转化 < 13.19% 则上新客券）','area',preset.condition||''],
+ ],r=>{
+  if(fromTask){
+   $('alert').textContent=`已转入监测观察：${r.scope} · ${r.title}（原待办已结单清出）。可切到顶栏「监测观察」查看更新倒计时。`
+  }else{
+   watchFilter='active';watchStoreFilter='全部门店';watchJump(r.id)
+  }
+ })
+}
+function openEditWatch(w){
+ flow('调节监测任务 · '+w.scope,'可直接修改观察天数、关注问题或判断红线；延长天数后会自动恢复观察状态并重新计算更新倒计时。',{action:'更新监测',id:w.id},[
+  ['kind','监测类型',watchKindOpts,w.kind],
+  ['category','问题大类',watchCatOpts,w.category],
+  ['title','监测标题','text',w.title],
+  ['start','开始观察业务日','date',w.start],
+  ['days','总观察天数（1~30）','number',String(w.days)],
+  ['question','关注问题','area',w.question],
+  ['condition','判断红线 / 动作条件（可选）','area',w.condition||''],
+ ],()=>watchJump(w.id))
+}
+function openWatchAction(w){
+ flow('登记线下动作 · '+w.scope,'记下你在观察中途实际改了什么（如上线新客券、调起送价或调推广），方便系统对照改前与改后表现。不会自动改店。',{action:'更新监测',id:w.id},[
+  ['actionDate','改动生效日期','date',board.today],
+  ['actionNote','实际改了什么（简明说明）','area',''],
+ ],()=>watchJump(w.id))
+}
+function openCloseWatch(w){
+ flow('结束监测 · '+w.scope+' · '+w.title,'结束后，该门店同平台同类问题会恢复正常待办预警推送。如需留作长期经验，可填写下方经验总结。',{action:'结束监测',id:w.id},[
+  ['note','结案说明（可选，例如：新客转化已回升，停止观察）','area',w.closeNote||''],
+  ['saveMemory','是否同时沉淀为 AI 长期经验？',[['no','仅结束监测，不存经验'],['yes','结束并存入 AI 长期经验']],'no'],
+  ['memoryContent','经验正文（选择存入时生效，留空则自动用本次结论）','area',(w.summary?.conclusion||'').slice(0,1200)],
+ ],()=>{},()=>{
+  const sel=$('fbody').querySelector('[name=saveMemory]')
+  return {saveMemory:sel?.value==='yes'}
+ })
+}
+function watchesBoard(b){
+ const list=board.watches||[]
+ const activeAll=list.filter(w=>w.status!=='已结束')
+ const readyAll=activeAll.filter(w=>w.status==='待看结论'||w.needsAttention)
+ const schedAll=activeAll.filter(w=>w.kind==='scheduled')
+ const obsAll=activeAll.filter(w=>w.kind==='observe')
+ const closedAll=list.filter(w=>w.status==='已结束')
+ const storeCount=new Set(activeAll.map(w=>w.scope)).size
+
+ const top=node(b,'div','','section-head')
+ const topLeft=node(top,'div','')
+ node(topLeft,'h2','监测观察 · 定期复查与长期观察')
+ sub(topLeft,'按门店集中管理定期复查与长期观察任务；监测中同门店同平台同类预警自动并入，不再重复推待办，也不推送企微。')
+ button(top,'＋ 新建监测任务',()=>openCreateWatch({scope:store||board.profiles?.[0]?.store}),'primary')
+
+ const kpis=node(b,'div','','money')
+ const addKpi=(title,val,note,accent=false)=>{
+  const c=node(kpis,'article','',accent?'accent':'')
+  node(c,'small',title);node(c,'b',String(val));node(c,'small',note)
+ }
+ addKpi('进行中监测',activeAll.length+' 项',storeCount?'覆盖 '+storeCount+' 家门店':'当前无进行中任务',true)
+ addKpi('待看结论 / 新预警',readyAll.length+' 项',readyAll.length?'点开下方高亮门店查看结论':'暂无待查看新结果')
+ addKpi('定期复查',schedAll.length+' 项','指定次日 08:35 日报到齐后复核')
+ addKpi('长期观察',obsAll.length+' 项','多天连续跟踪，满期自动出结论')
+
+ const fbar=node(b,'div','','watch-filter-bar')
+ const tabs=node(fbar,'div','','plat-tabs')
+ const filterDefs=[
+  ['active','进行中（'+activeAll.length+'）'],
+  ['ready','待看结论（'+readyAll.length+'）'],
+  ['scheduled','定期复查（'+schedAll.length+'）'],
+  ['observe','长期观察（'+obsAll.length+'）'],
+  ['closed','已结束（'+closedAll.length+'）'],
+ ]
+ for(const [k,lbl] of filterDefs){
+  button(tabs,lbl,()=>{watchFilter=k;draw()},watchFilter===k?'primary':'')
+ }
+ const watchStores=[...new Set(list.map(w=>w.scope))]
+ const storeSelOpts=['全部门店',...watchStores,...(board.profiles||[]).map(x=>x.store).filter(s=>!watchStores.includes(s))]
+ choose(fbar,'按门店查看',storeSelOpts,watchStoreFilter,v=>{watchStoreFilter=v;draw()})
+
+ const filtered=list.filter(w=>{
+  if(watchStoreFilter!=='全部门店'&&w.scope!==watchStoreFilter)return false
+  if(watchFilter==='active')return w.status!=='已结束'
+  if(watchFilter==='ready')return w.status!=='已结束'&&(w.status==='待看结论'||w.needsAttention)
+  if(watchFilter==='scheduled')return w.status!=='已结束'&&w.kind==='scheduled'
+  if(watchFilter==='observe')return w.status!=='已结束'&&w.kind==='observe'
+  if(watchFilter==='closed')return w.status==='已结束'
+  return true
+ })
+
+ if(!filtered.length){
+  const empty=panel(b)
+  sub(empty,watchFilter==='closed'?'暂无已结束的历史监测任务。':'当前筛选下没有监测任务。你可以在「AI 员工工作室」查看调查单后一键点「转入监测观察」，或直接点右上角「＋ 新建监测任务」。')
+  return
+ }
+
+ const groups=new Map()
+ for(const w of filtered){
+  if(!groups.has(w.scope))groups.set(w.scope,[])
+  groups.get(w.scope).push(w)
+ }
+ const orderedStores=[...groups.entries()].sort((a,b)=>{
+  const aAttn=a[1].some(w=>w.status==='待看结论'||w.needsAttention)?1:0
+  const bAttn=b[1].some(w=>w.status==='待看结论'||w.needsAttention)?1:0
+  if(aAttn!==bAttn)return bAttn-aAttn
+  const aUp=a[1].map(w=>w.updated||'').sort().at(-1)||''
+  const bUp=b[1].map(w=>w.updated||'').sort().at(-1)||''
+  return bUp.localeCompare(aUp)
+ })
+
+ for(const [storeName,items] of orderedStores){
+  items.sort((a,b)=>Number(b.status==='待看结论'||b.needsAttention)-Number(a.status==='待看结论'||a.needsAttention)||(b.updated||'').localeCompare(a.updated||''))
+  const hasAttn=items.some(w=>w.status!=='已结束'&&(w.status==='待看结论'||w.needsAttention))
+  const grp=node(b,'section','',`watch-store-group${hasAttn?' has-attention':''}`)
+  const sh=node(grp,'div','','watch-store-head')
+  const st=node(sh,'div','','watch-store-title')
+  button(st,storeName+' ↗',()=>profile(storeName),'watch-store-name')
+  node(st,'span',items.length+' 项监测','tag')
+  const readyN=items.filter(w=>w.status==='待看结论').length
+  if(readyN)node(st,'span',readyN+' 项待看结论','tag danger')
+  const supN=items.reduce((acc,w)=>acc+(w.suppressed||[]).length,0)
+  if(supN)node(st,'span','已拦截重复预警 '+supN+' 次','tag gold')
+  button(sh,'＋ 给'+storeName+'加监测',()=>openCreateWatch({scope:storeName}),'link')
+
+  const wrap=node(grp,'div','','watch-store-list')
+  for(const w of items){
+   const sc=w.schedule||{},sm=w.summary||{}
+   const cardCls=['watch-card','kind-'+w.kind,w.status==='待看结论'?'is-ready':'',w.status==='已结束'?'is-closed':''].filter(Boolean).join(' ')
+   const card=node(wrap,'div','',cardCls)
+   card.id='watch-'+w.id
+
+   const ch=node(card,'div','','watch-card-head')
+   node(ch,'h3',w.title,'watch-card-title')
+   const tags=node(ch,'div','','watch-tags')
+   node(tags,'span',sc.kindLabel||(w.kind==='scheduled'?'定期复查':'长期观察'),w.kind==='scheduled'?'tag':'tag ok')
+   node(tags,'span',w.platform,'tag')
+   node(tags,'span',sc.categoryLabel||'订单与转化','tag')
+   if(w.pendingEval)node(tags,'span','AI 正在生成结论…','tag gold')
+   else if(w.status==='待看结论')node(tags,'span','待看结论','tag danger')
+   else if(w.status==='已结束')node(tags,'span','已结束','tag')
+   else node(tags,'span',w.needsAttention?'观察中 · 有新预警':'观察中',w.needsAttention?'tag gold':'tag ok')
+
+   const clock=node(card,'div','','watch-clock-strip')
+   const addClock=(lbl,val,hl=false)=>{
+    const c=node(clock,'div','',hl?'watch-clock-cell is-highlight':'watch-clock-cell')
+    node(c,'small',lbl);node(c,'strong',val||'—')
+   }
+   addClock('观察窗口与进度',`${w.start.slice(5)} 至 ${w.targetDay.slice(5)} · ${sc.progressText||('共 '+w.days+' 天')}`)
+   addClock('下次数据更新',sc.nextUpdateLabel||'每日 08:35 完整日报到齐后更新',w.status!=='已结束')
+   addClock('预计出结论时间',sc.resultAtLabel||`${w.resultDate?.slice(5)||''} 08:35`,w.status==='待看结论')
+
+   const fb=node(card,'div','','watch-focus-box')
+   const qLine=node(fb,'div','')
+   node(qLine,'b','关注问题：');qLine.append(document.createTextNode(w.question||''))
+   if(w.condition){
+    const rl=node(fb,'div','','watch-redline')
+    node(rl,'b','判断红线 / 动作条件：');rl.append(document.createTextNode(w.condition))
+   }
+   if(w.closeNote){
+    const cl=node(fb,'div','','watch-redline')
+    node(cl,'b','结案说明：');cl.append(document.createTextNode(w.closeNote))
+   }
+
+   if((w.actions||[]).length){
+    const al=node(card,'div','','watch-actions-log')
+    for(const act of w.actions){
+     node(al,'span',`改店动作 ${act.date.slice(5)}：${act.note}`,'watch-action-pill')
+    }
+   }
+
+   if((w.suppressed||[]).length){
+    const sb=node(card,'div','','watch-suppressed')
+    const det=node(sb,'details','')
+    node(det,'summary',`已自动并入 ${w.suppressed.length} 条同店同类预警（未重复推入待办 · 点击查看）`)
+    for(const item of w.suppressed){
+     node(det,'p',`${item.day.slice(5)} · ${item.platform} · ${plain(item.title)}：${plain(item.evidence)}`)
+    }
+   }
+
+   if((w.daily||[]).length){
+    const kg=node(card,'div','','watch-kpi-grid')
+    const addMetric=(lbl,val,subTxt='')=>{
+     const cell=node(kg,'div','','watch-kpi-cell')
+     node(cell,'small',lbl);node(cell,'strong',val);if(subTxt)node(cell,'span',subTxt)
+    }
+    const fmtRate=v=>v==null?'—':v.toFixed(2)+'%'
+    const fmtDiffPp=(a,b)=>a==null||b==null?'':`上周 ${b.toFixed(2)}%（${(a-b)>=0?'+':''}${(a-b).toFixed(2)}pp）`
+    addMetric('日均订单',sm.ordersAvg==null?'—':sm.ordersAvg+' 单',sm.ordersPct==null?'暂无上周对比':`较上周同期 ${sm.ordersPct>=0?'+':''}${sm.ordersPct}%`)
+    addMetric('新客转化率',fmtRate(sm.newConvAvg),fmtDiffPp(sm.newConvAvg,sm.newConvPrevAvg))
+    addMetric('老客转化率',fmtRate(sm.oldConvAvg),fmtDiffPp(sm.oldConvAvg,sm.oldConvPrevAvg))
+    addMetric('整体下单率',fmtRate(sm.orderConvAvg),fmtDiffPp(sm.orderConvAvg,sm.orderConvPrevAvg))
+    addMetric('单均收入',sm.avgTicket==null?'—':sm.avgTicket.toFixed(2)+' 元',sm.avgTicketPrev==null?'':`上周 ${sm.avgTicketPrev.toFixed(2)} 元`)
+    addMetric('累计订单毛利',sm.profitTotal==null?'—':sm.profitTotal.toFixed(1)+' 元',sm.spendTotal==null?'':`推广费 ${sm.spendTotal.toFixed(1)} 元`)
+
+    const dayFold=fold(card,`展开逐日监测明细（已收齐 ${w.daily.length} 天）`)
+    const actMap=Object.fromEntries((w.actions||[]).map(a=>[a.date,a.note]))
+    grid(dayFold,['业务日','订单（较上周）','新客转化','老客转化','下单率','单均收入','毛利','推广费','备注'],w.daily.map(d=>[
+     d.day.slice(5)+' '+d.wd,
+     (d.orders??'—')+(d.ordersPct!=null?` (${d.ordersPct>=0?'+':''}${d.ordersPct}%)`:''),
+     d.newConv==null?'—':d.newConv.toFixed(2)+'%',
+     d.oldConv==null?'—':d.oldConv.toFixed(2)+'%',
+     d.orderConv==null?'—':d.orderConv.toFixed(2)+'%',
+     d.avgTicket==null?'—':d.avgTicket.toFixed(2),
+     d.profit==null?'—':d.profit.toFixed(1),
+     d.spend==null?'—':d.spend.toFixed(1),
+     actMap[d.day]||''
+    ]))
+   }else{
+    sub(card,`尚无 ${w.start.slice(5)} 起完整日报数据，将在 ${sc.nextUpdateLabel||'次日 08:35'} 自动补入首日指标。`)
+   }
+
+   if(w.pendingEval){
+    const pb=node(card,'div','','watch-pending-box')
+    node(pb,'span','','chat-dot')
+    pb.append(document.createTextNode('AI 正在结合最新实盘数据生成监测结论，约 1 分钟内自动显示在这里…'))
+   }else if(sm.conclusion){
+    const cb=node(card,'div','','watch-conclusion')
+    const cHead=node(cb,'div','','watch-conclusion-head')
+    node(cHead,'span',w.status==='待看结论'?'到期监测结论':'阶段监测结论')
+    node(cHead,'span',`${(sm.conclusionAt||'').slice(5,16).replace('T',' ')} · ${sm.conclusionEngine||'本机规则'}（截至 ${sm.conclusionDay||''}）`)
+    renderBrief(cb,plain(sm.conclusion))
+   }
+
+   const bar=node(card,'div','','watch-bar')
+   if(w.status!=='已结束'){
+    button(bar,'调节参数',()=>openEditWatch(w))
+    button(bar,'＋2 天',async()=>{
+     try{await api({action:'更新监测',id:w.id,extendDays:2});await refresh();$('alert').textContent=`已将「${w.scope} · ${w.title}」延长 2 天。`}catch(e){$('alert').textContent=e.message}
+    })
+    button(bar,'＋7 天',async()=>{
+     try{await api({action:'更新监测',id:w.id,extendDays:7});await refresh();$('alert').textContent=`已将「${w.scope} · ${w.title}」延长 7 天。`}catch(e){$('alert').textContent=e.message}
+    })
+    button(bar,'登记改店动作',()=>openWatchAction(w))
+    const evalBtn=button(bar,'立即出阶段结论',async()=>{
+     evalBtn.disabled=true
+     try{await api({action:'立即评估监测',id:w.id});await refresh();$('alert').textContent='已加入评估队列，约 1 分钟内在此卡片自动显示结论。'}catch(e){$('alert').textContent=e.message;evalBtn.disabled=false}
+    })
+    if(!(w.daily||[]).length||w.pendingEval)evalBtn.disabled=true
+    if(w.needsAttention&&w.status!=='待看结论'){
+     button(bar,'知道了（消红点）',async()=>{
+      try{await api({action:'更新监测',id:w.id,ack:true});await refresh()}catch(e){$('alert').textContent=e.message}
+     })
+    }
+    button(bar,'结束观察',()=>openCloseWatch(w),w.status==='待看结论'?'primary':'')
+   }
+   if(w.sourceTask){
+    button(bar,'查看原调查单 ↗',()=>tasks('',w.sourceTask),'link')
+   }
+  }
+ }
 }
 function newDecision(s,preset={}){
  const names=board.profiles.map(x=>x.store)
@@ -1516,11 +1860,17 @@ function signal(b,a){
  x.classList.add('signal-card')
  node(head,'h2',a.store+' · '+a.platform+' · '+plain(a.title))
  const task=a.task?all.find(t=>t.id===a.task):all.find(t=>t.scope===a.store&&(t.title===a.platform+' · '+a.title||(t.signal===a.code&&t.title.startsWith(a.platform+' · ')))&&t.kind==='task'&&(t.status!=='已验收'||t.observed===a.day))
- node(head,'span',task?statusOf(task):'待核对',task?'tag':'tag gold')
+ if(a.suppressedByWatch&&a.watchId){
+  node(head,'span','已并入监测观察','tag ok')
+ }else{
+  node(head,'span',task?statusOf(task):'待核对',task?'tag':'tag gold')
+ }
  finding(x,a)
  const r=line(x)
  if(!storeView)button(r,'看这家店的数据',()=>profile(a.store))
- if(task)button(r,task.status==='已验收'?'回看已结单记录':'去处理待办',()=>tasks('',task.id),task.status==='已验收'?'':'primary')
+ if(a.suppressedByWatch&&a.watchId){
+  button(r,'去监测观察查看',()=>watchJump(a.watchId),'primary')
+ }else if(task)button(r,task.status==='已验收'?'回看已结单记录':'去处理待办',()=>tasks('',task.id),task.status==='已验收'?'':'primary')
  else button(r,'添加排查任务',()=>flow('添加排查任务',plain(a.evidence)+' 只安排调查，不改店铺设置。',{action:'追踪异常',alert:a},[],t=>tasks('',t.id)),'primary')
  if(!storeView)modelButtons(r,{alert:a})
 }
@@ -1940,6 +2290,19 @@ async function pollTasks(){
 }
 setInterval(pollTasks,10000)
 document.addEventListener('visibilitychange',pollTasks)
+let checkingWatches=false
+async function pollWatches(){
+ if(checkingWatches||tab!=='决策追踪'||document.hidden||document.querySelector('dialog[open]'))return
+ if(!(board.watches||[]).some(w=>w.pendingEval))return
+ checkingWatches=true
+ try{
+  const next=await api({action:'驾驶舱'})
+  if(tab==='决策追踪'){board=next;draw()}
+ }catch{}
+ finally{checkingWatches=false}
+}
+setInterval(pollWatches,10000)
+document.addEventListener('visibilitychange',pollWatches)
 let checkingHome=false
 async function pollHome(){
  if(checkingHome||!['今日','复盘'].includes(tab)||document.hidden)return

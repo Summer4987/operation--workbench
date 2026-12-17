@@ -120,6 +120,11 @@ article{padding:clamp(18px,2vw,24px)}
 .chat-composer-err{color:var(--red-text);font-size:12.5px;font-weight:600;margin-top:6px}
 .chat-composer-wait{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--ink-2)}
 .chat-composer-wait-main{display:inline-flex;align-items:center;gap:8px}
+.watch-active-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:9px 13px;border-radius:10px;background:var(--ok-soft);border:1px solid var(--ok-line);font-size:12.5px;color:var(--ok-text)}
+.watch-suggest-card{margin-top:12px;padding:13px 15px;border-radius:var(--radius);background:linear-gradient(135deg,var(--brand-soft) 0%,var(--surface) 75%);border:1.5px solid var(--brand-line);box-shadow:var(--shadow-xs)}
+.watch-suggest-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.watch-suggest-head strong{font-size:13.5px;color:var(--ink)}
+.watch-suggest-meta{font-size:12.5px;color:var(--ink-2);line-height:1.58;margin-bottom:10px}
 .tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:650;line-height:1.2;padding:3px 8px;color:var(--brand);background:var(--brand-soft);border:1px solid var(--brand-line);border-radius:6px;white-space:nowrap}
 .gold{background:var(--amber-soft);color:var(--amber-text);border-color:var(--amber-line)}
 .tag.danger{background:var(--red-soft);color:var(--red-text);border-color:var(--red-line)}
@@ -307,7 +312,7 @@ function render(){
   helpEl.append(document.createTextNode('当前正在查看「已完成」历史记录（刷新页面会回到未完成调查）。'))
   const back=button(helpEl,'回到未完成待办',()=>{$('filter').value='未完成';render()},'link')
   back.style.marginLeft='8px'
- }else helpEl.textContent='这里只收录 AI 员工的自动巡检、联合调查和专项跟进任务；你的日常普通待办不进入这里。'
+ }else helpEl.textContent='这里是 AI 接单分诊台：没问题直接点「结单」清掉，需要持续盯的点「转入监测观察」移到监测看板；监测中同类预警自动并入，不重复推待办。'
  $('tasks').className=kind==='task'?'active':''
  $('memories').className=kind==='memory'?'active':''
  const rows=all.filter(x=>x.kind===kind&&(x.systemWork?f==='系统记录':((kind!=='task'||isAiTask(x))&&(f==='今日有进展'&&x.time.slice(0,10)===board.today&&x.status!=='已验收'||f==='未完成'&&x.status!=='已验收'||x.status===f||(x.status==='有效'&&x.category===f))))&&Object.values(x).join(' ').toLowerCase().includes(q))
@@ -388,7 +393,7 @@ function senderName(x){
  if(x.action==='更正补答')return 'AI 复核更正'
  return x.actor||'系统'
 }
-function renderChatTask(d,history,packet,brief){
+function renderChatTask(d,history,packet,brief,watchSuggestion,activeWatch){
  const r=history[0]
  const chron=[...history].reverse()
  const follow=director.queue?.find(x=>x.id===r.id)
@@ -400,6 +405,11 @@ function renderChatTask(d,history,packet,brief){
  const metaParts=[scopeOf(r),r.holder&&!follow&&'负责人 '+r.holder,askCount?`共 ${askCount} 轮追问`:'','最后更新 '+r.time.slice(0,16).replace('T',' ')].filter(Boolean)
  node(meta,'span',metaParts.join(' · '))
  node(head,'span',statusOf(r),r.status==='待验收'?'tag gold':r.status==='已验收'?'tag ok':'tag')
+ if(activeWatch&&typeof watchJump==='function'){
+  const wb=node(d,'div','','watch-active-banner')
+  node(wb,'span',`该店同平台已有进行中的监测任务「${activeWatch.title}」（${activeWatch.status}，截止 ${activeWatch.targetDay.slice(5)}）`)
+  button(wb,'去监测观察查看/调节 ↗',()=>watchJump(activeWatch.id),'link')
+ }
  if(follow&&!r.feedback)sub(d,(r.holder?r.holder+'负责 · ':'')+'超过 '+follow.due.slice(5,16).replace('T',' ')+' 还没进展时，系统会提醒跟进。')
 
  const thread=node(d,'div','','chat-thread')
@@ -571,6 +581,28 @@ function renderChatTask(d,history,packet,brief){
 
  requestAnimationFrame(()=>{thread.scrollTop=thread.scrollHeight})
 
+ if(watchSuggestion&&r.status!=='已验收'&&typeof openCreateWatch==='function'){
+  const sc=node(d,'div','','watch-suggest-card')
+  const sh=node(sc,'div','','watch-suggest-head')
+  node(sh,'strong','检测到你想安排'+(watchSuggestion.kind==='scheduled'?'定期复查':'长期观察'))
+  node(sh,'span',(watchSuggestion.kind==='scheduled'?'定期复查':'长期观察')+' · '+watchSuggestion.scope+' · '+watchSuggestion.platform,'tag')
+  const endTip=watchSuggestion.days===1?'次日 08:35 完整日报到齐后自动出结论':`从 ${watchSuggestion.start.slice(5)} 起连续跟踪 ${watchSuggestion.days} 天，满期自动出结论`
+  node(sc,'div',`关注内容：${watchSuggestion.question}（${endTip}；转入后自动结掉本条待办，监测期间同类预警不重复推待办、不推送企微）`,'watch-suggest-meta')
+  const sRow=node(sc,'div','','row')
+  const quickBtn=button(sRow,'一键转入监测观察（并结单）',async()=>{
+   quickBtn.disabled=true;quickBtn.textContent='转入中…'
+   try{
+    const res=await api({action:'创建监测',...watchSuggestion,closeSource:true})
+    await refresh('',false)
+    $('alert').textContent=`已转入监测观察：${res.scope} · ${res.title}（原待办已结单清出）。可切到顶栏「监测观察」查看更新倒计时。`
+   }catch(err){
+    $('alert').textContent=err.message
+    quickBtn.disabled=false;quickBtn.textContent='一键转入监测观察（并结单）'
+   }
+  },'primary')
+  button(sRow,'修改参数再转入',()=>openCreateWatch(watchSuggestion,r))
+ }
+
  // Inline follow-up composer for AI signal investigations
  if(r.signal&&['待验收','待接手'].includes(r.status)){
   const form=node(d,'form','','chat-composer')
@@ -617,11 +649,14 @@ function renderChatTask(d,history,packet,brief){
  }
 
  const bar=node(d,'div','','row');bar.id='actions'
- const help={'待验收':r.signal?'点击任何按钮都不会自动改店铺：有疑问直接在上方输入框追问；看完不用再查点「看明白了，结单」；线下改店了点「我已改店，记下看效果」。':'结果满意点「看明白了，结单」；还缺内容点「退回补充」。确认不会改动店铺。','待领取':r.signal?'AI 会自动接手，不需要你操作；如需手动接管可点「改由我接手」。':'还没人接手。只有打算自己做时，才点「我来做」。','待接手':r.signal?'上一条问题超出了自动处理范围或缺少资料：你可以直接在上方输入框换个问题继续追问 AI，也可以点下方「改由我接手」人工处理。':'AI 查到一半缺资料或已交棒，请先看上方气泡里的「下一步」：需要补资料点下方按钮，不需要再查也可以点「我来做」提交说明结掉。','待修改':'按修改要求补充后，需要重新提交。','进行中':r.holder==='老板'?'你正在负责这件事。做完后请提交结果。':'有人正在处理。只有要更换负责人时，才需要交给别人接手。','已验收':'这件事已结单。想让 AI 以后参考这次的做法，点「记住这个做法」存进长期记忆。'}
+ const help={'待验收':r.signal?'点击任何按钮都不会自动改店铺：有疑问在上方追问；没问题点「看明白了，结单」清出待办；需要继续盯点「转入监测观察」（自动清出待办，同类问题不重复推送）。':'结果满意点「看明白了，结单」；还缺内容点「退回补充」。确认不会改动店铺。','待领取':r.signal?'AI 会自动接手，不需要你操作；如需手动接管可点「改由我接手」。':'还没人接手。只有打算自己做时，才点「我来做」。','待接手':r.signal?'上一条问题超出了自动处理范围或缺少资料：你可以直接在上方输入框换个问题继续追问 AI，也可以点「转入监测观察」或「改由我接手」。':'AI 查到一半缺资料或已交棒，请先看上方气泡里的「下一步」：需要补资料点下方按钮，不需要再查也可以点「我来做」提交说明结掉。','待修改':'按修改要求补充后，需要重新提交。','进行中':r.holder==='老板'?'你正在负责这件事。做完后请提交结果。':'有人正在处理。只有要更换负责人时，才需要交给别人接手。','已验收':'这件事已结单。想让 AI 以后参考这次的做法，点「记住这个做法」存进长期记忆。'}
  if(help[r.status]&&!(r.signal&&['待修改','进行中'].includes(r.status)))bar.before(node(d,'p',help[r.status],'action-guide'))
  const actions={'待领取':['领取'],'待接手':['领取'],'待修改':['领取'],'进行中':r.holder==='老板'?['进度','交接','提交']:['交接'],'待验收':r.signal?['验收']:['验收','退回']}
  const btnLabel=(a,r)=>a==='领取'&&r.signal?'改由我接手':say(a)
  for(const [i,a] of (actions[r.status]||[]).entries())button(bar,btnLabel(a,r),()=>edit(a,r),i||(r.signal&&['领取','验收'].includes(a))?'':'primary')
+ if(r.signal&&['待验收','待接手'].includes(r.status)&&typeof openCreateWatch==='function'){
+  button(bar,'转入监测观察',()=>openCreateWatch(watchSuggestion||defaultWatchPreset(r),r),'primary')
+ }
  if(r.status==='已验收'&&!all.some(x=>x.source?.startsWith(r.id+' · ')))button(bar,'记住这个做法',()=>experience(r))
  investigationDetails(d,r)
  const more=fold(d,r.delivery?'复制给其他 AI 或下载结果':'复制给其他 AI')
@@ -640,9 +675,9 @@ function renderChatTask(d,history,packet,brief){
   node(item,'pre',[x.goal,x.content,x.source,x.progress,x.next,x.note,x.delivery].filter(Boolean).join('\n'))
  }
 }
-function show({history,packet,brief}){
+function show({history,packet,brief,watchSuggestion,activeWatch}){
  const r=history[0],d=$('detail')
- if(r.kind==='task'&&!r.systemWork){renderChatTask(d,history,packet,brief);return}
+ if(r.kind==='task'&&!r.systemWork){renderChatTask(d,history,packet,brief,watchSuggestion,activeWatch);return}
  const follow=director.queue?.find(x=>x.id===r.id)
  node(d,'h2',titleOf(r))
  sub(d,[scopeOf(r),statusOf(r),r.holder&&!follow&&'负责人 '+r.holder,r.time.slice(0,16).replace('T',' ')].filter(Boolean).join(' · '))

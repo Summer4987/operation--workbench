@@ -36,7 +36,8 @@ SYSTEM_PROMPT = (
     '   - 必须结合该门店的真实经营数据（活动力度与拆项、新老客近 7 天转化及工作日/周末差异、推广消耗与成本、客单/主餐变化、双平台反差、门店阶段及有效经营记忆）给出针对性方案，禁止泛泛而谈教科书套话。\n'
     '   - 给出 3~4 条按优先级排序、可落地的具体动作，每条写清：做什么 → 为什么针对这家店有效（引用实盘数据）→ 观察几天及复查红线指标。\n'
     '   - 强调「一次只试一项核心调整，观察 3~7 天再评估」，不建议盲目加推广预算或全面降价。\n'
-    '5. 当老板问具体核查问题（如推广是否受限、活动有无变化、近一周趋势、某天是否恢复等）时：先一句话给明确结论，再用关键实盘数据支撑，最后给下一步建议。\n\n'
+    '5. 当老板问具体核查问题（如推广是否受限、活动有无变化、近一周趋势、某天是否恢复等）时：先一句话给明确结论，再用关键实盘数据支撑，最后给下一步建议。\n'
+    '6. 当老板在追问中提出「定时复查 / 明天再确认 / 持续观察 N 天 / 长期监测」等跟踪安排时：先帮老板定清复查红线与核心核查指标，并明确告知老板可点击本条回复下方的「确认转入监测观察」按钮一键创建（会转入顶栏「监测观察」板块按门店集中跟踪，每天 08:35 完整日报到齐后自动更新并显示剩余时间；观察期内同店同平台同类预警会自动并入、不再重复推送到待办，也不会打扰企微）。同时仍明确声明当前对话为只读模式，需老板点下方确认按钮才会正式创建并清出本条待办。\n\n'
     '【输出格式要求（务必严格遵守，不要使用 Markdown 标题 # 或加粗 ** 符号）】\n'
     '用空行分隔 3~4 个段落：\n'
     '第 1 行写简短标题，格式：{门店} · {本次问题聚焦主题} · {日期或周期}\n'
@@ -352,6 +353,13 @@ def build_context(db, h, root, t, today):
         for d in (center.read(db, 'decisions', []) or [])
         if d.get('scope') == store
     ][:5]
+    active_watches = [
+        {'id': w.get('id'), 'kind': w.get('kind'), 'platform': w.get('platform'),
+         'title': w.get('title'), 'start': w.get('start'), 'target_day': w.get('targetDay'),
+         'status': w.get('status'), 'question': (w.get('question') or '')[:160]}
+        for w in (center.read(db, 'watches', []) or [])
+        if w.get('scope') == store and w.get('status') != '已结束'
+    ][:5]
 
     ctx = {
         'today': today,
@@ -366,6 +374,7 @@ def build_context(db, h, root, t, today):
         'platforms': platforms_data,
         'active_memories': mems,
         'recent_decisions': decisions,
+        'active_watches': active_watches,
     }
     if issues:
         ctx['report_issues'] = issues[:3]

@@ -14,6 +14,7 @@ import evolution
 import team
 import director
 import reliability
+import watches
 
 PRODUCTION=hub.ROOT.parent/'production'
 
@@ -32,7 +33,7 @@ def work(db,force=False):
              or board.get('recapPriorities')!=recap_priority.load(PRODUCTION,stamp[:10],ix.STORES)
              or (not board.get('issues')
                  and (any('analysis' not in a for a in board.get('alerts',[]))
-                      or (stamp[11:16]>=center.AUTO_ASSIGN_AT and any('task' not in a for a in board.get('alerts',[]))))))
+                      or (stamp[11:16]>=center.AUTO_ASSIGN_AT and any('task' not in a and not a.get('suppressedByWatch') for a in board.get('alerts',[]))))))
     if (force or not board or pending or board['updated'][:10]!=stamp[:10]
             or datetime.fromisoformat(stamp)-datetime.fromisoformat(board['updated'])>=timedelta(minutes=30)):
         try:
@@ -67,6 +68,7 @@ def work(db,force=False):
         longxia_advisor=None
     if not job:
         investigate.process(db,hub,PRODUCTION,longxia_advisor,lambda text:investigate.send_live(PRODUCTION,text))
+        watches.process_pending(db,hub,PRODUCTION,longxia_advisor)
         team.backfill(db,hub,PRODUCTION,longxia_advisor)
         return
     try:

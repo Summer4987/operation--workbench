@@ -219,7 +219,23 @@ def run(body, root=ROOT, owner=False):
                     if b:
                         item['brief'] = b
                 items.append(item)
-            return dict(packet=packet(rows),history=items,brief=tv.summary(rows[0]))
+            import watches
+            latest_t = rows[0] if rows else {}
+            watch_suggestion = None
+            active_watch = None
+            if latest_t.get('kind') == 'task' and latest_t.get('signal'):
+                active_watch = watches.match_alert(watches.load(db), dict(
+                    scope=latest_t.get('scope'),
+                    platform=latest_t.get('title','').split(' · ')[0],
+                    signal=latest_t.get('signal'),
+                    title=latest_t.get('title',''),
+                ))
+                if latest_t.get('status') in ('待验收', '待接手'):
+                    watch_suggestion = watches.suggest_from_followup(latest_t, latest_t.get('feedback'), now()[:10])
+            return dict(packet=packet(rows),history=items,brief=tv.summary(rows[0]),
+                        watchSuggestion=watch_suggestion,
+                        activeWatch=dict(id=active_watch['id'],title=active_watch['title'],status=active_watch['status'],
+                                         kind=active_watch['kind'],targetDay=active_watch['targetDay']) if active_watch else None)
         h=sys.modules[__name__]
         if action=='技能中心':
             import skill_center
@@ -255,6 +271,10 @@ def run(body, root=ROOT, owner=False):
             elif action=='改进立项':
                 require(owner,'仅限老板操作')
                 result=evolution.plan(db,h,body)
+            elif action in ('创建监测','更新监测','立即评估监测','结束监测'):
+                import watches
+                require(owner,'仅限老板操作')
+                result=watches.action(db,body,h,root.parent/'production')
             elif action in ('记录决策','复盘','沉淀经验','追踪异常','设置费率','设置门店阶段','模型分析','评价分析'):
                 result=center.action(db,body,h,owner,root.parent/'production')
             else:

@@ -150,6 +150,23 @@ window.addEventListener("message", (event) => {
     } else {
       window.location.hash = targetHash;
     }
+  } else if (event.data.type === "xiong-hub-badges") {
+    const link = document.querySelector('.workspace-switch[data-workspace="home"] a[href="#hub-effects"]');
+    if (link) {
+      const n = Number(event.data.watchAttention || 0);
+      let badge = link.querySelector(".hub-watch-badge");
+      if (n > 0) {
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "hub-watch-badge";
+          badge.style.cssText = "display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:700;margin-left:5px;line-height:1;";
+          link.appendChild(badge);
+        }
+        badge.textContent = String(n);
+      } else if (badge) {
+        badge.remove();
+      }
+    }
   } else if (event.data.type === "xiong-hub-sync" && event.data.hash) {
     if (window.location.hash !== event.data.hash) {
       history.replaceState(null, "", event.data.hash);

@@ -6,6 +6,7 @@ from pathlib import Path
 import insights as ix
 import store_advisor
 import recap_priority
+import watches
 
 
 def schema(db):
@@ -68,12 +69,27 @@ def refresh(db,root,h,stamp,stores=ix.STORES):
     decisions=read(db,'decisions',[])
     assess(decisions,rows,day)
     write(db,'decisions',decisions)
+    watch_list=watches.load(db)
+    for w in watch_list:
+        if w.get('status')!='已结束':
+            watches.sync_watch(w,rows,day,stamp,report_ready=ready)
     for item in priorities:
         if item['day']==stamp[:10]:
-            create_alert(db,item,h,True)
-    if assign:
-        for a in board['alerts']:
+            matched=watches.match_alert(watch_list,item)
+            if matched:
+                watches.record_suppressed(matched,item,stamp)
+            else:
+                create_alert(db,item,h,True)
+    for a in board['alerts']:
+        matched=watches.match_alert(watch_list,a)
+        if matched:
+            watches.record_suppressed(matched,a,stamp)
+            a['watchId']=matched['id']
+            a['suppressedByWatch']=True
+        elif assign:
             a['task']=create_alert(db,a,h,True)['id']
+    if watch_list:
+        watches.save(db,watch_list)
     write(db,'board',board)
     if stamp[11:16]>=AUTO_ASSIGN_AT:
         import manager
@@ -102,8 +118,10 @@ def action(db,b,h,owner,root):
         stages=read(db,'store-stages',{})
         paused_map=store_advisor.detect_paused_from_memories(h.latest(db),today)
         advisor=store_advisor.build_view(board,stages,decisions,paused_map,today)
+        watch_items=watches.enrich_for_view(watches.load(db),h.now(),board.get('day',''),board.get('issues'))
+        watch_attention=sum(1 for w in watch_items if w.get('status')!='已结束' and w.get('needsAttention'))
         return dict(**{k:v for k,v in board.items() if k not in ('calls','storeSeries')},calls=calls,rates=rates,
-                    decisions=decisions,today=today,health=read(db,'health',''),
+                    decisions=decisions,watches=watch_items,watchAttention=watch_attention,today=today,health=read(db,'health',''),
                     notices=read(db,'notices',[])[-15:],storeStages=stages,storeAdvisor=advisor)
     require(owner,'仅限老板操作')
     if op=='设置门店阶段':
@@ -176,7 +194,7 @@ def action(db,b,h,owner,root):
             a=alert(board,b,h)
         mode=field(b,'mode')
         require(mode in ('诊断','复核'),'请选择分析类型')
-        require(sum(j['day']==today and j.get('task')!='老板追问' for j in jobs)<6,'今天已安排六次分析')
+        require(sum(j['day']==today and j.get('task') not in ('老板追问','监测结论') for j in jobs)<6,'今天已安排六次分析')
         ref=a['store']+' · '+a['platform']+' · '+a['title']
         require(not any(j['ref']==ref and j['day']==today and j['task']==mode for j in jobs),'本日该项已安排')
         channel=next(c for p in board['profiles'] if p['store']==a['store'] for c in p['channels'] if c['name']==a['platform'])
