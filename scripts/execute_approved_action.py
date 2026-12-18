@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Controlled production executor for owner-approved hub actions.
 
-Supports 3 focused operational actions (all automated with readback verification):
+Supports 2 focused operational actions (all automated with readback verification):
 1. budget_adjust   -> Eleme single-store budget (eleme_single_store_budget.py) & Meituan single-store override (meituan_budget_cdp.py --override-budget)
 2. activity_adjust -> Allowlisted 3 activities (门店新客立减 / 减配送费 / 神券/追加补贴, <= +-2 yuan) via activity_executor.py
-3. review_reply    -> Exact review_id automated reply + readback via review_reply_executor.py
+(review_reply automated execution has been disabled by owner; bad reviews are handled manually.)
 
 Safety boundaries:
 - Verifies status=='执行中' and approvedBy=='老板'.
@@ -246,10 +246,11 @@ def run_approval(item: dict, root: Path, dry_run: bool = False) -> dict:
         return {'state': 'manual_required', 'method': 'host-guard', 'detail': '非 Mac mini 生产主机，拒绝执行真实平台操作'}
 
     kind = item.get('kind')
+    if kind == 'review_reply':
+        return {'state': 'failed', 'method': 'disabled', 'detail': '差评自动回复功能已关闭，请人工处理差评'}
     handlers = {
         'budget_adjust': _exec_budget_adjust,
         'activity_adjust': _exec_activity_adjust,
-        'review_reply': _exec_review_reply,
     }
     fn = handlers.get(kind)
     if not fn:

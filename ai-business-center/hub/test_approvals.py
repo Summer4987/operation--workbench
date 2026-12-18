@@ -60,14 +60,14 @@ class ApprovalsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self._run({'action': '提交审批', 'kind': 'activity_adjust', 'scope': '滨江', 'platform': '美团',
                            'activityType': forbidden_act, 'beforeValue': 2.0, 'afterValue': 3.0, 'reason': '白名单外活动应拦截'})
-        # 4. Unsafe review reply with phone/WeChat/refund blocked, and removed budget_retry blocked
+        # 4. Removed budget_retry and disabled review_reply are both blocked
         with self.assertRaises(ValueError):
             self._run({'action': '提交审批', 'kind': 'budget_retry', 'scope': '全品牌', 'platform': '双平台',
                        'period': '晚餐', 'reason': '已移除补跑入口'})
         with self.assertRaises(ValueError):
             self._run({'action': '提交审批', 'kind': 'review_reply', 'scope': '滨江', 'platform': '美团',
                        'reviewDay': '2026-12-16', 'actionMode': '回复差评',
-                       'replyText': '非常抱歉给您带来不好体验，请加微信私下转账赔您20元！', 'reason': '差评安抚'})
+                       'replyText': '非常抱歉让您久等了，门店已立即复盘出餐流程，期待下次给您满意体验。', 'reason': '已关闭差评自动回复'})
 
     def test_budget_adjust_full_lifecycle_watch_linkage_and_rollback(self):
         # Propose valid budget adjust
@@ -117,25 +117,50 @@ class ApprovalsTest(unittest.TestCase):
         self.assertEqual(rb['params']['targetBudget'], 150)
         self.assertEqual(rb['rollbackOf'], item['id'])
 
-    def test_review_reply_confirm_writes_ledger_and_watch(self):
-        item = self._run({
-            'action': '提交审批', 'kind': 'review_reply', 'scope': '安贞', 'platform': '美团',
-            'reviewDay': '2026-12-16', 'actionMode': '回复差评',
-            'replyText': '非常抱歉让您久等了，已立即复盘出餐动线并加强高峰期备餐衔接，期待下次给您更好体验。',
-            'reason': '12-16 出餐慢一星差评回复',
-        })
-        approved = self._run({'action': '批准执行', 'id': item['id'], 'fingerprint': item['fingerprint']})
+    def test_review_reply_disabled_and_legacy_items_cancelled(self):
+        # 1. Manual sync action is rejected
+        with self.assertRaises(ValueError):
+            self._run({'action': '同步待回复差评'})
+
+        # 2. Seed legacy pending & approved review_reply items and verify cancellation + execution block
+        self._run({'action': '审批列表'})
+        with closing(hub.connect(self.hub_root)) as db, db:
+            approvals.save(db, [
+                {
+                    'id': 'A0000000001', 'kind': 'review_reply', 'kindLabel': '差评自动回复',
+                    'status': '待审批', 'scope': '金融城', 'platform': '美团',
+                    'fingerprint': 'fp1', 'auditLog': [],
+                },
+                {
+                    'id': 'A0000000002', 'kind': 'review_reply', 'kindLabel': '差评自动回复',
+                    'status': '已批准待执行', 'scope': '万象城', 'platform': '美团',
+                    'fingerprint': 'fp2', 'auditLog': [],
+                },
+            ])
+
+        # Owner cannot approve legacy review_reply item
+        with self.assertRaises(ValueError):
+            self._run({'action': '批准执行', 'id': 'A0000000001', 'fingerprint': 'fp1'})
+
+        # Executor refuses review_reply directly even in dry-run
+        res_exec = executor.run_approval(
+            {'id': 'A0000000002', 'kind': 'review_reply', 'status': '执行中', 'approvedBy': '老板'},
+            self.prod_root, dry_run=True,
+        )
+        self.assertEqual(res_exec['state'], 'failed')
+        self.assertEqual(res_exec['method'], 'disabled')
+
+        # Worker queue auto-cancels disabled kind instead of executing
         with closing(hub.connect(self.hub_root)) as db:
-            approvals.process_queue(
-                db, hub, self.prod_root,
-                runner=lambda target, root: {'state': 'manual_confirm_ready', 'method': 'safe-handoff', 'detail': '文案合规，待提交后确认'},
-            )
-        confirmed = self._run({'action': '确认已落地', 'id': item['id'], 'note': '已在美团商家端提交'})
-        self.assertEqual(confirmed['status'], '已核实生效')
-        self.assertTrue(confirmed['watchId'].startswith('W'))
-        ledger = json.loads((self.prod_root / 'data/review_reply_records.json').read_text(encoding='utf-8'))
-        self.assertEqual(len(ledger['records']), 1)
-        self.assertEqual(ledger['records'][0]['store'], '安贞')
+            ran = approvals.process_queue(db, hub, self.prod_root)
+            self.assertEqual(ran, 0)
+            cancelled = approvals.cancel_review_reply_approvals(db, hub.now())
+            self.assertEqual(cancelled, ['A0000000001'])
+
+        view = self._run({'action': '审批列表'})
+        self.assertEqual(view['pending'], 0)
+        self.assertEqual(view['running'], 0)
+        self.assertTrue(all(x['status'] == '已取消' for x in view['items']))
 
     def test_expiry_and_executor_idempotency(self):
         item = self._run({
@@ -152,7 +177,7 @@ class ApprovalsTest(unittest.TestCase):
         res_guard = executor.run_approval(stub, self.prod_root, dry_run=False)
         self.assertEqual(res_guard['state'], 'manual_required')
 
-        # Auto-sync unreplied negative reviews creates deduplicated approval drafts
+        # Auto-sync unreplied negative reviews is disabled and adds nothing
         rp = self.prod_root / 'outputs/review_pages/latest.json'
         rp.parent.mkdir(parents=True, exist_ok=True)
         rp.write_text(json.dumps({
@@ -162,20 +187,12 @@ class ApprovalsTest(unittest.TestCase):
                     'records': [
                         {'review_id': '99001122', 'platform': '饿了么', 'store': '中关村', 'store_id': '1319765091',
                          'date': '2026-12-16', 'rating': 2.0, 'content': '饭有点凉了，而且送达太慢了', 'replied': False, 'negative': True, 'source_account': 'eleme_headquarters'},
-                        {'review_id': '99001123', 'platform': '饿了么', 'store': '滨江', 'store_id': '545055537',
-                         'date': '2026-12-16', 'rating': 1.0, 'content': '已回复过的差评', 'replied': True, 'negative': True, 'source_account': 'eleme_headquarters'},
                     ],
                 },
             }
         }, ensure_ascii=False))
-        sync1 = self._run({'action': '同步待回复差评'})
-        self.assertEqual(sync1['added'], 1)
-        sync2 = self._run({'action': '同步待回复差评'})
-        self.assertEqual(sync2['added'], 0)
-        synced = next(x for x in sync2['items'] if (x.get('params') or {}).get('reviewId') == '99001122')
-        self.assertEqual(synced['scope'], '中关村')
-        self.assertEqual(synced['platform'], '淘宝闪购')
-        self.assertIn('保温', synced['params']['replyText'])
+        with closing(hub.connect(self.hub_root)) as db:
+            self.assertEqual(approvals.sync_unreplied_reviews(db, hub, self.prod_root, hub.now()), 0)
 
         # Advance clock > 24h -> auto-expires
         hub.now = lambda: '2026-12-19T00:01:00+08:00'
@@ -240,18 +257,14 @@ class ApprovalsTest(unittest.TestCase):
         self.assertEqual(sug_b['payload']['targetBudget'], 180)
         self.assertEqual(sug_b['payload']['period'], '晚餐')
 
-        # 5. Review reply with safe draft -> ready=True
+        # 5. Review reply suggestion is disabled -> returns None
         t_rev = {
             'id': 'T3333333333', 'kind': 'task', 'scope': '朝阳门', 'title': '美团 · 差评排查',
             'signal': 'review', 'observed': '2026-12-16',
             'feedback': '给我写一段差评回复文案',
             'delivery': '核心回答：建议及时诚恳回复。\n回复建议：非常抱歉让您久等了，已立即复盘出餐流程并加强高峰备餐衔接，期待下次给您满意体验。',
         }
-        sug_r = approvals.suggest_from_task(self.prod_root, t_rev, '2026-12-17')
-        self.assertIsNotNone(sug_r)
-        self.assertTrue(sug_r['ready'])
-        self.assertEqual(sug_r['kind'], 'review_reply')
-        self.assertIn('非常抱歉让您久等了', sug_r['payload']['replyText'])
+        self.assertIsNone(approvals.suggest_from_task(self.prod_root, t_rev, '2026-12-17'))
 
         # 6. hub.run('查看') exposes approvalSuggestion for signal task
         created = self._run({'action': '建单', 'scope': '安贞', 'title': '美团 · 转化排查', 'goal': '排查转化'}, owner=True)

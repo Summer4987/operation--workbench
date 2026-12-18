@@ -1913,9 +1913,8 @@ function openCreateApproval(preset={}){
  const kindOpts=[
   ['budget_adjust','单店推广预算调整（美团 + 淘宝闪购 自动修改并回读）'],
   ['activity_adjust','门店活动调整（仅限新客立减 / 减配送费 / 神券追加，±2元红线）'],
-  ['review_reply','差评自动回复（按评价编号自动提交并回读）'],
  ]
- const initialKind=preset.kind&&['budget_adjust','activity_adjust','review_reply'].includes(preset.kind)?preset.kind:'budget_adjust'
+ const initialKind=preset.kind&&['budget_adjust','activity_adjust'].includes(preset.kind)?preset.kind:'budget_adjust'
  const dialog=$('flow'),fbody=$('fbody')
  $('ftitle').textContent='发起受控执行审批'
  $('fhint').textContent='所有动作都会先过硬红线检查再入待审批队列；仅老板在网页工作台点「批准并执行」后才会执行并自动关联监测观察。'
@@ -1948,10 +1947,6 @@ function openCreateApproval(preset={}){
  addField('period','餐段','select',preset.period||'晚餐',[['午餐','午餐'],['晚餐','晚餐']])
  addField('beforeBudget','当前预算（元，可选，系统自动读基线）','number',preset.beforeBudget??'')
  addField('targetBudget','目标预算（元，50~500 整数）','number',preset.targetBudget??'')
- addField('reviewDay','评价业务日期','date',preset.reviewDay||board.day||board.today)
- addField('actionMode','处理方式','select',preset.actionMode||'回复差评',[['回复差评','回复差评'],['提交申诉','提交申诉']])
- addField('reviewSummary','差评要点摘要（脱敏，可选）','text',preset.reviewSummary||'')
- addField('replyText','回复正文（15~200 字，禁手机号/加微信/赔偿承诺）','area',preset.replyText||'')
  addField('activityType','活动类型（仅限三类白名单）','select',preset.activityType||'神券/追加补贴',[['门店新客立减','门店新客立减（单次 ≤ ±2 元）'],['减配送费','减配送费（单次 ≤ ±2 元）'],['神券/追加补贴','神券/追加补贴（单次 ≤ ±2 元）']])
  addField('beforeValue','变更前金额（元）','number',preset.beforeValue??'')
  addField('afterValue','变更后目标金额（元）','number',preset.afterValue??'')
@@ -1960,12 +1955,10 @@ function openCreateApproval(preset={}){
  const hintBox=node(fbody,'p','','sub')
  const fieldGroups={
   budget_adjust:['period','beforeBudget','targetBudget'],
-  review_reply:['reviewDay','actionMode','reviewSummary','replyText'],
   activity_adjust:['activityType','beforeValue','afterValue','activityNote'],
  }
  const kindHints={
   budget_adjust:'硬红线：单店预算 50～500 元，单次变动 ≤ ±100 元且 ≤ ±50%，暂停店禁加预算；批准后 Mac mini 自动在美团/淘宝闪购改完并回读确认，不改动每日模板，支持一键回滚。',
-  review_reply:'硬红线：字数 15～200 字，自动拦截手机号、加微信、转账与赔偿承诺；批准后 Mac mini 自动提交并回读确认，写入已回复台账。建议直接点列表上方「同步待回复差评」自动起草。',
   activity_adjust:'硬红线：仅限「门店新客立减 / 减配送费 / 神券/追加补贴」三类活动，单次变动 ≤ ±2 元，其余活动不涉及；批准后 Mac mini 自动核对原值、修改并刷新回读，开启 7 天监测观察。',
  }
  const syncFields=()=>{
@@ -1975,7 +1968,7 @@ function openCreateApproval(preset={}){
    const vis=show.has(w.dataset.fkey)
    w.hidden=!vis
    const inp=w.querySelector('input,select,textarea')
-   if(inp)inp.required=vis&&!['beforeBudget','reviewSummary','activityNote'].includes(w.dataset.fkey)
+   if(inp)inp.required=vis&&!['beforeBudget','activityNote'].includes(w.dataset.fkey)
   }
   hintBox.textContent=kindHints[k]||''
  }
@@ -2007,15 +2000,8 @@ function approvalsBoard(b){
  const top=node(b,'div','','section-head')
  const left=node(top,'div','')
  node(left,'h2','统一审批与 AI 自动执行队列')
- sub(left,'聚焦三件事：单店预算调整、白名单三类活动调整（±2元红线）、差评自动回复。你点「批准并执行」后由 Mac mini 自动改平台并回读，生效后自动挂入监测观察。')
+ sub(left,'聚焦两件事：单店预算调整、白名单三类活动调整（±2元红线）。你点「批准并执行」后由 Mac mini 自动改平台并回读，生效后自动挂入监测观察。')
  const topBtns=line(top)
- button(topBtns,'同步待回复差评',async()=>{
-  try{
-   const r=await api({action:'同步待回复差评'})
-   await refresh();execSubTab='approvals';approvalFilter='open';draw()
-   $('alert').textContent=r.added?`已自动拉取并起草 ${r.added} 条未回复差评回复草案，请核对后点「批准并执行」。`:'暂无新增未回复差评（已有未回复差评均已在队列中或已处理）。'
-  }catch(e){$('alert').textContent=e.message}
- })
  button(topBtns,'＋ 新建受控审批单',()=>openCreateApproval({scope:store||board.profiles?.[0]?.store}),'primary')
 
  const kpis=node(b,'div','','money')
@@ -2034,10 +2020,10 @@ function approvalsBoard(b){
  const shown=approvalFilter==='open'?openList:approvalFilter==='verified'?doneList:list
  if(!shown.length){
   const empty=panel(b,'')
-  sub(empty,'当前筛选下暂无审批单。点右上角「＋ 新建受控审批单」，或在「AI 员工工作室 / 监测观察」中发起预算调整、差评回复或活动调整审批。')
+  sub(empty,'当前筛选下暂无审批单。点右上角「＋ 新建受控审批单」，或在「AI 员工工作室 / 监测观察」中发起预算调整或活动调整审批。')
   return
  }
- const statusCls={'待审批':'tag danger','已批准待执行':'tag gold','执行中':'tag gold','已核实生效':'tag ok','待人工核实':'tag gold','已批准·待受控落位':'tag gold','执行失败':'tag danger','已驳回':'tag','已过期':'tag'}
+ const statusCls={'待审批':'tag danger','已批准待执行':'tag gold','执行中':'tag gold','已核实生效':'tag ok','待人工核实':'tag gold','已批准·待受控落位':'tag gold','执行失败':'tag danger','已驳回':'tag','已取消':'tag','已过期':'tag'}
  const riskCls={'低':'tag ok','中':'tag gold','高':'tag danger'}
  for(const it of shown){
   const card=panel(b,'')
@@ -2066,7 +2052,6 @@ function approvalsBoard(b){
   if(it.status==='待审批'){
    button(bar,'批准并执行',()=>{
     const fields=[['note','批准备注（可选）','text','']]
-    if(it.kind==='review_reply')fields.unshift(['replyText','核对或微调回复/申诉正文','area',it.params?.replyText||''])
     flow('确认批准并执行 · '+it.id,`将授权 Mac mini 受控执行：${it.diffSummary}。确认前请核对变更内容与红线说明。`,{action:'批准执行',id:it.id,fingerprint:it.fingerprint},fields,async()=>{
      await refresh();execSubTab='approvals';draw();$('alert').textContent=`已批准 ${it.id}，受控执行器将在 1 分钟内执行并回读。`
     })
@@ -2079,7 +2064,7 @@ function approvalsBoard(b){
   }
   if(['待人工核实','已批准·待受控落位','执行失败'].includes(it.status)){
    button(bar,'确认已落地并开启监测',()=>{
-    flow('确认已落地 · '+it.id,'确认在官方平台完成落位后，系统将标为「已核实生效」并自动挂入监测观察（差评同步写已回复台账）。',{action:'确认已落地',id:it.id},[['note','落位说明（可选）','text','已在官方后台提交生效']],async r=>{
+    flow('确认已落地 · '+it.id,'确认在官方平台完成落位后，系统将标为「已核实生效」并自动挂入监测观察。',{action:'确认已落地',id:it.id},[['note','落位说明（可选）','text','已在官方后台提交生效']],async r=>{
      await refresh();execSubTab='approvals';draw()
      $('alert').textContent=`已核实生效 ${it.id}`+(r.watchId?`，并自动关联监测观察 ${r.watchId}。`:'。')
     })
