@@ -23,7 +23,7 @@ if __name__=="__main__":
     jobs=[
         ('com.summer.operation.personal-todo',
          dict(ProgramArguments=['/usr/bin/python3','-B',str(here/'brief.py'),'--send'],
-              StartCalendarInterval=dict(Hour=10,Minute=0),
+              StartCalendarInterval=[dict(Hour=h,Minute=0) for h in (10,14,18)],
               StandardErrorPath=str(ROOT/'schedule.log'))),
         ('com.summer.operation.personal-todo-due',
          dict(ProgramArguments=['/usr/bin/python3','-B',str(here/'brief.py'),'--check-due'],

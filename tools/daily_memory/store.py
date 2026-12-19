@@ -1076,7 +1076,7 @@ def apply_add(text: str, now: dt.datetime, root: Path | None = None) -> str | No
             "",
             f"· 事项：{title}",
             f"· 时间：{_format_cn_date(due)} {hhmm}",
-            f"· 提醒：{d.month}月{d.day}日 {hhmm} 准时私聊提醒（当天 10:00 每日待办也会列出）",
+            f"· 提醒：{d.month}月{d.day}日 {hhmm} 准时私聊提醒（当天 10:00/14:00/18:00 每日待办也会列出）",
             "",
             "—",
             f"发「{d.month}月{d.day}日有什么待办」可查看，到时回复「完成 编号」即可销项",
@@ -1085,10 +1085,15 @@ def apply_add(text: str, now: dt.datetime, root: Path | None = None) -> str | No
 
     if due:
         d = dt.date.fromisoformat(due)
-        if d == now.date() and now.hour >= 10:
-            remind_desc = "已加入今日待办（今日 10:00 推送已过；如需今天到点提醒可带上时间，未完成明天 10:00 会继续提醒）"
+        if d == now.date():
+            next_hours = [h for h in (10, 14, 18) if h > now.hour]
+            if next_hours:
+                slots_str = " / ".join(f"{h:02d}:00" for h in next_hours)
+                remind_desc = f"{d.month}月{d.day}日 {slots_str}（每日待办汇总推送）"
+            else:
+                remind_desc = "已加入今日待办（今日 10:00/14:00/18:00 推送已过；如需今天到点提醒可带上时间，未完成明天 10:00 会继续提醒）"
         else:
-            remind_desc = f"{d.month}月{d.day}日 10:00（每日待办汇总推送）"
+            remind_desc = f"{d.month}月{d.day}日 10:00 / 14:00 / 18:00（每日待办汇总推送）"
         lines = [
             "✅ 已添加待办",
             "",
@@ -1105,7 +1110,7 @@ def apply_add(text: str, now: dt.datetime, root: Path | None = None) -> str | No
         "✅ 已添加待办",
         "",
         f"· 事项：{title}",
-        "· 提醒：已加入待办清单，未完成前每天 10:00 汇总提醒",
+        "· 提醒：已加入待办清单，未完成前每天 10:00 / 14:00 / 18:00 汇总提醒",
         "",
         "—",
         "发「今日待办」可查看，回复「完成 编号」即可销项",

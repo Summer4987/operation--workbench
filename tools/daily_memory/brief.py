@@ -1,4 +1,4 @@
-"""Personal daily todos, WeChat candidate triage, and 10:00 private push."""
+"""Personal daily todos, WeChat candidate triage, and 10:00/14:00/18:00 private push."""
 from __future__ import annotations
 
 import datetime as dt
@@ -17,6 +17,7 @@ from memory import ROOT
 import store
 
 DAY = dt.timedelta(days=1)
+PUSH_HOURS = (10, 14, 18)
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
@@ -468,10 +469,11 @@ def push(now: dt.datetime, root: Path | None = None):
     import ops_wechat
 
     base = root or ROOT
-    if now.hour != 10 or now.minute >= 15:
+    if now.hour not in PUSH_HOURS or now.minute >= 15:
         return
-    marker = base / (now.date().isoformat() + ".state")
-    if marker.exists():
+    marker = base / f"{now.date().isoformat()}-{now.hour:02d}.state"
+    legacy = base / (now.date().isoformat() + ".state")
+    if marker.exists() or (now.hour == 10 and legacy.exists()):
         return
     text = answer("今天有什么待办", now.date(), root=base)
     folder = base / "private-receipts"

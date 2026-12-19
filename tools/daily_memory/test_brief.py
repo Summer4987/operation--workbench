@@ -188,7 +188,40 @@ class BriefTests(TestCase):
             send.assert_not_called()
             brief.push(dt.datetime(2026, 12, 16, 10, 0), root=self.root)
             brief.push(dt.datetime(2026, 12, 16, 10, 1), root=self.root)
-            send.assert_called_once()
+            brief.push(dt.datetime(2026, 12, 16, 10, 15), root=self.root)
+            self.assertEqual(send.call_count, 1)
+
+            brief.push(dt.datetime(2026, 12, 16, 13, 59), root=self.root)
+            self.assertEqual(send.call_count, 1)
+            brief.push(dt.datetime(2026, 12, 16, 14, 0), root=self.root)
+            brief.push(dt.datetime(2026, 12, 16, 14, 5), root=self.root)
+            self.assertEqual(send.call_count, 2)
+
+            brief.push(dt.datetime(2026, 12, 16, 17, 59), root=self.root)
+            self.assertEqual(send.call_count, 2)
+            brief.push(dt.datetime(2026, 12, 16, 18, 0), root=self.root)
+            brief.push(dt.datetime(2026, 12, 16, 18, 2), root=self.root)
+            brief.push(dt.datetime(2026, 12, 16, 18, 15), root=self.root)
+            self.assertEqual(send.call_count, 3)
+
+        # Legacy YYYY-MM-DD.state only guards the 10:00 slot, not 14:00 or 18:00
+        (self.root / "2026-12-17.state").write_text("delivered")
+        with patch.object(brief, "answer", return_value="今日事项"), patch("time.sleep"), patch(
+            "ops_notify.private_todo", return_value=True
+        ) as send, patch("ops_wechat.reconcile"):
+            brief.push(dt.datetime(2026, 12, 17, 10, 0), root=self.root)
+            send.assert_not_called()
+            brief.push(dt.datetime(2026, 12, 17, 14, 0), root=self.root)
+            brief.push(dt.datetime(2026, 12, 17, 18, 0), root=self.root)
+            self.assertEqual(send.call_count, 2)
+
+    def test_manual_add_same_day_remaining_slots_hint(self):
+        r1 = brief.answer("今天提醒我核对对账单", dt.date(2026, 12, 19), root=self.root, now=dt.datetime(2026, 12, 19, 11, 0))
+        self.assertIn("12月19日 14:00 / 18:00", r1)
+        r2 = brief.answer("今天提醒我发排班表", dt.date(2026, 12, 19), root=self.root, now=dt.datetime(2026, 12, 19, 15, 0))
+        self.assertIn("12月19日 18:00", r2)
+        r3 = brief.answer("今天提醒我检查库存", dt.date(2026, 12, 19), root=self.root, now=dt.datetime(2026, 12, 19, 19, 0))
+        self.assertIn("今日 10:00/14:00/18:00 推送已过", r3)
 
     def test_sync_receive_triggers_review_only_on_new_candidates(self):
         import io
