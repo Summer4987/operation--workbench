@@ -507,6 +507,7 @@ def build_realtime_comparison(realtime: dict, history: list[dict]) -> dict:
     yesterday = compare_period(current_time - timedelta(days=1), "昨日")
     last_week = compare_period(current_time - timedelta(days=7), "上周")
     yesterday["last_week"] = last_week
+    yesterday["is_weekend"] = current_time.weekday() >= 5
     return yesterday
 
 
@@ -1195,16 +1196,19 @@ def build_ai_advice(daily: dict, balances: dict, inventory: dict, order_suggesti
         delta = float(trend_orders.get("delta_daily_avg") or 0)
         trend = f"近7天{'上涨' if delta >= 0 else '下跌'} {delta:+.0f} 单/日"
         summary = f"{daily_trends.get('message', '')} {((daily_trends.get('four_week') or {}).get('message') or '').strip()}".strip()
-    comparison = realtime_comparison.get("summary") or {}
+    use_last_week = bool(realtime_comparison.get("is_weekend"))
+    active_realtime = (realtime_comparison.get("last_week") or {}) if use_last_week else realtime_comparison
+    comparison = active_realtime.get("summary") or {}
     order_compare = comparison.get("orders") or {}
-    if realtime_comparison.get("status") == "ready" and order_compare:
+    if active_realtime.get("status") == "ready" and order_compare:
         delta = float(order_compare.get("delta") or 0)
         direction = "上涨" if delta >= 0 else "下跌"
         if daily_trends.get("status") not in {"ready", "insufficient"}:
             trend = f"{direction} {delta:+.0f} 单"
-            summary = f"按昨日同时段对比，整体单量{direction} {delta:+.0f} 单；建议优先结合异常任务、评价、余额和库存判断原因。"
+            period_label = "上周同时段" if use_last_week else "昨日同时段"
+            summary = f"按{period_label}对比，整体单量{direction} {delta:+.0f} 单；建议优先结合异常任务、评价、余额和库存判断原因。"
         stores = sorted(
-            realtime_comparison.get("stores") or [],
+            active_realtime.get("stores") or [],
             key=lambda item: abs(float(((item.get("orders") or {}).get("delta")) or 0)),
             reverse=True,
         )

@@ -2204,6 +2204,11 @@ const brandMoney = value => "¥" + value.toLocaleString("zh-CN",{minimumFraction
 function brandDay(ago = 0) {
   return new Date(Date.now() + 8*3600000 - ago*86400000).toISOString().slice(0,10);
 }
+function isWeekendDay(dayText) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dayText || ""))) return false;
+  const dow = new Date(`${dayText}T00:00:00Z`).getUTCDay();
+  return dow === 0 || dow === 6;
+}
 
 function brandTotals(rows, shops) {
   const seen = new Set();
@@ -2361,11 +2366,19 @@ function renderHomeDashboard() {
       </a>`).join("");
   }
 
-  const baseTime = data.realtime_comparison?.matched_time?.slice(11,16);
-  const baseline = baseTime ? `较昨 ${baseTime}` : "较昨同期";
-  const comparison = yesterdayStoreMap(data.daily || {});
-  const previous = (Array.isArray(data.realtime_history) ? data.realtime_history : []).find(x=>x.generated_at === data.realtime_comparison?.matched_time);
-  if (previous?.generated_at?.startsWith(yesterday) && brandTotals(previous.pospal_stores || [],brandDirectShops)) {
+  const weekend = isWeekendDay(today);
+  const lastWeekDay = brandDay(7);
+  const activeCmp = weekend ? data.realtime_comparison?.last_week : data.realtime_comparison;
+  const baseTime = activeCmp?.matched_time?.slice(11,16);
+  const baseline = weekend
+    ? (baseTime ? `较上周 ${baseTime}` : "较上周同期")
+    : (baseTime ? `较昨 ${baseTime}` : "较昨同期");
+  const comparison = weekend
+    ? new Map((activeCmp?.stores || []).map((item) => [item.store || item.store_name || item.name, item]))
+    : yesterdayStoreMap(data.daily || {});
+  const targetDay = weekend ? lastWeekDay : yesterday;
+  const previous = (Array.isArray(data.realtime_history) ? data.realtime_history : []).find(x=>x.generated_at === activeCmp?.matched_time);
+  if (previous?.generated_at?.startsWith(targetDay) && brandTotals(previous.pospal_stores || [],brandDirectShops)) {
     for (const row of previous.pospal_stores) comparison.set(row.store,row);
   }
   renderHomeFocusBody(rtStores,comparison,baseline,report.records,

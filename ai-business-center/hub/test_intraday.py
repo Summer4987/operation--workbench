@@ -142,6 +142,44 @@ class Watch(unittest.TestCase):
             self.assertEqual(r2['alerts'][0]['independentPlatform'],'淘宝闪购')
             self.assertEqual(r2['alerts'][0]['orders'],-15)
 
+    def test_weekend_uses_last_week_only(self):
+        from unittest.mock import patch
+        # 2026-12-19 is Saturday, 2026-12-20 is Sunday; 2026-12-21 is Monday
+        self.assertEqual(it.compare_days(datetime(2026,12,19).date()),(7,))
+        self.assertEqual(it.compare_days(datetime(2026,12,20).date()),(7,))
+        self.assertEqual(it.compare_days(datetime(2026,12,21).date()),(7,1))
+        for weekend_day, last_week_day, prev_day in [(19, 12, 18), (20, 13, 19)]:
+            now=datetime(2026,12,weekend_day,14,5)
+            with TemporaryDirectory() as d, patch.object(it,'frame') as frame, patch.object(it,'snapshots') as snapshots:
+                folder=Path(d)
+                (folder/'latest.json').write_text('{}')
+                # 前一天(周五/周六) 80单，上周同日 40单；今天 40单 -> 周末只比上周，不应因比前一天少40单报警
+                by_day={
+                    prev_day:{datetime(2026,12,prev_day,14,1):{'滨江':row(40,40)}},
+                    last_week_day:{datetime(2026,12,last_week_day,14,1):{'滨江':row(20,20)}},
+                    weekend_day:{},
+                }
+                snapshots.side_effect=lambda f,day,direct:by_day.get(day.day,{})
+                frame.return_value=datetime(2026,12,weekend_day,14,1),{'滨江':row(20,20)}
+                res=it.scan(folder,now,{},False)
+                self.assertEqual(res['compareDays'],[7])
+                self.assertEqual([c['days'] for c in res['comparisons']],[7])
+                self.assertFalse(res['alerts'])
+                self.assertFalse(res['recovered'])
+                self.assertFalse(res['pending'])
+                # 当较上周同日明显下滑时，以 days=7 触发
+                frame.return_value=datetime(2026,12,weekend_day,14,1),{'滨江':row(8,8)}
+                res_drop=it.scan(folder,now,{},False)
+                self.assertEqual(len(res_drop['alerts']),1)
+                self.assertEqual(res_drop['alerts'][0]['days'],7)
+                self.assertTrue(res_drop['alerts'][0]['reason'].startswith('较上周同期，'))
+                # 单平台未营业独立核算在周末也只保留上周同日对比
+                frame.return_value=datetime(2026,12,weekend_day,14,1),{'滨江':row(0,25)}
+                res_pc=it.scan(folder,now,{},False,closed_platforms={('滨江','美团'):'美团当日停业'})
+                self.assertEqual(len(res_pc['partialClosed']),1)
+                self.assertEqual([c['days'] for c in res_pc['partialClosed'][0]['comparisons']],[7])
+                self.assertEqual(res_pc['partialClosed'][0]['comparisons'][0]['deltaOrders'],5)
+
 class Checks(unittest.TestCase):
     def test_evidence(self):
         import fieldcheck

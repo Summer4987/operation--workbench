@@ -648,14 +648,17 @@ function changesHome(b,groups){
  const label=d=>d===7?'上周同日':'昨天'
  const history=a=>(a.history||[]).map(h=>h.time+' 首次触发（较'+label(h.days)+' '+signed(h.orders)+' 单，'+fmt(h.income,2)+' 元）').join(' · ')
  const comparisons=g=>g.comparisons||[g]
+ const expectedDays=g=>Array.isArray(g.compareDays)&&g.compareDays.length?[...g.compareDays].sort((a,b)=>a-b):[1,7]
  for(const g of groups){
   const scope=g.direct?'直营店 · 银豹收银':'加盟店 · 美团和淘宝闪购'
+  const daysSet=expectedDays(g)
+  const weekendOnly=daysSet.length===1&&daysSet[0]===7
   if(g.closing&&!g.closed){
    node(box,'p',scope+'　20 点收店数据尚未到齐'+(g.at?'，最新数据截至 '+g.at:''),g.stale?'neg':'muted')
   }else if(!g.at||!g.base||g.stale){
-   node(box,'p',scope+'　'+(!g.at?'数据还没到齐':g.stale?g.at+' 之后没有新数据，先不判断':'没有同一时间的数据可以对比'),'neg')
+   node(box,'p',scope+'　'+(!g.at?'数据还没到齐':g.stale?g.at+' 之后没有新数据，先不判断':weekendOnly?'没有上周同一时间的数据可以对比':'没有同一时间的数据可以对比'),'neg')
   }else{
-   sub(box,scope+(g.closed?'　已收店 · 全天累计截至 ':'　')+g.at+'　'+[1,7].map(d=>label(d)+' '+(comparisons(g).find(c=>c.days===d)?.base||'暂无同期数据')).join(' · '))
+   sub(box,scope+(g.closed?'　已收店 · 全天累计截至 ':'　')+g.at+'　'+daysSet.map(d=>label(d)+' '+(comparisons(g).find(c=>c.days===d)?.base||'暂无同期数据')).join(' · ')+(weekendOnly?'（周末仅对比上周同期）':''))
    for(const a of g.alerts)all.push({...a,closed:g.closed,scope:g.direct?'直营':'加盟',base:label(a.days||g.days),group:g})
   }
   for(const pc of g.partialClosed||[])partials.push(pc)
@@ -749,7 +752,7 @@ function changesHome(b,groups){
  }
  const rules=fold(box,'怎么判断的？看每家店的对比')
  sub(rules,'什么时候会提醒：到现在为止的订单多了或少了 5 单以上、且变化达到 20%；或收入变化 150 元以上、且达到 20%。另外，单个平台少了 5 单以上且降了 30%，或最近一次采集少了 5 单以上且降了 35%，也会提醒。对比的时间点前后差 5 分钟以内都算同一时间。')
- sub(rules,'加盟和直营分别对比昨天和上周同日，任一触发就提醒。单平台 0 单/停业的门店自动排除零单平台，独立评估另一营业平台。差距缩小时显示正在追回，仍达预警线且没有缩小时显示持续下滑。已恢复表示本轮不再触发预警，记录保留到当天结束。银豹的总数和各渠道数字分开看，不能相加。')
+ sub(rules,'工作日加盟和直营分别对比昨天和上周同日，任一触发就提醒；周六、周日仅对比上周同日，不按前一天对比。单平台 0 单/停业的门店自动排除零单平台，独立评估另一营业平台。差距缩小时显示正在追回，仍达预警线且没有缩小时显示持续下滑。已恢复表示本轮不再触发预警，记录保留到当天结束。银豹的总数和各渠道数字分开看，不能相加。')
  for(const g of groups)for(const c of comparisons(g))if(c.rows?.length){
   sub(rules,(g.direct?'直营':'加盟')+' · '+g.at+' 对比 '+label(c.days)+' '+c.base)
   grid(rules,['门店','今天订单','对比时订单','今天收入','对比时收入'],c.rows.map(([s,n,k,y,z])=>[s,n,k,fmt(y,2),fmt(z,2)]))

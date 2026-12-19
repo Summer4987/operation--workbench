@@ -93,6 +93,22 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     }''')
     text=page.inner_text('#business')
     assert all(x in text for x in ['正在追回','较昨天','较上周同日','已恢复','11:01 首次触发'])
+    page.evaluate('''()=>{
+      const g=briefData.changes[0]
+      g.compareDays=[7]
+      g.comparisons=[{days:7,base:'12-12 11:32',rows:[['清河',24,30,625,800]]}]
+      g.alerts[0].days=7
+      draw()
+    }''')
+    weekend_text=page.inner_text('#business')
+    assert '周末仅对比上周同期' in weekend_text and '昨天 暂无同期数据' not in weekend_text
+    page.evaluate('''()=>{
+      const g=briefData.changes[0]
+      g.compareDays=[7,1]
+      g.comparisons=[{days:1,base:'12-14 11:30',rows:[['清河',24,30,625,800]]},{days:7,base:g.base,rows:[['清河',24,26,625,700]]}]
+      g.alerts[0].days=1
+      draw()
+    }''')
     page.set_viewport_size(dict(width=375,height=810))
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.set_viewport_size(dict(width=1250,height=810))

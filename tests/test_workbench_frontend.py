@@ -33,6 +33,12 @@ class WorkbenchFrontendTests(unittest.TestCase):
         self.assertIn("#overview .overview-daily-store-grid", css)
         self.assertIn("max-height: none;", css)
 
+    def test_home_dashboard_uses_last_week_comparison_on_weekends(self) -> None:
+        script = (ROOT / "workbench.js").read_text(encoding="utf-8")
+        self.assertIn("function isWeekendDay(", script)
+        self.assertIn("const weekend = isWeekendDay(today);", script)
+        self.assertIn('? (baseTime ? `较上周 ${baseTime}` : "较上周同期")', script)
+
 
 if __name__ == "__main__":
     unittest.main()

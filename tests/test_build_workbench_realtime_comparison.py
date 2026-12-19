@@ -84,6 +84,14 @@ class RealtimeComparisonTests(unittest.TestCase):
         self.assertNotIn("summary", result)
         self.assertNotIn("matched_time", result)
 
+    def test_marks_weekend_flag_accurately(self):
+        sat = build_realtime_comparison(snapshot("2026-12-19 14:30:00", 500, 15000), [])
+        sun = build_realtime_comparison(snapshot("2026-12-20 14:30:00", 500, 15000), [])
+        mon = build_realtime_comparison(snapshot("2026-12-21 14:30:00", 500, 15000), [])
+        self.assertTrue(sat["is_weekend"])
+        self.assertTrue(sun["is_weekend"])
+        self.assertFalse(mon["is_weekend"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -172,6 +172,11 @@ def explain(name,a,b,prior,promo,at,peers=()):
                 evidence='。'.join(evidence),zero=bool(stopped))
 
 
+def compare_days(day):
+    """Weekends (Sat/Sun) compare only against last week's same weekday; weekdays compare against both."""
+    return (7,) if day.weekday()>=5 else (7,1)
+
+
 def scan(folder,now,promo,direct,closed_platforms=None):
     now=now.replace(tzinfo=None)
     closed_platforms=closed_platforms or {}
@@ -205,19 +210,21 @@ def scan(folder,now,promo,direct,closed_platforms=None):
     # Replay today's valid pairs so a refresh or a service restart keeps the first warning.
     recent={t:r for t,r in snapshots(folder,at.date(),direct).items() if t<at}
     recent[at]=rows
-    result.update(comparisons=[],recovered=[],pending=[])
+    days_list=compare_days(at.date())
+    result.update(comparisons=[],compareDays=list(days_list),recovered=[],pending=[])
     active={}
     past={}
-    for days in (7,1):
+    for days in days_list:
         history=snapshots(folder,at.date()-timedelta(days=days),direct)
         compare_day(folder,at,recent,history,days,promo,result,active,past,partial_map)
     available={c['days'] for c in result['comparisons']}
     result['closedStores']=[n for n,r in rows.items() if result['closed'] and r['total'][0]==0]
     # Build independent performance summary for the operating platform of single-platform-closed stores
+    partial_days=tuple(reversed(days_list))
     for name,(zp,op,note) in partial_map.items():
         cur_orders,cur_income=rows[name]['channels'][op]
         comps=[]
-        for days in (1,7):
+        for days in partial_days:
             hist=snapshots(folder,at.date()-timedelta(days=days),direct)
             old_t=nearest(hist,at-timedelta(days=days))
             if not old_t or name not in hist[old_t] or op not in hist[old_t][name]['channels']:
